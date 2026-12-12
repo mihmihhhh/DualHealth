@@ -158,6 +158,74 @@ def arm_tests(g, fails, warns, env=None):
     return out
 
 
+def trigger_crossings(g, fails, rep, n_angles=10):
+    """v6 (§32.11): the trigger may swing INTO the body only through the bay's slot. At n_angles across the full
+    travel, the (closed) trigger mesh must cross none of the static shells (back_shell, body_shell_white,
+    body_core_black incl. liners / pocket): any crossing point is a FAILURE (the slot is a hole, so a point on a
+    shell face is by definition outside the opening). Crossings = edges of one mesh through the other's triangles."""
+    try:
+        import trimesh
+    except ImportError:
+        return
+    fr = g.world_frames()
+
+    def mesh_of(name, pose=None):
+        f = g.world_frames(pose) if pose else fr
+        i = g.node_index(name)
+        R, t = f[i]
+        ms = []
+        for p in g.json["meshes"][g.nodes[i]["mesh"]]["primitives"]:
+            V = (g.accessor(p["attributes"]["POSITION"]).astype(np.float64) @ R.T + t) * 1000
+            ms.append(trimesh.Trimesh(V, g.accessor(p["indices"]).reshape(-1, 3), process=False))
+        return trimesh.util.concatenate(ms)
+
+    def seg_hits(mesh, A, B):
+        d = B - A
+        L = np.linalg.norm(d, axis=1)
+        ok = L > 1e-9
+        A, d, L = A[ok], d[ok] / L[ok, None], L[ok]
+        if not len(A):
+            return 0
+        loc, ri, _ = mesh.ray.intersects_location(A, d, multiple_hits=True)
+        if not len(loc):
+            return 0
+        s_ = np.einsum("ij,ij->i", loc - A[ri], d[ri])
+        return int(((s_ > 1e-6) & (s_ < L[ri] - 1e-6)).sum())
+
+    shells = {nm: mesh_of(nm) for nm in ("back_shell", "body_shell_white", "body_core_black") if nm in g.names}
+    out = {}
+    for tr in ("trigger_l2", "trigger_r2"):
+        if tr not in g.names:
+            continue
+        m = g.nodes[g.node_index(tr)]["extras"]["motion"]
+        rows = []
+        for deg in np.linspace(0, m["max_deg"], n_angles):
+            T = mesh_of(tr, {tr: (G.axis_angle(m["axis"], deg), np.zeros(3))})
+            row = {"deg": round(float(deg), 1)}
+            for nm, S in shells.items():
+                lo, hi = T.bounds[0] - 2, T.bounds[1] + 2
+                c = S.triangles_center
+                k = np.nonzero(np.all((c > lo) & (c < hi), axis=1))[0]
+                if not len(k):
+                    row[nm] = 0
+                    continue
+                Ss = S.submesh([k], append=True)
+                e = T.edges_unique
+                e2 = Ss.edges_unique
+                row[nm] = seg_hits(Ss, T.vertices[e[:, 0]], T.vertices[e[:, 1]]) + \
+                    seg_hits(T, Ss.vertices[e2[:, 0]], Ss.vertices[e2[:, 1]])
+            rows.append(row)
+        total = sum(v for r in rows for k, v in r.items() if k != "deg")
+        out[tr] = {"angles": rows, "crossing_points": total}
+        print(f"  {'OK ' if total == 0 else 'BAD'} {tr:14s} crossings with the shells over 0-{m['max_deg']:g} deg "
+              f"({n_angles} angles): {total}")
+        if total:
+            worst = max(rows, key=lambda r: sum(v for k, v in r.items() if k != "deg"))
+            fails.append(f"{tr}: crosses the shell outside the bay opening ({total} crossing points; worst at "
+                         f"{worst['deg']} deg: { {k: v for k, v in worst.items() if k != 'deg'} })")
+    rep["trigger_crossings"] = out
+
+
 def polish_checks(g, mats, fails, warns, rep):
     """v2: white balance flag, glow helpers (own material, COLOR_0, invisible placeholder), lightbar UVs, trigger
     zone extras."""
@@ -350,7 +418,7 @@ def main():
                 ok = d[k][1] < 0 and 0.5 < dn.max() < 2.5
             elif nm == "touchpad":
                 ok = d[k][1] < 0 and 0.5 < dn.max() < 1.2 and P0[k][2] > -25
-            if res.get("new_penetration_mm", 0) > 0.5:
+            if res.get("new_penetration_mm", 0) > 0.5 and not nm.startswith("trigger"):
                 warns.append(f"{nm} {res['motion']}: enters the shell by {res['new_penetration_mm']} mm")
             res["ok"] = bool(ok)
             if not ok:
@@ -359,6 +427,8 @@ def main():
             print(f"  {'OK ' if ok else 'BAD'} {nm:14s} {res['motion']:9s} max {res['max_move_mm']:6.2f} mm  dir "
                   f"{res['dir_of_max']}" + (f"  pen {res['new_penetration_mm']}" if 'new_penetration_mm' in res else ""))
     tests += arm_tests(g, fails, warns, env)
+    if a.penetration:
+        trigger_crossings(g, fails, rep)
     rep["pose_tests"] = tests
     rep["fails"], rep["warns"] = fails, warns
     with open(os.path.join(a.out, "check_report.json"), "w") as fh:

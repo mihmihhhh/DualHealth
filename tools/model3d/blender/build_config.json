@@ -224,11 +224,13 @@
       "grid_mm": 1.0,
       "clear_mm": 0.6,
       "wall_extra_mm": 1.0,
-      "seal_mm": 0.25,
       "max_margin_deg": 8.0,
       "wall_phi_from_deg": -60.0,
-      "wall_steps": 14,
-      "sample_mm": 0.35
+      "wall_steps": 20,
+      "sample_mm": 0.35,
+      "inside_mm": 0.05,
+      "skin_extra_mm": 2.0,
+      "skin_offset_mm": 0.15
     },
     "wells": {
       "_comment": "v6 (s14): dark cups under pressed parts + stick sockets (closure.step_wells)",

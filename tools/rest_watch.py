@@ -115,6 +115,10 @@ def main() -> None:
         mx = statistics.fmean(x for x, _ in r.episodes)
         my = statistics.fmean(y for _, y in r.episodes)
         worst = sorted(offs)[-2] if len(offs) >= 6 else max(offs)  # one odd moment (thumb resting) isn't drift
+        if len(offs) < 3:  # one or two rests say where it happened to stop, not where it tends to
+            log(f"  {side}: only {len(offs)} rest(s), average {mx:.1f}/{my:.1f}: not enough to judge "
+                "(use the stick a bit more, or run tools/centre_return.py)")
+            continue
         bad = pct(mx, my) >= WARN_PCT or worst >= 2 * WARN_PCT
         flagged |= bad
         log(f"  {side}: {len(offs)} rests, average {mx:.1f}/{my:.1f} ({pct(mx, my):.1f}% off), worst {worst:.1f}% "

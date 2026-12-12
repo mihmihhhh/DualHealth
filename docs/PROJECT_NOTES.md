@@ -2712,3 +2712,10 @@ controller layer, which knows the DualSense).
   the controller's own Bluetooth audio reports (0x32 haptics, 0x34-ish audio with its own encoding). Only partly
   documented by reverse-engineering projects; a project of its own (research → prototype on the haptics report first,
   which is simpler than audio).
+- **Bluetooth vs cable, same controller, hands off (20:29 BT / 20:32 USB, `tools/transport_compare.py`)**: left stick
+  128.06/129.00 over Bluetooth vs 128.09/129.00 over USB: the same reading, so a calibration computed over Bluetooth
+  equals one computed over the cable (BT is slower: 67 vs 253 reports/s, so it just takes longer to collect).
+  The right stick read differently (130/126 → 129/131) because it was touched while plugging in: its own ±2-count
+  play, not the connection. Flick test right after (13 flicks): X lands 128–129, Y 126–130, average ~128.6/128.3
+  → centred on average, "healthy spring". The 20:25 watchdog "drifting again" came from ONE resting moment
+  (130/126); `rest_watch.py` now needs ≥ 3 rests per stick before judging.

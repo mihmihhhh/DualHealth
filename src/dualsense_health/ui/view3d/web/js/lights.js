@@ -33,6 +33,48 @@ export const LIGHT_STRENGTH = { lightbar: 1.25, led: 1.45, mute: 0.72 };
 // v2 glow meshes: colour × COLOR_0 × gain: the soft tint the light leaves on the slot and the touchpad edge.
 // v4: lightbar 0.9, led 0.75, mute 1.25 (+ two billboard blooms 0.085 / 0.06, now removed).
 export const GLOW_GAIN = { lightbar: 0.4, led: 0.42, mute: 0.05 };
+// v6 (§32.11): ONE analytic fade along the lightbar, shared by the strip's emission and its halo, evaluated per
+// fragment. Perceptual: p = 1 on the side leg, smoothstep down to 0 at the strip's end (zero slope at both ends: no
+// visible start or stop), and the emission scales with p^2.2 (linear light), so the tone-mapped strip reads as one
+// long ambient gradient instead of ending on a 15 % floor (v5: sRGB ~42 % at the very end = the owner's "cut").
+// The top-edge onset keeps the v4 box-a shape (dark until top_dark_mm before the corner, full top_full_mm before).
+export const LIGHTBAR_FADE = { gamma: 2.2, tailStartAfterCorner: 0.06, tailEnd: 1.0, topDarkMm: 9.0, topFullMm: 1.5 };
+export function lightbarFadeParams(node) {
+  const uv = node?.userData?.uv || {}, fd = node?.userData?.fade || {};
+  const uc = Number.isFinite(uv.u_corner) ? uv.u_corner : Number.isFinite(fd.u_corner) ? fd.u_corner : 0.562;
+  const L = Number.isFinite(uv.length_mm) ? uv.length_mm : 57.5;
+  const F = LIGHTBAR_FADE;
+  return [uc - (fd.top_dark_mm ?? F.topDarkMm) / L, uc - (fd.top_full_mm ?? F.topFullMm) / L,
+          Math.min(uc + F.tailStartAfterCorner, 0.9), F.tailEnd];
+}
+const _ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+// JS twin of DS_FADE_GLSL (tests + diagnostics): linear multiplier at u
+export function lightbarFade(u, p) {
+  const top = _ss(p[0], p[1], u), tail = 1 - _ss(p[2], p[3], u);
+  return Math.pow(Math.max(0, top * tail), LIGHTBAR_FADE.gamma);
+}
+const DS_FADE_GLSL = `
+uniform vec4 uDsFade;
+float dsFadeP(float u) {
+  float top = smoothstep(uDsFade.x, uDsFade.y, u);
+  float tail = 1.0 - smoothstep(uDsFade.z, uDsFade.w, u);
+  return clamp(top * tail, 0.0, 1.0);
+}
+float dsFade(float u) { return pow(dsFadeP(u), ${LIGHTBAR_FADE.gamma.toFixed(2)}); }
+`;
+// the strip: its emissiveMap (the v2-v5 baked fade) only provides the UV varying; the fade is dsFade(u)
+function fadeStripMaterial(mat, params) {
+  if (!mat || mat.userData.dsFade) return;
+  mat.userData.dsFade = { value: new THREE.Vector4(...params) };
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uDsFade = mat.userData.dsFade;
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\n${DS_FADE_GLSL}`)
+      .replace("#include <emissivemap_fragment>",
+               "#ifdef USE_EMISSIVEMAP\n  totalEmissiveRadiance *= dsFade(vEmissiveMapUv.x);\n#endif");
+  };
+  mat.customProgramCacheKey = () => "dsFade6";
+  mat.needsUpdate = true;
+}
 // (the mute halo also kept the pill's red channel over 1 where they overlap: red clipped, green kept rising, and the
 // amber read yellow. Pill ~0.8 + a faint halo keeps every channel under 1.)
 // the real mute LED's amber (photos 14/15: sRGB ~236,148,25 -> linear, peak 1); the GLB's 1, 0.42, 0.08 read as a
@@ -413,15 +455,59 @@ void main() {
   gl_FragColor.a = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
 }`;
 
-function glowMeshFor(model, name, gain = 1, uCorner = 0) {
+// v6 lightbar halo (§32.11): no baked COLOR_0. Per fragment from the halo's own UVs (u along = the strip's u,
+// v across: the strip lies at v ~0.25-0.5, 0 = touchpad-side edge, 1 = outer edge): a soft plateau over the strip,
+// gaussian tails (short on the outer side: the halo never reaches Create/Options), exactly 0 at the halo's border,
+// times the SAME dsFade(u) as the strip. The vertices are pulled ~0.3 mm toward the camera: where the conformal
+// shell dipped under the surface, the depth test cut hard, triangle-shaped holes in it (the "squares").
+const LB_GLOW_VS = `
+uniform float uCorner; uniform float uPull;
+varying vec2 vUv2; varying float vFacing; varying float vCornerK;
+void main() {
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vec3 n = normalize(normalMatrix * normal);
+  vFacing = abs(dot(n, normalize(-mv.xyz)));
+  vUv2 = uv;
+  vCornerK = uCorner > 0.0 ? 1.0 - smoothstep(uCorner - 0.1, uCorner, uv.x) : 0.0;
+  mv.xyz += normalize(-mv.xyz) * uPull;
+  gl_Position = projectionMatrix * mv;
+}`;
+const LB_GLOW_FS = `
+uniform vec3 uColor; uniform float uGain; uniform vec4 uAcross;
+varying vec2 vUv2; varying float vFacing; varying float vCornerK;
+${DS_FADE_GLSL}
+void main() {
+  float v = vUv2.y;
+  // uAcross: x = strip's touchpad-side edge (v), y = its outer edge, z = sigma inside, w = sigma outside (in v)
+  float din = max(0.0, uAcross.x - v) / uAcross.z, dout = max(0.0, v - uAcross.y) / uAcross.w;
+  float a = exp(-din * din) * exp(-dout * dout);
+  a *= smoothstep(0.0, 0.08, v) * (1.0 - smoothstep(0.72, 0.9, v));      // 0 at the halo's border, never a cut
+  // along the TOP edge the touchpad-side half would lie on the pad's face as specks (v4 box a): keep the outer spill
+  a *= mix(1.0, 0.15, vCornerK * (1.0 - smoothstep(0.35, 0.6, v)));
+  float k = a * dsFade(vUv2.x) * mix(0.45, 1.0, smoothstep(0.05, 0.55, vFacing));
+  if (k < 1.0 / 2048.0) discard;
+  vec3 c = uColor * k * uGain;
+  gl_FragColor = vec4(c, 1.0);
+  #include <colorspace_fragment>
+  gl_FragColor.a = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
+}`;
+export const LB_HALO = { across: [0.26, 0.5, 0.11, 0.075], pullMm: 0.3 };
+
+function glowMeshFor(model, name, gain = 1, uCorner = 0, fade = null) {
   const node = model.getObjectByName(`${name}_glow`);
   if (!node) return null;
   let hasColor = false;
   node.traverse((o) => { if (o.isMesh && o.geometry.attributes.color) hasColor = true; });
   if (!hasColor) return null; // not a v2 glow helper (no baked falloff): keep the billboards
+  let analytic = false;
+  if (fade) node.traverse((o) => { if (o.isMesh && o.geometry.attributes.uv) analytic = true; });
+  const uniforms = { uColor: { value: new THREE.Color(0, 0, 0) }, uGain: { value: gain }, uCorner: { value: uCorner } };
+  if (analytic) Object.assign(uniforms, { uDsFade: { value: new THREE.Vector4(...fade) }, uPull: { value: LB_HALO.pullMm / 1000 },
+                                          uAcross: { value: new THREE.Vector4(...LB_HALO.across) } });
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(0, 0, 0) }, uGain: { value: gain }, uCorner: { value: uCorner } },
-    vertexShader: GLOW_MESH_VS, fragmentShader: GLOW_MESH_FS, transparent: true, depthTest: true,
+    uniforms,
+    vertexShader: analytic ? LB_GLOW_VS : GLOW_MESH_VS, fragmentShader: analytic ? LB_GLOW_FS : GLOW_MESH_FS,
+    transparent: true, depthTest: true,
     depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor,
     blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
@@ -489,7 +575,9 @@ export class Lights {
       this.info.stripParam.push(`${name}:${baked ? "emissiveMap" : sp.source}`);
       const uv = node.userData?.uv || {};
       const uCorner = Number.isFinite(uv.u_corner) ? uv.u_corner : model.userData?.lights?.lightbar_u_corner ?? 0;
-      const gm = glowMeshFor(model, name, GLOW_GAIN.lightbar, uCorner);
+      const fadeP = lightbarFadeParams(node);
+      if (baked) for (const m of new Set(parts.map((x) => x.mesh.material))) fadeStripMaterial(m, fadeP);
+      const gm = glowMeshFor(model, name, GLOW_GAIN.lightbar, uCorner, baked ? fadeP : null);
       const glows = [];
       if (!gm) {
         for (const s of spreadSamples(sp.all, 20, (i) => sp.tAll[i])) {

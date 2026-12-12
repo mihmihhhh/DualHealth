@@ -221,6 +221,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tilt", type=float, default=1.0, help="stick tilt as a fraction of max_deg (1.15 = overshoot)")
     ap.add_argument("--cams", default="", help="comma list (default: all)")
     ap.add_argument("--poses", default="", help="comma list (default: all)")
+    ap.add_argument("--cam", action="append", default=[], metavar="NAME=px,py,pz,tx,ty,tz",
+                    help="extra camera (glTF mm); with --cam only these cameras run")
+    ap.add_argument("--hide", default="", help="comma list of node names to hide (diagnostics)")
     a = ap.parse_args(argv)
     if a.model:
         os.environ["DUALSENSE3D_MODEL"] = a.model
@@ -244,6 +247,15 @@ def main(argv: list[str] | None = None) -> int:
     model_name = js(v, app, "dsh.info ? JSON.stringify((dsh.info().model || dsh.info().modelUrl || '')) : ''")
     print("setup", info, "model", model_name, flush=True)
     cams = {k: CAMS[k] for k in (a.cams.split(",") if a.cams else CAMS)}
+    if a.cam:
+        cams = {}
+        for c in a.cam:
+            nm, vals = c.split("=")
+            v6 = [float(x) for x in vals.split(",")]
+            cams[nm] = (tuple(v6[:3]), tuple(v6[3:]))
+    if a.hide:
+        js(v, app, "(() => { const m = dsh._debug.model; for (const n of %s) { const o = m.getObjectByName(n); "
+                   "if (o) o.visible = false; } return 1; })()" % json.dumps(a.hide.split(",")))
     P = poses(a.tilt)
     if a.poses:
         P = {k: P[k] for k in a.poses.split(",")}

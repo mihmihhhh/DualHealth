@@ -447,7 +447,7 @@ def _pocket(B, pol, S, cfg, shells_bvh, name):
         for j in range(len(phis) - 2, -1, -1):
             if np.isnan(row[j]) and not np.isnan(row[j + 1]):
                 row[j] = row[j + 1]
-    ext = cfg.get("seal_mm", 0.25)
+    ext = cfg.get("inside_mm", 0.05)
 
     def rwall(sv, pv):
         i = int(np.clip(round((sv - s0) / step), 0, ns - 1))
@@ -476,8 +476,8 @@ def _pocket(B, pol, S, cfg, shells_bvh, name):
                     ok[i, j] = False
                 else:
                     ok[i, j] = True
-                    if rv > rw + ext:
-                        rv, clip[i, j] = rw + ext, True
+                    if rv > rw - ext:                       # stop just INSIDE the shell (ext < 0 = beyond it)
+                        rv, clip[i, j] = rw - ext, True
                 verts.append(pol.to(grid_s[i, j] * MM, rv * MM, grid_p[i, j]))
         for i in range(nu - 1):
             for j in range(nv - 1):
@@ -531,6 +531,29 @@ def _pocket(B, pol, S, cfg, shells_bvh, name):
     return ob, stats
 
 
+def _inner_skin(B, ob, f, offset_mm, name):
+    """dark copy of ob's faces where f(centroid) > 0, moved offset_mm along -normal (inside the body), winding
+    flipped so it faces the inside: what a view through the opening meets instead of the shell's inner side."""
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bm.transform(ob.matrix_world)
+    bm.normal_update()
+    keep = [g for g in bm.faces if f(np.array(g.calc_center_median())) > 0]
+    verts, faces, vmap = [], [], {}
+    for g in keep:
+        idx = []
+        for v in g.verts:
+            if v.index not in vmap:
+                vmap[v.index] = len(verts)
+                verts.append(np.array(v.co) - np.array(v.normal) * offset_mm * MM)
+            idx.append(vmap[v.index])
+        faces.append(tuple(reversed(idx)))
+    bm.free()
+    if not faces:
+        return None, 0
+    return _mesh_object(B, name, np.array(verts), faces, _dark(B)), len(faces)
+
+
 def step_bay(ctx, B):
     cfg = ctx.cfg.get("polish", {}).get("bay", {})
     if not cfg or not cfg.get("enabled", True):
@@ -567,6 +590,13 @@ def step_bay(ctx, B):
         fld = _swept_field(pol, S, sweep, cfg.get("clear_mm", 0.6))
         info["slot_back"] = _cut_field(B, back, fld, f"{trig} back_shell")
         info["slot_white"] = _cut_field(B, white, fld, f"{trig} white")
+        # the shell's inner side around the opening, within the pocket band + skin_extra_mm: a dark skin
+        fsk = _swept_field(pol, S, sweep, cfg.get("clear_mm", 0.6) + cfg.get("wall_extra_mm", 1.0)
+                           + cfg.get("skin_extra_mm", 2.0))
+        skin, nsk = _inner_skin(B, back, fsk, cfg.get("skin_offset_mm", 0.15), trig + "_skin")
+        info["skin_faces"] = nsk
+        if skin is not None:
+            new_core.append(skin)
         # verify: the closed trigger crosses neither shell at any angle now
         rest = []
         for ob in (back, white):
