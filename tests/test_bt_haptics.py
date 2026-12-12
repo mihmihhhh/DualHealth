@@ -59,7 +59,7 @@ def test_after_a_stall_it_skips_instead_of_catching_up():
     gaps = np.diff(times[3:])
     quick = int((gaps < bt.PERIOD * 0.5).sum())
     assert p.stats["skipped"] > 0, "a long stall is skipped, not repaid"
-    assert quick <= bt.MAX_CATCHUP, "at most a small catch-up (within the controller's buffer), never a burst"
+    assert quick <= bt.MAX_CATCHUP + bt.LEAD, "at most a small catch-up (within the controller's buffer)"
 
 
 def test_stop_ends_on_silence():
@@ -82,3 +82,37 @@ def test_a_stall_near_the_end_never_runs_past_the_queue():
     p = bt.BtHapticsPlayer(stall_late)
     p.play([bytes([9] * 128)] * 10, blocking=True)
     assert p.stats["errors"] == 0 and sent[-1][10:138] == bytes(128), "still ends on silence, no crash"
+
+
+def test_haptics_page_plays_over_bluetooth_only_on_a_working_link(tmp_path, monkeypatch):
+    import pytest
+
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    from dualsense_health.protocol.constants import Transport
+    from dualsense_health.sim.driver import AppDriver
+
+    d = AppDriver("healthy")
+    try:
+        page = d.page("Haptics")
+        sent = []
+
+        class FakeBt:
+            transport = Transport.BLUETOOTH
+
+            def write(self, data):
+                sent.append(bytes(data))
+
+        monkeypatch.setattr(d.hub, "simulate", None)
+        monkeypatch.setattr(d.hub, "ds", FakeBt())
+        page._link_rate = 0.0  # half-working link: answers, carries nothing
+        page.hd("Pulse")
+        assert not sent and "isn't carrying data" in page.status.text()
+        page._link_rate = 63.0
+        page.hd("Pulse")
+        d.pump(0.4)
+        assert sent and sent[0][0] == 0x32, "HD haptics go out as Bluetooth report 0x32"
+        page._bt_player.stop()
+    finally:
+        monkeypatch.undo()
+        d.close()

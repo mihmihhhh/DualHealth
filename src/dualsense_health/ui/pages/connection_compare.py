@@ -21,7 +21,7 @@ ROWS = (  # what, USB, Bluetooth
     ("Calibrate (fine-tune, from flicks)", YES, YES),
     ("Keep a calibration permanently", YES, "cable"),
     ("Speaker, headphones, microphone", YES, LATER),
-    ("HD haptics (audio-driven rumble)", YES, LATER),
+    ("HD haptics (audio-driven rumble)", YES, YES),
     ("Charges while you play", YES, NO),
 )
 

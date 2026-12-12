@@ -43,6 +43,13 @@ class Activity(QObject):
         self._update()
 
     def eventFilter(self, obj, ev) -> bool:  # noqa: N802
+        try:
+            return self._filter(obj, ev)
+        except RuntimeError:  # the window was deleted while closing (shiboken): nothing left to watch
+            self._window = None
+            return False
+
+    def _filter(self, obj, ev) -> bool:
         if ev.type() in (QEvent.Type.WindowStateChange, QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.Expose):
             self._settle.start()  # coalesce bursts of events; act on where things land
         if ev.type() == QEvent.Type.WinIdChange or (ev.type() == QEvent.Type.Show and obj is self._window):

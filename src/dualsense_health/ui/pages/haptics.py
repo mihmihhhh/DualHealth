@@ -110,7 +110,7 @@ class HapticsPage(QWidget):
         feel += [(f"HD · {name.lower()}", lambda n=name: self.hd(n)) for name in waveforms.PATTERNS]
         self.feel_btn = menu_pill("Feel", feel)
         self.actions = actions_bar(self.feel_btn, self.check_btn)
-        self.hint = hint("Put the controller on a table for the check.\nHD haptics need the USB cable.")
+        self.hint = hint("Put the controller on a table for the check.\nHD haptics work best on the USB cable.")
 
         self.check_btn.clicked.connect(self.start_check)
         hub.disconnected.connect(self._on_disconnected)
@@ -122,12 +122,30 @@ class HapticsPage(QWidget):
         self._stop_timer = QTimer(self)
         self._stop_timer.setSingleShot(True)
         self._stop_timer.timeout.connect(self._stop_feel)
+        self._bt_player = None
+        self._bt_player_ds = None
+        self._link_rate = 0.0
+        self.hub.stats.connect(self._on_stats)
         self._update_hd_chip()
 
+    def _on_stats(self, st) -> None:
+        was = self._hd_ready()
+        self._link_rate = getattr(st, "rate_hz", 0.0)
+        if self._hd_ready() != was:
+            self._update_hd_chip()
+
+    def _bt_streaming(self) -> bool:
+        """Bluetooth can come up half-working (answers, but carries nothing either way): only play on a link that
+        is actually delivering reports (§49)."""
+        return self._link_rate >= 20
+
     def _hd_ready(self) -> bool:
-        """HD haptics = the real controller's USB audio device (never during a simulation)."""
-        return (self.hub.simulate is None and self.hub.ds is not None
-                and self.hub.ds.transport is Transport.USB and audio.available())
+        """HD haptics: the USB audio device, or report 0x32 over a working Bluetooth link (never simulated)."""
+        if self.hub.simulate is not None or self.hub.ds is None:
+            return False
+        if self.hub.ds.transport is Transport.BLUETOOTH:
+            return self._bt_streaming()
+        return audio.available()
 
     def _hd_unavailable(self) -> str:
         """Why HD haptics can't play right now, in words ('' when they can)."""
@@ -135,8 +153,9 @@ class HapticsPage(QWidget):
             return "Connect the controller first."
         if self.hub.simulate is not None:
             return "HD haptics aren't available on a simulated controller."
-        if self.hub.ds.transport is not Transport.USB:
-            return "HD haptics need the USB cable."
+        if self.hub.ds.transport is Transport.BLUETOOTH:
+            return "" if self._bt_streaming() else ("The Bluetooth link isn't carrying data. Restart the controller "
+                                                    "(hold PS for 10 s, then press PS).")
         if not audio.available():
             return "The controller's audio device isn't showing up. Unplug and replug the cable."
         return ""
@@ -148,8 +167,8 @@ class HapticsPage(QWidget):
             self.hd_chip.set("", "")
         elif self.hub.simulate is not None:
             self.hd_chip.set("HD haptics: not simulated", "")
-        elif self.hub.ds.transport is not Transport.USB:
-            self.hd_chip.set("HD haptics need USB", "")
+        elif self.hub.ds.transport is Transport.BLUETOOTH:
+            self.hd_chip.set("HD haptics: Bluetooth link not ready", "watch")
         else:
             self.hd_chip.set("HD haptics: no audio device", "watch")
 
@@ -164,6 +183,16 @@ class HapticsPage(QWidget):
 
     def hd(self, name: str) -> None:
         wave = waveforms.PATTERNS[name]()
+        if self._hd_ready() and self.hub.ds.transport is Transport.BLUETOOTH:
+            from ...haptics import bt
+
+            if self._bt_player is None or self._bt_player_ds is not self.hub.ds:
+                self._bt_player, self._bt_player_ds = bt.BtHapticsPlayer(self.hub.ds.write), self.hub.ds
+            self._bt_player.play(bt.to_blocks(wave, wave, src_rate=waveforms.SR))
+            self.view.set_level("left", 0.7)
+            self.view.set_level("right", 0.7)
+            self._stop_timer.start(int(len(wave) / waveforms.SR * 1000))
+            return
         if not self._hd_ready() or not audio.play(wave, wave):
             self.status.setText(self._hd_unavailable() or "Playing on the controller failed. Try again.")
             return
@@ -185,6 +214,9 @@ class HapticsPage(QWidget):
         self._current = None
         self.hub.end_recording()
         audio.stop()
+        if self._bt_player is not None:
+            self._bt_player.stop()
+            self._bt_player = None
         self.view.set_level("left", 0)
         self.view.set_level("right", 0)
         self.check_btn.setEnabled(True)

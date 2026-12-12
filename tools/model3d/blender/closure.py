@@ -387,7 +387,7 @@ def _cut_field(B, ob, f, name):
     return info
 
 
-def _pocket(B, pol, S, cfg, shells_bvh, name):
+def _pocket(B, pol, S, cfg, shells_bvh, name, slot_f=None):
     """dark pocket = boundary of the dilated swept volume, clipped to the inside of the shell (radial rays from
     the hinge; a ray that escapes through the bay front uses the edge radius of its column)."""
     step = cfg.get("grid_mm", 0.5)
@@ -474,6 +474,9 @@ def _pocket(B, pol, S, cfg, shells_bvh, name):
                 rv = grid_r[i, j]
                 if np.isnan(rw):
                     ok[i, j] = False
+                elif slot_f is not None and slot_f(pol.to(grid_s[i, j] * MM, min(rv, rw - ext) * MM,
+                                                          grid_p[i, j])) > -cfg.get("slot_keepout_mm", 0.3):
+                    ok[i, j] = False                         # would lie in the slot opening: drop its faces
                 else:
                     ok[i, j] = True
                     if rv > rw - ext:                       # stop just INSIDE the shell (ext < 0 = beyond it)
@@ -584,10 +587,10 @@ def step_bay(ctx, B):
         thetas = np.radians(np.arange(0.0, mo["max_deg"] + 0.01, cfg.get("theta_step_deg", 1.0)))
         S = _sample_tris(P, F, cfg.get("sample_mm", 0.35) * MM)
         shells = B.bvh_of([back, white])                    # BEFORE the slot: the pocket seals against the shell
-        pk, pinfo = _pocket(B, pol, S, cfg_t, shells, trig + "_pocket")
+        fld = _swept_field(pol, S, sweep, cfg.get("clear_mm", 0.6))
+        pk, pinfo = _pocket(B, pol, S, cfg_t, shells, trig + "_pocket", slot_f=fld)
         info["pocket"] = pinfo
         new_core.append(pk)
-        fld = _swept_field(pol, S, sweep, cfg.get("clear_mm", 0.6))
         info["slot_back"] = _cut_field(B, back, fld, f"{trig} back_shell")
         info["slot_white"] = _cut_field(B, white, fld, f"{trig} white")
         # the shell's inner side around the opening, within the pocket band + skin_extra_mm: a dark skin

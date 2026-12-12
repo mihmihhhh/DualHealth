@@ -38,7 +38,8 @@ QA = (
      "Help ▸ Triggers stay stiff resets them. The Triggers page tests both motors."),
     ("Vibration or haptics: what's the difference?",
      "The DualSense has two voice-coil actuators instead of old rumble motors, so it can play textures as well as "
-     "buzz. The Haptics page tests both sides. The detailed HD haptics need the USB cable for now."),
+     "buzz. The Haptics page tests both sides. HD haptics work over USB and Bluetooth; over Bluetooth some computers "
+     "deliver them a little less smoothly."),
     ("USB or Bluetooth?", None),  # the live comparison table
     ("Will my games work with it?",
      "Help ▸ Will games see it? checks this computer the way games do, and Check a game… reads a game's files to tell "

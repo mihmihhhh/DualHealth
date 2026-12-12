@@ -211,7 +211,7 @@
       "ny": 22,
       "min_l1_clear_mm": 0.2,
       "thick_mm": 0.15,
-      "min_trigger_gap_mm": 0.12
+      "min_trigger_gap_mm": 0.2
     },
     "bay": {
       "_comment": "v6 (s14): L2/R2 slot + pocket + closed trigger back (closure.step_bay)",
@@ -230,7 +230,8 @@
       "sample_mm": 0.35,
       "inside_mm": 0.05,
       "skin_extra_mm": 2.0,
-      "skin_offset_mm": 0.15
+      "skin_offset_mm": 0.15,
+      "slot_keepout_mm": 0.3
     },
     "wells": {
       "_comment": "v6 (s14): dark cups under pressed parts + stick sockets (closure.step_wells)",

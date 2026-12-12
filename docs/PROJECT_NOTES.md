@@ -2745,3 +2745,11 @@ skip-not-burst after a stall, ends on silence). Carries over to Windows unchange
   classic-rumble mode; a PS-press reconnect didn't reset it, a full power-off did (matches chiaki-ng PR #924).
   Next: find a report that switches back without a restart (`tools/bt_haptics_unlatch.py`), and make the app never
   leave the pad latched after a rumble test on Bluetooth.
+- **What silenced the first rounds: not the app.** With light-bar markers per step the owner felt every buzz after:
+  a classic rumble + stop, the audio restore (speaker volume 0 / headphone path), and the full "Will games see it?"
+  check (SDL + Apple GameController opening the pad). So the silent rounds were the half-working Bluetooth link
+  (the orange-light state: answers feature reports, carries no input or output), cleared by a full power-off.
+- **In the app**: Haptics page plays HD patterns over Bluetooth through `BtHapticsPlayer` (report 0x32), only when
+  the link is delivering reports (≥ 20/s from hub stats); otherwise it says to restart the controller. Live from
+  the app 20:5x: heartbeat + rain played, 0 write errors (~23 % of reports skipped on this Mac's slow link).
+  FAQ + USB/Bluetooth table updated (HD haptics ✓ on both). Speaker audio over Bluetooth (Opus in 0x36/0x39) is next.

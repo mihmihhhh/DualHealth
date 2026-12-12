@@ -1914,12 +1914,12 @@ def step_liner(ctx):
             for j in range(ny):
                 x = x0 + (x1 - x0) * i / (nx - 1)
                 y = y_back + (y_front - y_back) * j / (ny - 1)
-                # v6: the max of the trigger top over this vertex's cell neighbourhood (5 x 5 samples), so the
+                # v6: the max of the trigger top over this vertex's cell neighbourhood (7 x 7 samples over +-1.5 cells), so the
                 # piecewise-linear liner stays above the curved top between grid vertices
                 dx, dy = (x1 - x0) / (nx - 1), (y_front - y_back) / (ny - 1)
                 best = None
-                for ox in np.linspace(-dx, dx, 5):
-                    for oy in np.linspace(-dy, dy, 5):
+                for ox in np.linspace(-1.5 * dx, 1.5 * dx, 7):
+                    for oy in np.linspace(-1.5 * dy, 1.5 * dy, 7):
                         hit = tb.ray_cast(Vector((x + ox, y + oy, H[2] + 0.004)), Vector((0, 0, -1)), 0.012)
                         if hit[0] is not None and hit[1].z > 0.6 and (best is None or hit[0].z > best):
                             best = hit[0].z
