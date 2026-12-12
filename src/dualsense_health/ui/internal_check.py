@@ -130,7 +130,7 @@ class InternalCheckRunner(QObject):
         b = ds.read_calibration_values()
         writeback = nudge = restored = None
         locked = ds.nvs_status() is NvsStatus.LOCKED  # only then is a working-memory write guaranteed temporary
-        if a is not None and ds.transport is Transport.USB and locked:
+        if a is not None and locked:  # works over Bluetooth too (device._set_feature adds the CRC)
             try:
                 ds.write_calibration_values(a)  # same values back: working memory only, nothing saved
                 writeback = ds.read_calibration_values() == a

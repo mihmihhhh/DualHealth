@@ -441,8 +441,7 @@ class SimDualSense:
                 v[p + "B"] = int(round(c_y + 1494 / gd))
             return v
 
-    def write_calibration_values(self, values: dict[str, int]) -> None:
-        self._need_usb()
+    def write_calibration_values(self, values: dict[str, int]) -> None:  # USB or Bluetooth, like the real one
         with self._lock:
             for side in ("left", "right"):
                 p = "L" if side == "left" else "R"

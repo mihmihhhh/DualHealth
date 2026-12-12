@@ -120,7 +120,7 @@ class RangeCard(Card):
             self.step.setText("Connect the controller first.")
             return
         if ds.transport is not Transport.USB:
-            self.step.setText("Plug in the USB cable to calibrate.")
+            self.step.setText("Range calibration needs the USB cable for now.")
             return
         try:
             if self._stage in ("idle", "done"):

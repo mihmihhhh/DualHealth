@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import struct
 from dataclasses import dataclass
 
 import hid
 
 from .protocol import calibration as cal
 from .protocol.constants import (
+    CRC_SEED_SET_FEATURE,
     FEATURE_CALIBRATION,
     FEATURE_CALIBRATION_SIZE,
     FEATURE_FIRMWARE,
@@ -19,6 +21,7 @@ from .protocol.constants import (
     SUPPORTED_PIDS,
     Transport,
 )
+from .protocol.crc import report_crc
 from .protocol.feature import FirmwareInfo, MotionCalibration, parse_calibration, parse_firmware, parse_mac
 from .protocol.input_report import ControllerState, ReportError, parse_input_report
 from .protocol.output_report import PATH_HEADPHONES, OutputState, build_output_report
@@ -159,8 +162,17 @@ class DualSense:
         """Stores the new range TEMPORARILY (until unplug / power-off / reboot)."""
         self._calib_command(cal.RANGE_END)
 
+    def _set_feature(self, report: bytes) -> None:
+        """Feature reports TO the controller. Over Bluetooth the last 4 bytes must be a CRC32 (seed 0x53, HID
+        SET_REPORT|FEATURE); without it the controller ignores the command and replies with zeros. Verified on the
+        owner's controller 2026-12-12: calibration read, temporary write and restore all work over Bluetooth."""
+        if self.transport is Transport.BLUETOOTH:
+            body = bytes(report[:-4])
+            report = body + struct.pack("<I", report_crc(CRC_SEED_SET_FEATURE, body))
+        self._dev.send_feature_report(report)
+
     def _cmd(self, data: tuple[int, ...], reply: bool = True) -> bytes:
-        self._dev.send_feature_report(cal.payload(cal.REPORT_CMD, data))
+        self._set_feature(cal.payload(cal.REPORT_CMD, data))
         if not reply:
             return b""
         return bytes(self._dev.get_feature_report(cal.REPORT_CMD_REPLY, cal.SIZES[cal.REPORT_CMD_REPLY] + 1))
@@ -170,7 +182,7 @@ class DualSense:
         import time
 
         try:
-            self._dev.send_feature_report(cal.payload(cal.REPORT_CMD, cal.FINETUNE_READ))
+            self._set_feature(cal.payload(cal.REPORT_CMD, cal.FINETUNE_READ))
             time.sleep(0.1)
             reply = bytes(self._dev.get_feature_report(cal.REPORT_CMD_REPLY, cal.SIZES[cal.REPORT_CMD_REPLY] + 1))
         except OSError:
@@ -178,11 +190,10 @@ class DualSense:
         return cal.parse_finetune(reply)
 
     def write_calibration_values(self, values: dict[str, int]) -> None:
-        """Writes calibration values to the controller's working memory (TEMPORARY until saved permanently)."""
-        if self.transport is not Transport.USB:
-            raise DeviceError("Writing calibration needs the USB cable.")
+        """Writes calibration values to the controller's working memory (TEMPORARY until saved permanently).
+        Works over USB and Bluetooth."""
         try:
-            self._dev.send_feature_report(cal.payload(cal.REPORT_CMD, cal.finetune_payload(values)))
+            self._set_feature(cal.payload(cal.REPORT_CMD, cal.finetune_payload(values)))
         except OSError as exc:
             raise DeviceError("Writing calibration values failed") from exc
 
@@ -195,7 +206,9 @@ class DualSense:
     def save_calibration_permanently(self) -> None:
         """Makes the current (temporary) calibration permanent. Must stay plugged in during this call."""
         if self.transport is not Transport.USB:
-            raise DeviceError("Saving calibration needs the USB cable.")
+            # a choice, not a firmware limit: a radio dropout during the save is the one way to leave the
+            # permanent memory half-written, so the permanent step stays on the cable
+            raise DeviceError("Plug in the USB cable to keep it permanently (safer than saving over Bluetooth).")
         try:
             self._cmd(cal.NVS_UNLOCK)
             self._cmd(cal.NVS_LOCK)

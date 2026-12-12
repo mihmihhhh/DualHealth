@@ -336,3 +336,62 @@ def test_recorder_counts_bluetooth_gaps(fixture_bytes, tmp_path):
             rec.feed(r, 2, now=i * 0.015)
     assert rec.m.dropped == 2
     store.close()
+
+
+def _fake_ds(monkeypatch, transport):
+    import dualsense_health.device as dev
+
+    sent = []
+
+    class FakeHid:
+        def open_path(self, _p): pass
+        def set_nonblocking(self, _v): pass
+        def send_feature_report(self, data): sent.append(bytes(data))
+        def get_feature_report(self, rid, size): return [rid] + [0] * (size - 1)
+        def close(self): pass
+
+    monkeypatch.setattr(dev.hid, "device", FakeHid)
+    monkeypatch.setattr(dev, "share_with_games", lambda: True)
+    return dev.DualSense(dev.DeviceInfo(b"x", 0x0CE6, "DualSense", transport, "DualSense")), sent
+
+
+def test_bluetooth_feature_reports_carry_the_crc(monkeypatch):
+    """Without the CRC the controller silently ignores calibration commands over Bluetooth (replies with zeros)."""
+    import struct
+
+    from dualsense_health.protocol import calibration as cal
+    from dualsense_health.protocol.constants import CRC_SEED_SET_FEATURE, Transport
+    from dualsense_health.protocol.crc import report_crc
+
+    ds, sent = _fake_ds(monkeypatch, Transport.BLUETOOTH)
+    ds.read_calibration_values()
+    p = cal.payload(cal.REPORT_CMD, cal.FINETUNE_READ)
+    assert sent[-1][:-4] == p[:-4]
+    assert sent[-1][-4:] == struct.pack("<I", report_crc(CRC_SEED_SET_FEATURE, p[:-4]))
+    ds2, sent2 = _fake_ds(monkeypatch, Transport.USB)
+    ds2.read_calibration_values()
+    assert sent2[-1] == p, "USB reports are sent unchanged"
+
+
+def test_temporary_calibration_works_over_bluetooth_but_saving_needs_the_cable(monkeypatch):
+    from dualsense_health.device import DeviceError
+    from dualsense_health.protocol.constants import Transport
+
+    ds, sent = _fake_ds(monkeypatch, Transport.BLUETOOTH)
+    values = {k: 2000 for k in ("LX", "LY", "RX", "RY")} | {k: 500 for k in ("LL", "LT", "RL", "RT")} | {
+        k: 3500 for k in ("LR", "LB", "RR", "RB")}
+    ds.write_calibration_values(values)  # no error over Bluetooth
+    assert sent
+    with pytest.raises(DeviceError, match="USB cable"):
+        ds.save_calibration_permanently()
+
+
+def test_quick_fine_tune_runs_over_bluetooth_in_the_app(sim):
+    from dualsense_health.protocol.constants import Transport
+
+    d = sim("offset")
+    d.sim.info = d.sim.info.__class__(b"sim", d.sim.info.product_id, d.sim.info.model, Transport.BLUETOOTH, "")
+    page = d.page("Sticks")
+    page._open_flow(page.calibrate, page.calibrate.start_fine)
+    d.pump(8)
+    assert page.calibrate.keep.isVisible(), "the fine-tune finished over Bluetooth and offers Keep/Undo"

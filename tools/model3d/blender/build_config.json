@@ -210,7 +210,43 @@
       "nx": 14,
       "ny": 22,
       "min_l1_clear_mm": 0.2,
-      "thick_mm": 0.15
+      "thick_mm": 0.15,
+      "min_trigger_gap_mm": 0.12
+    },
+    "bay": {
+      "_comment": "v6 (s14): L2/R2 slot + pocket + closed trigger back (closure.step_bay)",
+      "enabled": true,
+      "web_step_mm": 0.8,
+      "theta_step_deg": 1.0,
+      "subdiv_rings": 2,
+      "subdiv_cuts": 2,
+      "slot_rings": 1,
+      "grid_mm": 0.5,
+      "clear_mm": 0.6,
+      "wall_extra_mm": 1.0,
+      "seal_mm": 0.25,
+      "max_margin_deg": 8.0,
+      "wall_phi_from_deg": -60.0,
+      "wall_steps": 28,
+      "sample_mm": 0.35
+    },
+    "wells": {
+      "_comment": "v6 (s14): dark cups under pressed parts + stick sockets (closure.step_wells)",
+      "enabled": true,
+      "segments": 64,
+      "gap_mm": 0.3,
+      "flange_mm": 2.0,
+      "floor_below_mm": 0.6,
+      "under_shell_mm": 0.2,
+      "other_clear_mm": 0.35,
+      "sticks": {
+        "segments": 72,
+        "rings": 12,
+        "socket_clear_mm": 0.35,
+        "skirt_below_top_mm": 6.9,
+        "collar_inset_mm": 0.12,
+        "collar_under_mm": 0.25
+      }
     }
   },
   "texture_jpeg": {

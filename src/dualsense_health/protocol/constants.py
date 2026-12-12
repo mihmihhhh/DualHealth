@@ -28,6 +28,7 @@ FEATURE_FIRMWARE_SIZE = 64
 CRC_SEED_INPUT = 0xA1
 CRC_SEED_OUTPUT = 0xA2
 CRC_SEED_FEATURE = 0xA3
+CRC_SEED_SET_FEATURE = 0x53  # Bluetooth feature reports sent TO the controller
 
 # Where the common input struct starts
 COMMON_OFFSET_USB = 1

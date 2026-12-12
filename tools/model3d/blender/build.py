@@ -49,7 +49,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as C  # noqa: E402
 
 STEPS = ["import", "normalise", "split", "body", "polish_geo", "cap", "pivots", "hierarchy", "materials", "face_raise",
-         "face_gloss", "lights", "glow", "arms", "liner", "label", "save"]
+         "face_gloss", "lights", "glow", "arms", "liner", "bay", "wells", "label", "save"]
 SHELLS = ("body_shell_white", "body_core_black", "back_shell")
 
 
@@ -1949,6 +1949,9 @@ def step_liner(ctx):
                     if up[0] is not None and up[0].z - z < l1_clear + cfg.get("thick_mm", 0.15) / 1000:
                         z = up[0].z - l1_clear - cfg.get("thick_mm", 0.15) / 1000
                         clamped += 1
+                # v6: never below the trigger's top + min_trigger_gap_mm (the trigger must not cross the liner at
+                # rest; L1 pressed may graze its hidden top instead)
+                z = max(z, zs[i, j] - gap + cfg.get("min_trigger_gap_mm", 0.12) / 1000)
                 verts.append((x, y, z))
         # a thin CLOSED slab (bottom = the grid, seen through the gap; top thick_mm higher, hidden under L1/R1), so
         # it is a proper volume: an open plate made the checker's signed distance call points above it "inside"
@@ -1986,6 +1989,18 @@ def step_liner(ctx):
     if objs:
         ctx.parts["body_core_black"] = join([core] + objs, "body_core_black")
     ctx.info["liner"] = out
+
+
+def step_bay(ctx):
+    """v6: L2/R2 slot in the recess wall + dark pocket + the trigger's closed back (closure.py)."""
+    import closure
+    closure.step_bay(ctx, sys.modules[__name__])
+
+
+def step_wells(ctx):
+    """v6: dark cups under every pressed part + stick sockets (closure.py): a closed device in every pose."""
+    import closure
+    closure.step_wells(ctx, sys.modules[__name__])
 
 
 def step_label(ctx):

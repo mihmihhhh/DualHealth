@@ -154,7 +154,8 @@ class CalibrateCard(Card):
             self.step.setText("Connect the controller first.")
             return
         if ds.transport is not Transport.USB:
-            self.step.setText("Plug in the USB cable to calibrate.")
+            self.step.setText("This one needs the USB cable for now. Over Bluetooth, use Fix ▸ Quick fine-tune "
+                              "or Centre from flicks.")
             return
         try:
             if self._stage in ("idle", "done"):
@@ -281,8 +282,8 @@ class CalibrateCard(Card):
     # ------------------------------------------------------------------------------------ fine centre
     def start_fine(self) -> None:
         ds = self.hub.ds
-        if ds is None or ds.transport is not Transport.USB:
-            self.step.setText("Plug in the USB cable first.")
+        if ds is None:
+            self.step.setText("Connect the controller first.")
             return
         self.go.setEnabled(False)
         self.fine.setEnabled(False)
@@ -294,8 +295,8 @@ class CalibrateCard(Card):
 
     def start_landing(self) -> None:
         ds = self.hub.ds
-        if ds is None or ds.transport is not Transport.USB:
-            self.step.setText("Plug in the USB cable first.")
+        if ds is None:
+            self.step.setText("Connect the controller first.")
             return
         self.go.setEnabled(False)
         self.fine.setEnabled(False)
@@ -339,8 +340,8 @@ class CalibrateCard(Card):
     def start_restore(self, snapshot: dict) -> None:
         """Write an earlier snapshot of the calibration values back (temporary), check the centre, then Keep/Undo."""
         ds = self.hub.ds
-        if ds is None or ds.transport is not Transport.USB:
-            self.step.setText("Plug in the USB cable first.")
+        if ds is None:
+            self.step.setText("Connect the controller first.")
             return
         try:
             current = ds.read_calibration_values()

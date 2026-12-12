@@ -2695,3 +2695,20 @@ controller layer, which knows the DualSense).
 - **Not over Bluetooth yet**: speaker/headphone/mic audio and HD haptics (audio travels in output report 0x32/0x34,
   not implemented) → Windows/Bluetooth phase. Calibration writes: USB only by firmware design.
 - Fixture `tests/fixtures/bt_idle.bin` (60 real BT input reports, no identifiers); traps in test_today_traps.py.
+- ⛔ **Correction: calibration DOES work over Bluetooth.** "USB only" was an assumption (Sony's tools use the cable).
+  Bluetooth feature reports sent to the controller need a CRC32 in their last 4 bytes (seed 0x53, SET_REPORT|FEATURE);
+  without it the controller ignores them and replies with zeros, which is what we'd seen. `DualSense._set_feature`
+  adds it. Verified on the owner's controller over Bluetooth: read calibration, temporary write, nudge + restore, NVS
+  query; the internal check's memory test now runs over Bluetooth too. App: Quick fine-tune, Centre from flicks and
+  Restore an earlier calibration work over Bluetooth. Still cable-only: **Keep permanently** (a choice: a radio
+  dropout mid-save is the one way to half-write the permanent memory), the corner wizard and range calibration
+  (report 0x82, not yet tested over Bluetooth). Traps: CRC on the wire, temporary write OK / save refused over BT,
+  fine-tune finishing over BT in the app.
+- **Help ▸ "USB or Bluetooth?"** (`ui/pages/connection_compare.py`): live line ("Now: Bluetooth · 63 updates a
+  second") + what works on each. For sharing the app (owner's brother).
+- Games over Bluetooth: checker all good (SDL recognises it as a PS5 controller; Mac GameController), and SDL reads
+  live motion data over Bluetooth.
+- **Bluetooth audio / HD haptics on the Mac**: possible in principle, nothing in macOS blocks it: it's the app sending
+  the controller's own Bluetooth audio reports (0x32 haptics, 0x34-ish audio with its own encoding). Only partly
+  documented by reverse-engineering projects; a project of its own (research → prototype on the haptics report first,
+  which is simpler than audio).
