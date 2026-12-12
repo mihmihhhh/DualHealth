@@ -251,7 +251,26 @@
       },
       "lip_window_mm": 4.0,
       "outside_test_parts": [
-        "touchpad"
+        "touchpad",
+        "btn_l1",
+        "btn_r1"
+      ],
+      "parts": [
+        "btn_cross",
+        "btn_circle",
+        "btn_square",
+        "btn_triangle",
+        "dpad_up",
+        "dpad_down",
+        "dpad_left",
+        "dpad_right",
+        "btn_ps",
+        "btn_create",
+        "btn_options",
+        "btn_mute",
+        "touchpad",
+        "btn_l1",
+        "btn_r1"
       ]
     }
   },

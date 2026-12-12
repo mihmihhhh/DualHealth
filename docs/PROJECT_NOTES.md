@@ -2730,3 +2730,11 @@ for classic rumble). Speaker audio over BT = reports 0x36/0x39 with Opus 48 kHz,
 needs an Opus encoder). `haptics/bt.py` (build_report, to_blocks with anti-alias low-pass, BtHapticsPlayer),
 `tools/bt_haptics_demo.py`, `tests/test_bt_haptics.py` (6: layout + CRC, sample format, no aliasing, steady pacing,
 skip-not-burst after a stall, ends on silence). Carries over to Windows unchanged (same HID reports).
+- **First live runs (owner's controller, Mac, Bluetooth)**: the stream plays (no write errors), but ~22 % of the
+  reports are skipped: 395 sent of ~505 in 10.4 s (~38/s achieved vs 47/s needed). Single writes take 0.4 ms
+  median but queue up to 26–100 ms: macOS keeps this DualSense's Bluetooth link in a slow mode (~66 input
+  reports/s vs ~250 typical; 77/s with GameController active). Tried: latency-critical activity
+  (NSProcessInfo, kept), one/two reports of lead, catch-up ≤ 5 periods, controller buffer 48 → 128 frames: no
+  change, so the limit is the link's throughput, not our timing. Next: ask the owner what it felt like; try fitting
+  more audio per report (0x33/0x34 with more blocks, if the firmware accepts it); test on Windows, where the link
+  usually runs faster. chiaki-ng measured 0 late writes on an M2 Mac, so their link must have been in a faster mode.

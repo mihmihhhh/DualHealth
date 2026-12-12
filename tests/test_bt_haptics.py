@@ -1,4 +1,5 @@
-"""HD haptics over Bluetooth (§49): the report format, sample conversion and pacing, without hardware."""
+"""HD haptics over Bluetooth (§49): the report format, sample conversion and pacing, without hardware.
+Pacing rule: one report of cushion, small late wake-ups repaid (≤ MAX_CATCHUP), long stalls skipped."""
 
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from dualsense_health.haptics import waveforms as w
 def test_report_layout_and_crc():
     r = bt.build_report(seq=3, counter=10, block=bytes(range(128)))
     assert len(r) == 142 and r[0] == 0x32 and r[1] == 0x30
-    assert r[2:10] == bytes((0x91, 0x04, 0x66, 48, 48, 10, 0xD2, 0x40))
+    assert r[2:10] == bytes((0x91, 0x04, 0x66, bt.BUF_LEN, bt.BUF_LEN, 10, 0xD2, 0x40))
     assert r[10:138] == bytes(range(128))
     assert r[138:] == zlib.crc32(b"\xa2" + r[:138]).to_bytes(4, "little")
     assert zlib.crc32(b"\xa2") == 0xEADA2D49  # the seed constant the C implementations use
@@ -41,7 +42,8 @@ def test_pacing_is_steady_and_never_bursts():
     p.play([bytes(128)] * 20, blocking=True)
     gaps = np.diff(times)
     assert len(times) == 23  # 20 blocks + 3 of trailing silence
-    assert abs(float(np.median(gaps)) - bt.PERIOD) < 0.004 and gaps.min() > bt.PERIOD * 0.5
+    assert abs(float(np.median(gaps)) - bt.PERIOD) < 0.004
+    assert (gaps[bt.LEAD:] > bt.PERIOD * 0.5).all(), "only the cushion goes out early, then a steady pace"
 
 
 def test_after_a_stall_it_skips_instead_of_catching_up():
@@ -55,7 +57,9 @@ def test_after_a_stall_it_skips_instead_of_catching_up():
     p = bt.BtHapticsPlayer(slow_once)
     p.play([bytes(128)] * 30, blocking=True)
     gaps = np.diff(times[3:])
-    assert p.stats["skipped"] > 0 and gaps.min() > bt.PERIOD * 0.5, "no burst after the stall"
+    quick = int((gaps < bt.PERIOD * 0.5).sum())
+    assert p.stats["skipped"] > 0, "a long stall is skipped, not repaid"
+    assert quick <= bt.MAX_CATCHUP, "at most a small catch-up (within the controller's buffer), never a burst"
 
 
 def test_stop_ends_on_silence():

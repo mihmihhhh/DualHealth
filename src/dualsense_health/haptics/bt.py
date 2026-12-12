@@ -16,6 +16,7 @@ rumble mode silences this path): our OutputState only sets it when classic rumbl
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 import zlib
@@ -27,7 +28,9 @@ REPORT_SIZE = 142
 RATE = 3000
 FRAMES = 64  # stereo frames per report (two 32-frame blocks)
 PERIOD = FRAMES / RATE  # 21.333 ms
-BUF_LEN = 48
+BUF_LEN = 128  # the controller's playback buffer in frames (16–128); the largest rides out slow Bluetooth writes
+LEAD = 2  # reports sent ahead of the clock
+MAX_CATCHUP = 5  # a wake-up this many periods late is repaid; later than that is skipped
 _SEED = zlib.crc32(b"\xa2")
 
 
@@ -65,6 +68,26 @@ def to_blocks(left: np.ndarray | None, right: np.ndarray | None, src_rate: int =
     pcm = np.clip(np.round(st * gain * 127), -127, 127).astype(np.int8)
     raw = pcm.tobytes()
     return [raw[i:i + 128] for i in range(0, len(raw), 128)]
+
+
+def _latency_critical(on: bool, token=None):
+    """macOS: while streaming, tell the system this is latency-critical work, so it doesn't coalesce our timers or
+    nap the process (a background process otherwise oversleeps by 10–100 ms and the haptics stutter). A no-op
+    elsewhere or without pyobjc."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        from Foundation import NSProcessInfo
+
+        info = NSProcessInfo.processInfo()
+        if on:
+            # NSActivityUserInitiated (0x00FFFFFF) | NSActivityLatencyCritical (0xFF00000000)
+            return info.beginActivityWithOptions_reason_(0x00FFFFFF | 0xFF00000000, "HD haptics streaming")
+        if token is not None:
+            info.endActivity_(token)
+    except Exception:  # noqa: BLE001 - best effort
+        return None
+    return None
 
 
 class BtHapticsPlayer:
@@ -108,25 +131,34 @@ class BtHapticsPlayer:
         self.stats["sent"] += 1
 
     def _run(self, blocks: list[bytes]) -> None:
+        token = _latency_critical(True)
+        try:
+            self._stream(blocks)
+        finally:
+            _latency_critical(False, token)
+
+    def _stream(self, blocks: list[bytes]) -> None:
+        """Absolute schedule with a small cushion: one report is sent ahead (the controller buffers ~48 frames), a
+        late wake-up of up to MAX_CATCHUP periods is repaid at once (still within that buffer), and anything later
+        is skipped rather than burst (the firmware dislikes bursts). A background process on macOS can oversleep
+        by 10–100 ms (timer coalescing), which is what the cushion is for."""
         silence = bytes(128)
-        nxt = time.perf_counter()
         queue = blocks + [silence] * 3  # end on silence: the coils stop cleanly
+        start = time.perf_counter()
         i = 0
         while i < len(queue) and not self._stop.is_set():
             now = time.perf_counter()
-            if now < nxt:
-                time.sleep(min(nxt - now, 0.005))
+            due = int((now - start) / PERIOD) + 1 + LEAD  # reports that should be out by now (incl. the cushion)
+            if i >= due:
+                time.sleep(min(start + (i - LEAD) * PERIOD - now, 0.004) if i > LEAD else 0)
                 continue
-            behind = int((now - nxt) / PERIOD)
-            if behind > 4:  # far behind (system hiccup): skip what's due, never burst to catch up
-                self.stats["skipped"] += behind
-                i += behind
-                nxt = now
-                continue
-            if now - nxt > PERIOD * 0.5:
+            behind = due - i - 1
+            if behind > MAX_CATCHUP:
+                self.stats["skipped"] += behind - MAX_CATCHUP
+                i += behind - MAX_CATCHUP
+            elif behind > 0:
                 self.stats["late"] += 1
             self._send(queue[i])
             i += 1
-            nxt += PERIOD
         if self._stop.is_set():
             self._send(silence)
