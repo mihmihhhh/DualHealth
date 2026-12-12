@@ -251,7 +251,7 @@ def test_centre_from_flicks_aims_at_the_average_landing(sim):
     page = d.page("Sticks")
     card = page.calibrate
     page._open_flow(card, card.start_landing)
-    assert card._landing.active and "Flick each stick" in card.step.text()
+    assert card._landing.active and "doesn't have to be exact" in card.step.text()
     for _ in range(4):  # first round, then check rounds until it's done
         _flick_both(d, 7)
         if not card._landing.active:
