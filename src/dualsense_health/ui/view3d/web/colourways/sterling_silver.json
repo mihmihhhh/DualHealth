@@ -1,0 +1,182 @@
+{
+ "name": "sterling_silver",
+ "label": "Sterling Silver (Deep Earth)",
+ "_doc": "Colourway preset (PROJECT_NOTES 32.5). groups: color = sRGB, multiplies the albedo texture ('texture': 'model') or is the colour ('none'); 'texture' may also name an overlay PNG in this folder; roughness/metalness/clearcoat are the material factors (they multiply the model's metallicRoughness texture where it has one); null or a missing group = as modelled. symbol_tint (optional) colours face_symbols + dpad_symbols. This file restates the shipped model's own values for every group: copy it and change only what a colourway changes.",
+ "symbol_tint": null,
+ "groups": {
+  "shell_front": {
+   "color": "#DEE4EC",
+   "texture": "model",
+   "roughness": 1.0,
+   "metalness": 0.6,
+   "clearcoat": 0.6,
+   "clearcoat_roughness": 0.08,
+   "opacity": 1,
+   "_target": "#C9CED6",
+   "metal_map": "none"
+  },
+  "shell_back": {
+   "color": "#DEE4EC",
+   "texture": "model",
+   "roughness": 1.0,
+   "metalness": 0.6,
+   "clearcoat": 0.6,
+   "clearcoat_roughness": 0.08,
+   "opacity": 1,
+   "_target": "#C9CED6",
+   "metal_map": "none"
+  },
+  "core": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "core_wells": {
+   "color": "#292A30",
+   "texture": "none",
+   "roughness": 0.6,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "touchpad": {
+   "color": "#E2E8F1",
+   "texture": "model",
+   "roughness": 1.0,
+   "metalness": 0.6,
+   "clearcoat": 0.6,
+   "clearcoat_roughness": 0.08,
+   "opacity": 1,
+   "_target": "#CDD2DA",
+   "metal_map": "none"
+  },
+  "sticks": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "triggers": {
+   "color": "#F1F9FF",
+   "texture": "model",
+   "roughness": 1.0,
+   "metalness": 0.6,
+   "clearcoat": 0.6,
+   "clearcoat_roughness": 0.08,
+   "opacity": 1,
+   "_target": "#C0C6CF",
+   "metal_map": "none"
+  },
+  "bumpers": {
+   "color": "#F1F9FF",
+   "texture": "model",
+   "roughness": 1.0,
+   "metalness": 0.6,
+   "clearcoat": 0.6,
+   "clearcoat_roughness": 0.08,
+   "opacity": 1,
+   "_target": "#C0C6CF",
+   "metal_map": "none"
+  },
+  "face_buttons": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 0.06,
+   "metalness": 0,
+   "clearcoat": 1,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "face_symbols": {
+   "color": "#E6E9EE",
+   "texture": "model",
+   "roughness": 0.42,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1,
+   "ink": "#7C838D"
+  },
+  "face_caps": {
+   "color": "#F7F8FA",
+   "texture": "none",
+   "roughness": 0.04,
+   "metalness": 0,
+   "clearcoat": 1,
+   "clearcoat_roughness": 0.02,
+   "opacity": 0.1
+  },
+  "dpad": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 0.07,
+   "metalness": 0,
+   "clearcoat": 1,
+   "clearcoat_roughness": 0.04,
+   "opacity": 1
+  },
+  "dpad_symbols": {
+   "color": "#E6E9EE",
+   "texture": "model",
+   "roughness": 0.42,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0.04,
+   "opacity": 1,
+   "ink": "#7C838D"
+  },
+  "dpad_caps": {
+   "color": "#F7F8FA",
+   "texture": "none",
+   "roughness": 0.04,
+   "metalness": 0,
+   "clearcoat": 1,
+   "clearcoat_roughness": 0.02,
+   "opacity": 0.1
+  },
+  "small_buttons": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": null,
+   "metalness": null,
+   "clearcoat": 0.8,
+   "clearcoat_roughness": 0.05,
+   "opacity": 1
+  },
+  "mute_button": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "lightbar_diffuser": {
+   "color": "#9EA3AD",
+   "texture": "none",
+   "roughness": 0.35,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "back_label": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 0.5,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  }
+ }
+}

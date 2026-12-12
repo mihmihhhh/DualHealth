@@ -1,0 +1,2466 @@
+# DualSense Health: Project Notes
+
+> Living document. It holds the ideas, research, decisions and plan for this project.
+> **New agent? Read §1–§5 for the idea, §16 for the hardware facts, §17 + §19 for what to verify next, §18 for the battery life feature, §20 for the 3D controller UI, §21 for future ideas, §22 for the **Bluetooth = wired parity requirement**, and §23 for onboarding (model number).**
+>
+> **3D DualSense work happens in a separate session: start from `docs/HANDOFF_3D.md`.**
+>
+> **3D UI inspiration video:** https://x.com/JaydenDavisNC/status/2131377384796618921. Download it and analyse it frame by frame per **§24**, then build a **higher-fidelity** model from real reference photos.
+>
+> **Our test controller is a standard DualSense (NOT an Edge).** V1 (CFI-ZCT1W) or V2 (CFI-ZCT2W) is still unknown, see §19.1. Edge support is **out of scope for v1**. Keep the code Edge-tolerant (don't crash on PID `0x0DF2`), but don't build Edge features.
+> Update it whenever a decision changes. Last updated: 2026-12-11.
+
+---
+
+## 1. Vision
+
+A **local Windows desktop app** for the PS5 DualSense controller (connected to the PC by USB or Bluetooth) that:
+
+1. Shows **controller status** at a glance: battery level, charging state, connection type.
+2. Runs **diagnostic tests**: buttons, sticks (drift, circularity, range), triggers (range and adaptive resistance).
+3. Can **recenter / recalibrate the sticks** (L3/R3), in software and optionally stored on the controller.
+4. **Runs in the background** (system tray), quietly logging input health, and **warns early** when the controller shows signs of failing: growing stick drift, phantom inputs, button chatter, a dead trigger motor.
+5. Keeps a **history** of errors and test results so you can see how the controller changes over weeks or months.
+6. Has a **clean, simple UI** that's easy to understand, with settings to personalise it.
+
+What makes it different from existing tools: they're mostly one-off testers (open a web page, test, close). **The new part here is long-term health monitoring**: trend tracking and phantom input detection while you actually play.
+
+> **Positioning (owner, 2026-12-11):** a **local checker + troubleshooter** that confirms the controller works and fixes
+> what can be fixed on the controller itself (calibration, stuck outputs, restart). It does **not** replace Steam Input,
+> DSX or DS4Windows and must coexist with them: it only *explains* when one of them blocks access (§26).
+
+### Non-goals (for now)
+- Running on the PS5 itself (not possible, Sony doesn't allow it).
+- Remapping, emulating an Xbox controller, or competing with Steam Input / DSX / DS4Windows (they do that; we coexist).
+- Repairing hardware. Software can compensate for drift but can't fix a worn potentiometer.
+- macOS/Linux. Keep the code portable where it's cheap, but Windows is the target.
+
+---
+
+## 2. Feature list and feasibility
+
+| # | Feature | Feasible | Notes |
+|---|---|---|---|
+| F1 | Battery level | ✅ | The input report's status byte holds the battery level in the low nibble (0–10, so ~10% steps). Not an exact percentage. |
+| F2 | Charging state | ✅ | High nibble of the same byte: discharging / charging / full / error states (abnormal voltage, abnormal temperature, charging error). |
+| F3 | USB + Bluetooth | ✅ | USB input report ID `0x01`, BT extended report `0x31` (data shifted by 1 byte). BT output reports need a CRC32 (seed `0xA2`). |
+| F4 | Button accuracy test | ✅ | Live button map, press counter, press duration, chatter detection. |
+| F5 | Stick drift test | ✅ | Hands-off resting measurement: offset from center (128,128), noise (std dev), suggested deadzone. |
+| F6 | Stick circularity / range test | ✅ | Rotate the stick around its edge and plot the outline. Compute circularity error and max reach per direction. |
+| F7 | Recenter sticks (software) | ✅ | Per-stick offset and deadzone applied inside our app (and to our drift metrics). Doesn't affect games unless we emulate a virtual pad (out of scope). |
+| F8 | Recalibrate sticks (stored on controller) | ⚠️ | Possible with undocumented feature reports. `dualshock-tools` does exactly this (MIT licensed, so we can port it with attribution). Risky: a bad calibration makes things worse. Ship it later, behind warnings, **USB only**. DualSense Edge stick modules reportedly can't save permanently without a hardware mod. |
+| F9 | Trigger range test | ✅ | L2/R2 analog values 0–255. Check that the full travel reaches 0 and 255, and check smoothness. |
+| F10 | Adaptive trigger profiles | ✅ | Send effect modes Off / Feedback / Weapon / Vibration plus the derived ones (slope, multi-position, bow, galloping, machine). |
+| F11 | Trigger resistance "check" | ⚠️ | **No force sensor**, so we can't measure force. What we can do: apply a profile, watch the trigger position (does the travel stop where a wall should be?), read the trigger-effect status bits in the input report (to verify), and ask the user to confirm what they felt. Good enough to catch a dead or weak trigger motor. |
+| F12 | Background tray monitoring | ✅ | Tray app that reads HID reports, computes rolling metrics and stores summaries in SQLite. Must coexist with Steam Input / DS4Windows (see Risks). |
+| F13 | Fault and phantom input detection | ✅ | Heuristics, see §7. |
+| F14 | Error and test history | ✅ | SQLite plus charts in the UI. |
+| F15 | Settings / personalisation | ✅ | Theme (light/dark/accent), lightbar colour, thresholds, notification preferences, start with Windows, polling rate for background mode. |
+| F16 | Notifications | ✅ | Windows toast when a threshold is crossed (for example "Left stick drift up 40% this month" or "Battery low").|
+| F17 | Battery drain tracking | ✅ (nice-to-have) | Log level over time and estimate drain per hour. Over months this hints at battery wear. |
+
+---
+
+## 3. Research: existing projects and websites
+
+Checked on 2026-12-11 (GitHub stats taken from the GitHub API that day).
+
+### 3.1 Websites (browser-based, WebHID / Gamepad API)
+
+| Site | What it does | Relevance |
+|---|---|---|
+| **[dualshock-tools.github.io](https://dualshock-tools.github.io)** ("DualShock Calibration GUI") | **This is the stick recenter site you remembered.** Connects through WebHID (Chrome/Edge), does **stick center calibration and range calibration stored on the controller**, input visualisation. DS4, DualSense and DualSense Edge. Calibration needs a USB connection. The center wizard can't be cancelled once started. | ⭐ Main reference for F8. Open source, MIT. |
+| [gpad.pages.dev/test/ps5-controller](https://gpad.pages.dev/test/ps5-controller) | Drift, trigger range, buttons, rumble. No battery. | UX reference for the tester screens. |
+| [webcammictest.com/gamepad/drift](https://webcammictest.com/gamepad/drift/) | 10-second resting drift measurement with a severity grade. | Good idea to copy: **severity grade + suggested deadzone**. |
+| [ghacks Controller Tester](https://www.ghacks.net/tools/controller-tester/), [zap-hosting gamepad tester](https://zap-hosting.com/en/tools/pc-peripherals/gamepad-tester) | Generic gamepad testers: circularity, resting offset, suggested deadzone. | UX reference. |
+| [DriftGuard (Steam)](https://store.steampowered.com/app/3174550/DriftGuard_Gamepad_Maintenance_Tool/) | Paid gamepad maintenance tool, battery/status data. | The closest commercial competitor. Worth a look at its feature set. |
+
+**Limitation of all web tools:** the browser Gamepad API doesn't expose battery or adaptive triggers (WebHID does, but only while the tab is open). **Nothing web-based can monitor in the background.** That's why this project is a native app.
+
+### 3.2 GitHub: libraries and apps
+
+| Repo | Lang | License | Stars / last push | Use for us |
+|---|---|---|---|---|
+| **[dualshock-tools/dualshock-tools.github.io](https://github.com/dualshock-tools/dualshock-tools.github.io)** | JS | **MIT** | 823 / Oct 2026 | ⭐ **Port the calibration protocol** (feature reports for center/range calibration and the permanent-store sequence). Look at `js/`. |
+| **[flok/pydualsense](https://github.com/flok/pydualsense)** | Python | **MIT** | 166 / Nov 2026 | ⭐ **Candidate base library** for the HID layer: input parsing, trigger modes, lightbar, battery. Docs: [flok.github.io/pydualsense](https://flok.github.io/pydualsense). PyPI `pydualsense` (0.7.x). |
+| [yesbotics/dualsense-controller-python](https://github.com/yesbotics/dualsense-controller-python) | Python | unclear ("NOASSERTION") | 85 / Aug 2026 | Event-based API, battery examples. Triggers are "experimental". **Unclear license, so reference only.** |
+| [nsfm/dualsense-ts](https://github.com/nsfm/dualsense-ts) | TypeScript | LGPL-3.0 | 61 / Dec 2026 | Very complete, active (battery, triggers, BT+USB, motion). Reference for the protocol. Only a candidate base if we pick an Electron/Tauri stack. |
+| [nowrep/dualsensectl](https://github.com/nowrep/dualsensectl) | C | **GPL-2.0** | 452 / Feb 2026 | Linux CLI: battery, trigger modes. **Reference only, don't copy code** (GPL would force our license). |
+| Linux kernel `hid-playstation.c` ([source](https://sources.debian.org/src/linux/6.1.133-1/drivers/hid/hid-playstation.c)) | C | GPL-2.0 | n/a | ⭐ **Most authoritative protocol documentation**: report structs, battery/charging bits, CRC seeds, output report layout. **Read it, don't copy it.** |
+| [Nielk1 TriggerEffectGenerator gist](https://gist.github.com/Nielk1/6d54cc2c00d2201ccb8c2720ad7538db) | C# | **MIT** | n/a | ⭐ **The reference for adaptive trigger effect bytes**: Feedback `0x21`, Weapon `0x25`, Vibration `0x26`, plus Slope, MultiplePosition*, Bow, Galloping, Machine. Port it to Python. |
+| [Game Controller Collective wiki: DualSense data structures](https://controllers.fandom.com/wiki/Sony_DualSense/Data_Structures) | docs | n/a | n/a | Byte-level docs for input/output/feature reports. |
+| [SensePost: DualSense reverse engineering](https://sensepost.com/blog/2020/dualsense-reverse-engineering/) | blog | n/a | n/a | Background reading. |
+| [Paliverse/DualSenseX](https://github.com/Paliverse/DualSenseX) | C# | n/a | n/a | Popular Windows app (paid on Steam). UX and feature reference for trigger profiles. |
+| [Ohjurot/DualSense-Windows](https://github.com/Ohjurot/DualSense-Windows), [localcc/Daisy](https://github.com/localcc/Daisy) | C++ | n/a | n/a | Older C++ libs, reference only. |
+| [BadMagic100/DualSenseAPI](https://github.com/BadMagic100/DualSenseAPI) | C# | MIT | **archived 2021** | Don't use. |
+| DS4Windows (Ryochan7's) | C# | n/a | discontinued (unverified, repo moved/renamed) | Well-known remapper. Matters to us mostly as **a program that may grab the controller exclusively** (see Risks). |
+
+### 3.3 Conclusion: what to build on
+
+There's **no single repo that fits as a whole base**. The plan is to **build our own app on solid, permissively licensed pieces**:
+
+- **HID transport:** `hidapi` (Python package `hidapi` / `hid`).
+- **DualSense protocol:** start with **`pydualsense` (MIT)** as a dependency. If it gets in the way (threading model, missing fields, BT quirks), replace it with our own thin `protocol/` module written against the kernel driver docs.
+- **Trigger effects:** port **Nielk1's generator (MIT)** into `triggers/effects.py`.
+- **Stick calibration on the controller:** port the sequence from **dualshock-tools (MIT)**, with attribution in `CREDITS.md`.
+- **GPL/LGPL projects** (dualsensectl, kernel, dualsense-ts): **read for understanding, never copy code.**
+
+---
+
+## 4. Tech stack decision
+
+**Chosen (v1): Python 3.12+ · hidapi · pydualsense · PySide6 (Qt 6) · SQLite · PyInstaller**
+
+Why:
+- Quickest to prototype with. The protocol is just bytes, which is easy to handle in Python.
+- PySide6 gives a native-feeling, themeable UI, `QSystemTrayIcon` for background mode, and QtCharts / pyqtgraph for live stick plots.
+- SQLite is built in, zero setup, and perfect for local history.
+- PyInstaller produces a single `.exe`.
+- PySide6 is LGPL, which is fine for a dynamically linked app.
+
+Alternatives considered:
+- **C# / .NET 8 + WPF + HidSharp:** smaller exe, very native. Good fallback if Python packaging or performance becomes a problem.
+- **Tauri (Rust + web UI) + dualsense-ts / hidapi-rs:** nicest UI options, but more moving parts.
+- **Web app (WebHID):** rejected because it can't run in the background.
+
+> Note: the machine has Python 3.14 installed. Check that PySide6 / hidapi wheels exist for 3.14. If they don't, use a 3.12/3.13 venv (for example with `uv`).
+
+---
+
+## 5. Architecture
+
+```
+┌────────────────────────────── UI (PySide6) ──────────────────────────────┐
+│  Dashboard │ Sticks │ Buttons │ Triggers │ History │ Settings │ Tray icon │
+└──────────────▲─────────────────────────────────────────────▲─────────────┘
+               │ Qt signals (state snapshots, events)         │
+┌──────────────┴──────────── Core / Services ─────────────────┴────────────┐
+│ DeviceManager   discovery, hot-plug, USB/BT detection, reconnect          │
+│ InputReader     dedicated thread, reads reports → ControllerState         │
+│ OutputWriter    lightbar, rumble, trigger effects (CRC32 on BT)           │
+│ Diagnostics     drift / circularity / button / trigger test procedures    │
+│ HealthMonitor   rolling metrics + fault/phantom heuristics (§7)           │
+│ Calibration     software offsets; (later) on-device calibration           │
+│ Notifier        Windows toasts                                            │
+└──────────────▲───────────────────────────────────────────────────────────┘
+               │
+┌──────────────┴──────────── Storage (SQLite) ─────────────────────────────┐
+│ sessions · battery_samples · health_snapshots · events · test_results ·   │
+│ settings · controllers                                                    │
+└──────────────────────────────────────────────────────────────────────────┘
+               │
+          hidapi  ⇄  DualSense (USB 0x054C:0x0CE6 / Edge 0x0DF2, or Bluetooth)
+```
+
+Principles:
+- **The protocol layer is pure and testable**: `parse_input_report(bytes) -> ControllerState` and `build_output_report(...) -> bytes` have no I/O, so they can be unit-tested with recorded report captures.
+- **One reader thread** owns the HID handle. The UI only receives immutable snapshots, throttled to about 60 Hz for display, while the monitor sees every report (DualSense sends up to ~250 Hz on USB / BT).
+- **Background mode doesn't store raw input streams** (too much data, and privacy). It stores **aggregated metrics** per minute or session, plus **anomaly events** with a short raw context window (±1 s) for debugging.
+- **Identify each controller** (MAC address / serial from a feature report) so history is per controller. You may own more than one.
+
+### Proposed folder layout
+```
+dualsense-health/
+├─ README.md
+├─ CREDITS.md                 # attributions (pydualsense, dualshock-tools, Nielk1)
+├─ pyproject.toml             # deps, ruff, pytest config
+├─ .gitignore
+├─ docs/
+│  ├─ PROJECT_NOTES.md        # this file
+│  └─ protocol.md             # byte-level notes we verify ourselves
+├─ src/dualsense_health/
+│  ├─ __main__.py
+│  ├─ protocol/               # report parsing/building, CRC, constants
+│  ├─ device/                 # discovery, reader/writer threads
+│  ├─ triggers/               # effect generators + profile presets
+│  ├─ diagnostics/            # test procedures
+│  ├─ monitor/                # health metrics + anomaly detection
+│  ├─ calibration/
+│  ├─ storage/                # sqlite schema + repository
+│  └─ ui/                     # PySide6 windows, widgets, theme
+├─ tests/
+│  └─ fixtures/               # captured raw reports (USB + BT)
+└─ tools/
+   └─ capture_reports.py      # dev tool: dump raw reports to fixtures
+```
+
+---
+
+## 6. Protocol cheat sheet (to verify in Phase 1)
+
+> **Superseded by §16** (round 2 research, exact byte layout with confidence levels). Kept here as a quick summary.
+
+Sources: kernel `hid-playstation.c`, the controllers wiki, pydualsense, Nielk1.
+
+- **Vendor/Product:** Sony `0x054C`, DualSense `0x0CE6`, DualSense Edge `0x0DF2`.
+- **USB input:** report `0x01`, 64 bytes. **BT input:** after requesting feature report `0x05` (calibration), the controller switches to extended report `0x31` (78 bytes, payload offset +1, CRC32 at the end).
+- **Common input fields:** LX, LY, RX, RY (0–255, center ~128), L2/R2 analog (0–255), buttons bitfields (D-pad as hat value), timestamp, gyro/accel (int16 ×3 each), touchpad (2 fingers), **trigger effect status** per trigger, **status byte**: battery `& 0x0F` (0–10), charging `>> 4`:
+  - `0x0` discharging, `0x1` charging, `0x2` full, `0xA` abnormal voltage, `0xB` abnormal temperature, `0xF` charging error.
+- **Output report:** USB `0x02` / BT `0x31` (+ sequence tag, + CRC32 with seed `0xA2`). Holds valid-flag bytes, rumble, **right trigger effect (11 bytes)**, **left trigger effect (11 bytes)**, mic LED, player LEDs, lightbar RGB.
+- **Trigger effect modes (Nielk1):** `0x05` Off, `0x21` Feedback (zone-based resistance, strength 0–8 for each of 10 zones), `0x25` Weapon (start, end, strength), `0x26` Vibration (zones, amplitude, frequency). Derived: Slope Feedback, Multiple Position Feedback / Vibration, Bow, Galloping, Machine. Avoid the legacy "Simple_*"/"Limited_*" modes.
+- **Feature reports:** `0x05` calibration (gyro/accel), `0x09` pairing info (MAC address, used as the controller ID), `0x20` firmware info. Stick calibration commands: see dualshock-tools source.
+
+---
+
+## 7. Health monitoring and fault detection (the core idea)
+
+### 7.1 Metrics tracked over time (per controller, per stick/button)
+| Metric | How |
+|---|---|
+| **Resting offset** per stick | When the stick is "idle" (no movement for N seconds, near center), sample the position. Track the mean distance from center. **Rising trend = developing drift.** |
+| **Resting noise** | Std dev of the idle samples. Jitter also points to a worn potentiometer. |
+| **Max reach / range** per direction | Does the stick still reach the edge in all directions? A shrinking range is a wear sign. |
+| **Circularity error** | From explicit tests, plus passively from the outline of observed edge samples. |
+| **Trigger full travel** | Does L2/R2 still reach 255 when pressed hard, and return to 0? |
+| **Button press stats** | Count, duration distribution, **chatter rate** (release→press again in < ~10–15 ms while held = bouncing contact). |
+| **Battery** | Level samples during sessions → drain rate per hour. Over months, rising drain = battery wear. |
+| **Connection** | BT disconnects per hour, report-rate drops, missing sequence numbers. |
+
+### 7.2 Phantom ("fake") input detection
+Heuristics, combined into a score rather than single triggers:
+- **Controller is resting but inputs happen:** gyro and accelerometer are almost perfectly still (nobody is holding it), **yet** a stick leaves its deadzone or a button registers. A phantom input almost by definition. ⭐ This is the strongest signal and a unique idea.
+- **Impossible timing:** presses shorter than ~5 ms, or many rapid toggles a human can't produce.
+- **Bounce / chatter** on release (see above).
+- **Stick spikes:** a single-report jump to an extreme value and straight back (an electrical glitch, not a movement).
+- **Stuck input:** a button held continuously for an unusually long time while other inputs show the user isn't active.
+
+### 7.3 Alerts and severity
+- Each metric gets **thresholds** (configurable in Settings) → `OK / Watch / Warning / Failing`.
+- Use **trends, not single readings**: compare the 7-day median against the controller's own baseline from its first week of use.
+- Toast notification + an entry in the History timeline. Never spam: one alert per metric per day maximum.
+
+### 7.4 Recommended actions shown to the user
+- Drift is small → suggest a deadzone value / software recenter.
+- Drift is growing → suggest on-device recalibration (F8).
+- Drift is still bad after calibration, or noise is high → probably hardware wear (cleaning, a stick module replacement, warranty).
+
+---
+
+## 8. Diagnostic tests (UI flows)
+
+1. **Stick drift test:** "Put the controller on a flat surface and don't touch it" → 10 s countdown → result card per stick: offset, noise, severity grade, suggested deadzone. Use the gyro to verify it really wasn't touched.
+2. **Circularity / range test:** "Rotate each stick slowly around the edge 3 times" → plot the outline against a perfect circle → circularity error %, weak directions highlighted.
+3. **Button test:** controller diagram where every button lights up when pressed. Checklist "press every button once" plus a chatter test ("press X 20 times quickly"). Includes the touchpad click, PS, Create, Options, mute, and the Edge back paddles if present.
+4. **Trigger range test:** press L2/R2 fully, see the analog bar from 0→255 and a smoothness graph.
+5. **Adaptive trigger test:** pick a profile → feel it → the app checks where the travel stopped / whether the effect status bit reports active → user confirms "I felt it: Yes / Weak / No".
+6. **Rumble / lightbar / speaker check:** quick output sanity checks (nice-to-have).
+7. **Full checkup:** runs 1–5 in sequence and produces a single "Health report" saved to History.
+
+### Trigger profile presets (user-facing names)
+- **Off**: no resistance
+- **Light / Medium / Heavy**: constant feedback across the full travel
+- **Gun (single shot)**: Weapon, wall then a break
+- **Machine gun**: Vibration at high frequency
+- **Bow**: increasing tension, snap release
+- **Brake pedal**: slope feedback (soft → hard)
+- **Galloping**: rhythmic pulses
+- **Stiff click / Two-stage**: multi-position feedback
+- **Custom**: zone editor (10 zones, strength 0–8), saved per user
+
+---
+
+## 9. UI / UX direction
+
+- **Clean and simple**: a sidebar with Dashboard, Sticks, Buttons, Triggers, History, Settings.
+- **Dashboard** = a single glance: big controller illustration, battery ring + charging icon, connection badge (USB/BT), overall health status pill (OK/Watch/Warning), last checkup date, "Run full checkup" button.
+- **Plain language** everywhere ("Your left stick drifts slightly, set a deadzone of 6%") instead of raw numbers. Raw numbers live behind an "Advanced" toggle.
+- Dark mode by default, light mode available. Accent colour can follow the lightbar colour.
+- **Tray icon** shows the battery level. Right-click menu: open, run checkup, pause monitoring, quit.
+- Accessibility: never use colour alone for status (add an icon + text), and support keyboard navigation.
+
+### Settings
+- Theme / accent / lightbar colour
+- Start with Windows, start minimised to tray
+- Background monitoring on/off, sampling detail (low/normal/high)
+- Alert thresholds (simple: Sensitive / Balanced / Relaxed; advanced: per metric)
+- Notifications on/off per type (battery low %, drift, phantom input, disconnects)
+- Software deadzone/offset per stick
+- Data: history retention (for example 6 months), export CSV/JSON, clear history
+
+---
+
+## 10. Data model (SQLite, first draft)
+
+```sql
+controllers(id TEXT PK /*MAC*/, model TEXT, nickname TEXT, firmware TEXT, first_seen, last_seen)
+sessions(id PK, controller_id, started_at, ended_at, connection TEXT /*usb|bt*/)
+battery_samples(session_id, ts, level INT /*0-10*/, status INT)
+health_snapshots(controller_id, ts, metric TEXT, value REAL)   -- per-minute/session aggregates
+events(id PK, controller_id, ts, type TEXT, severity TEXT, details JSON) -- anomalies, disconnects, alerts
+test_results(id PK, controller_id, ts, test TEXT, result JSON, grade TEXT)
+settings(key TEXT PK, value JSON)
+```
+
+---
+
+## 11. Risks and gotchas
+
+| Risk | Mitigation |
+|---|---|
+| **Steam Input / DS4Windows / HidHide grab the controller** (exclusive access, or the device is hidden) | Detect open failures and show a clear message: "Close Steam Big Picture / DS4Windows, or allow access". Usually Windows allows shared read access to HID. |
+| Bluetooth starts in a simplified report mode | Request feature report `0x05` to switch to the full `0x31` mode, like the kernel/pydualsense do. Note: this may change how other apps see the controller until it reconnects. |
+| BT output reports need a correct CRC32 | Unit-test the CRC against known-good captured reports. |
+| On-device calibration can make things worse | USB only, explicit warnings, back up the current calibration first, a "temporary (until power-off)" option before "permanent". Port carefully from dualshock-tools. |
+| Polling in the background costs battery / CPU | Reading HID is cheap. Aggregate in memory and write to the DB once a minute. No UI updates while hidden. |
+| Battery reports only 10 levels | Display a range ("~60–70%"), don't fake precision. |
+| False drift alarms (user is resting a thumb on the stick) | Use the gyro "untouched" check and require a sustained trend. |
+| Fake/clone controllers behave differently | Read the firmware/feature reports and warn if unexpected. |
+| Python 3.14 wheel availability | Pin the venv to a supported Python version. |
+| Licensing | Only copy MIT code (pydualsense, dualshock-tools, Nielk1) with attribution. GPL/LGPL code is reference only. |
+
+---
+
+## 12. Roadmap
+
+**Phase 0: Setup** *(current)*
+- [x] Project folder, notes, research
+- [x] `git init`, `pyproject.toml`, venv, ruff + pytest, `.gitignore`, `CREDITS.md` (2026-12-11, uv, Python 3.12)
+
+**Phase 1: Connect and read (MVP proof)** *(done on macOS/USB 2026-12-11; still to do: BT on hardware, Windows run)*
+- [x] Discover the DualSense over USB and BT, detect the connection type (`device.py`, hidapi `bus_type`; **BT path untested on hardware yet**)
+- [x] `tools/capture_reports.py`: dump raw reports into fixtures (MAC anonymised) → `tests/fixtures/usb_*`
+- [x] Parse the input report → `ControllerState` (sticks, triggers, buttons, touchpad, gyro/accel + 0x05 calibration, battery, charging, headset) — USB + BT 0x31 with CRC; 32 tests
+- [x] Minimal window: live battery + charging + connection + raw values (`uv run python -m dualsense_health`; verified live on macOS, 250 Hz, 0 dropped)
+
+**Phase 2: Diagnostics UI** *(built 2026-12-11; drift check verified live; range/button/trigger flows need a hands-on run by the owner)*
+- [x] App shell (sidebar, theme), Dashboard (`ui/main_window.py`, `ui/hub.py` auto-connect/reconnect)
+- [x] Stick drift test + circularity plot (`diagnostics/sticks.py`; drift check samples every report, 250 Hz)
+- [x] Button test with controller diagram (stylised 2D, no logos: `ui/widgets/controller_2d.py`)
+- [x] Trigger range test (`diagnostics/triggers.py`; full-rate recording, dead-spot count)
+
+**Phase 3: Adaptive triggers** *(done 2026-12-11 on macOS/USB; owner's L2/R2 motors pass)*
+- [x] Output report builder (USB + BT CRC) — `protocol/output_report.py`; USB verified live, BT unit-tested
+- [x] Port the Nielk1 effect generators, plus presets and a custom zone editor (`protocol/trigger_effects.py`, 8 presets, 4 custom modes)
+- [x] Adaptive trigger test flow — **automatic motor test from the arm-position readback** (`diagnostics/trigger_motor.py`)
+
+**Phase 4: Background monitoring and history** *(mostly done 2026-12-12; §31, §34)*
+- [x] Background tracker (headless process, off by default) + start at login (macOS LaunchAgent, Interactive priority; Windows Startup entry untested)
+- [ ] Tray / menu-bar icon (deliberately skipped so far: the tracker is invisible and costs ≈ 0.4 % CPU)
+- [x] HealthRecorder metrics + phantom / stuck / spike / chatter detection (§34)
+- [x] SQLite storage, History screen with charts, verdicts, events, report export (HTML + CSV + JSON)
+- [x] In-app health notes when something gets worse (§36; in-app only, by the owner's choice)
+- [x] Battery runs + runtime estimate + battery health trend (History screen); "original vs ours" card still to do
+
+**Phase 5: Calibration and polish**
+
+> ⛔ 3D viewer (§20, §24) = **Phase 6, after everything else** (owner, 2026-12-11, §25.4). Phase 2.5 3D prototype is cancelled/deferred.
+
+- [ ] Software recenter/deadzone (deprioritised, F7)
+- [x] On-device stick **centre** + **range** calibration ported from dualshock-tools (moved forward 2026-12-11/12, owner: "we want fixes"; §25.8, §27.1). **Restore an earlier calibration: done 2026-12-12** (Sticks → Fix menu)
+- [ ] Settings complete, export, PyInstaller build (Windows `.exe` + macOS signed/notarised `.app`), icon, README screenshots
+
+---
+
+## 13. Conventions / best practices
+
+- Everything lives in this folder. Use **git** from the start with small, focused commits.
+- Python: `src/` layout, type hints, **ruff** (lint + format), **pytest**, dependencies pinned in `pyproject.toml`.
+- The protocol code is pure and covered by tests using captured fixtures (USB and BT).
+- Don't commit personal data: history DBs and logs live in `%APPDATA%\DualSenseHealth\`, not in the repo.
+- Attribute all ported code in `CREDITS.md` and in file headers.
+- Keep this notes file up to date when decisions change (record changes in §14).
+
+---
+
+## 14. Decision log
+
+| Date | Decision |
+|---|---|
+| 2026-12-11 | Native Windows app (not web) because background monitoring is required. |
+| 2026-12-11 | Stack: Python + hidapi + pydualsense + PySide6 + SQLite. Fallback: C#/.NET. |
+| 2026-12-11 | Build on MIT pieces: pydualsense, dualshock-tools (calibration), Nielk1 (triggers). GPL/LGPL projects are reference only. |
+| 2026-12-11 | Round 2 research: full hardware inventory in §16. Added F18–F28 (touchpad, motion, haptics, audio, LEDs, report rate, model detection, Edge). HD haptics = USB audio ch 3/4 first. BT haptics optional/later. |
+| 2026-12-11 | Never flash firmware. Point users to Sony's PlayStation Accessories app. |
+| 2026-12-11 | Target hardware = **standard DualSense** (owner's controller). Edge out of scope for v1. |
+| 2026-12-11 | **Cross-platform: Windows AND macOS** (owner). Same Python/PySide6 codebase; OS-specific bits behind small adapters (§25). Supersedes "native Windows app" above. |
+| 2026-12-11 | Phase 0 done on the Mac mini (uv + Python 3.12, hidapi, ruff, pytest). First live read of the owner's DualSense over USB-C on macOS succeeded (§25.2). |
+| 2026-12-11 | **Bluetooth testing happens on the owner's Windows PC only** (BT is set up there, not on the Mac). Everything BT stays unit-tested until then. |
+| 2026-12-11 | **Rumble and HD haptics tests (F20/F21/F23) are built when that phase starts**, not earlier (owner). The output builder already supports rumble. |
+| 2026-12-11 | Phase 2 gap pass after a full read of these notes: 10 s drift test + gyro "untouched" check + suggested deadzone + plain-language results (§8), battery shown as a range (§11), dark mode default (§9), button press stats + bounce/chatter test (§7.1, §8.3), touchpad test (F18), motion test (F19), "did you feel it?" on trigger effects (§8.5), presets renamed per §8 + Bow/Galloping/Two-stage. |
+| 2026-12-11 | **Owner priority: the app must FIX problems, not just report them.** F8 (on-controller stick calibration) moved forward from Phase 5 and built now. Software-only recentre (F7) is low value because games never see it. |
+| 2026-12-11 | **Positioning: local checker + troubleshooter, not a Steam Input/DSX/DS4Windows replacement** (owner). New Troubleshoot screen (§26): connection diagnosis, battery/charging tester, one-click fixes. |
+| 2026-12-11 | **Calibration fixes are top priority** (the owners have a controller with the offset right now). Simulator + app driver + session recorder built so an agent can use the whole app autonomously (§27). |
+| 2026-12-12 | **Owner answers (§19.1):** model **CFI-ZCT1W (V1)** → firmware `hw_info 0x00000514` = V1 (first data point for auto-detection); battery reference = V1 (~6–10 h, community, no official Sony figure). Uses **Steam occasionally**, had **DSX** in the past, neither in daily use; the Mac has none running. |
+| 2026-12-12 | **Battery estimate must survive partial sessions** (owner: plugs in at ~50 %, stops playing at ~30 %): estimate from timed 10 % steps across many sessions (§18.2), plus an optional guided full-run test and an in-app explainer (§18.8). Add **time-until-fully-charged** (§18.9). |
+| 2026-12-12 | **Calibration must be the controller's default after unplugging:** "Keep permanently" now restarts the controller and re-measures to prove it stuck; the dashboard re-checks the saved calibration on every connect (§25.9). |
+| 2026-12-11 | New feature F29: battery runtime tracking ("original lasts X, ours lasts Y"). A run stops when charging starts **or the controller goes offline** (§18). |
+
+## 15. Open questions
+- Project / app name? (working name: **DualSense Health**)
+- ~~Support the DualSense Edge from day one?~~ **Answered 2026-12-11: no. Our controller is a standard DualSense. Edge is out of scope for v1** (F27 deferred).
+- Should the software recenter also apply to games? That would need a virtual controller driver and is a big scope increase. Current answer: no.
+- Which controllers do we have for testing (standard / Edge, V1 / V2, firmware version)?
+
+---
+
+## 16. Hardware deep dive (research round 2, 2026-12-11)
+
+> Goal: understand **every input, output and feature** of the DualSense so the app maps all of them properly.
+> **How sure we are about each fact** (legend used below):
+> - 🟢 **Official / authoritative**: Sony itself, or the Linux `hid-playstation` driver, **which is copyrighted "Sony Interactive Entertainment" and was written by Sony engineers** (Roderick Colenbrander). This is the closest thing to an official protocol spec. Also official Microsoft and Apple developer docs.
+> - 🟡 **Strong community**: several independent reverse-engineering projects agree.
+> - 🔴 **Unverified**: one source only, or from memory. **The next agent must verify these.**
+
+### 16.1 Models and identification
+| Model | Product code | USB VID:PID | Notes |
+|---|---|---|---|
+| DualSense (original, "V1") | CFI-ZCT1W | `054C:0CE6` 🟢 | 2020 launch model. |
+| DualSense "V2" revision | CFI-ZCT2W | `054C:0CE6` (assumed same 🔴) | Shipping since ~Sep 2025 with PS5 Pro/Slim bundles. Reportedly a MediaTek low-power Bluetooth chip, **~15 h+ battery vs ~6–10 h**, same 1560 mAh cell, **second microphone removed** 🔴 (press/modder reports). How to tell V1 and V2 apart in software: **unknown**. Probably the firmware/hardware info in feature report `0x20`. |
+| DualSense Edge | CFI-ZCP1 | `054C:0DF2` 🟢 | Pro controller (see 16.9). The kernel notes the firmware version format differs from the standard DualSense 🟢. |
+| DualSense Edge (revised) | n/a | n/a | Reportedly a revision exists with better battery 🔴. |
+
+- **Battery:** built-in Li-ion, **1560 mAh** (🔴 third-party, psu.com; not on Sony's spec page).
+- **Connectivity:** USB-C (wired, data + charge) and Bluetooth (reported as 5.1 🔴).
+- **Firmware updates on PC:** Sony's official **PlayStation Accessories** app for Windows 10/11 (formerly "Firmware updater for DualSense wireless controller"). It updates firmware over USB or Bluetooth and customises the Edge 🟢. Our app should **show the firmware version** (feature report `0x20`) and link to Sony's app. **We should never flash firmware ourselves.**
+
+### 16.2 Complete physical inventory
+**Inputs**
+| Group | Controls | Type |
+|---|---|---|
+| Face buttons | △ Triangle, ○ Circle, ✕ Cross, □ Square | digital |
+| D-pad | Up/Down/Left/Right (reported as an 8-way **hat** with diagonals) | digital (hat 0–8) |
+| Shoulders | L1, R1 | digital |
+| Triggers | L2, R2 | **analog 0–255 + separate digital bit**, with **adaptive resistance motors** |
+| Sticks | Left stick (X/Y + L3 click), right stick (X/Y + R3 click) | analog 0–255 per axis + digital click |
+| System | Create, Options, PS button, **Mute** button | digital |
+| Touchpad | 2-point capacitive surface 1920×1080 + whole pad is **one click button** | analog (2 × X/Y) + digital |
+| Motion | 3-axis gyroscope + 3-axis accelerometer (six-axis) | analog int16 |
+| Audio in | Built-in microphone array (V2: reportedly one mic), headset mic via 3.5 mm jack | audio |
+| Detection | Headphone plugged, mic plugged | status bits |
+| Edge extras | Fn1, Fn2, left back button, right back button | digital |
+
+**Outputs**
+| Group | What | Notes |
+|---|---|---|
+| Haptics | **2 voice-coil actuators** (left/right grip) | Audio-driven HD haptics, or "compatible rumble" emulation (16.5) |
+| Adaptive triggers | **1 motor per trigger** (L2, R2) | Effect blocks (16.6) |
+| Lightbar | RGB light strip on both sides of the touchpad | 0–255 per channel |
+| Player LEDs | 5 white LEDs under the touchpad | bitmask + brightness |
+| Mute LED | Orange LED on the mute button | off / on / pulse 🟡 |
+| Speaker | Built-in mono speaker | volume 0–255 |
+| Audio out | 3.5 mm headphone jack | volume 0–127 |
+
+### 16.3 Input report: exact layout 🟢 (from Sony's kernel driver)
+
+Report IDs: **USB `0x01`, 64 bytes**. **Bluetooth `0x31`, 78 bytes**. Bluetooth needs feature report `0x05` read once to switch from the simple report into this full one, and ends with a CRC32.
+Offsets below are relative to the **common struct**. **USB byte index = offset + 1** (after the report ID). **BT byte index = offset + 2** (report ID + 1 BT header byte) 🟡.
+
+| Offset | Field | Details |
+|---|---|---|
+| 0 | `x`: left stick X | 0 = left, 255 = right, ~128 center |
+| 1 | `y`: left stick Y | 0 = **up**, 255 = down |
+| 2 | `rx`: right stick X | |
+| 3 | `ry`: right stick Y | |
+| 4 | `z`: **L2 analog** | 0 released → 255 fully pressed |
+| 5 | `rz`: **R2 analog** | |
+| 6 | `seq_number` | increments each report. **Use it to detect dropped reports** |
+| 7 | `buttons[0]` | bits 0–3 **hat** (D-pad: 0=N, 1=NE, 2=E, 3=SE, 4=S, 5=SW, 6=W, 7=NW, **8 = released** 🟡 order), bit4 □ Square, bit5 ✕ Cross, bit6 ○ Circle, bit7 △ Triangle |
+| 8 | `buttons[1]` | bit0 L1, bit1 R1, bit2 L2 (digital), bit3 R2 (digital), bit4 **Create**, bit5 **Options**, bit6 **L3**, bit7 **R3** |
+| 9 | `buttons[2]` | bit0 **PS**, bit1 **Touchpad click**, bit2 **Mute**. **Edge only:** bit4 Fn1, bit5 Fn2, bit6 left paddle, bit7 right paddle |
+| 10 | `buttons[3]` | unused by the kernel 🔴 |
+| 11–14 | reserved | 🔴 unknown |
+| 15–20 | `gyro[3]` | int16 little-endian X, Y, Z. After calibration: **1024 units per °/s**, range ±2048 °/s |
+| 21–26 | `accel[3]` | int16 LE X, Y, Z. After calibration: **8192 units per g**, range ±4 g |
+| 27–30 | `sensor_timestamp` | uint32 LE (unit commonly cited as 0.33 µs 🔴) |
+| 31 | reserved | |
+| 32–35 | touch point 0 | see 16.7 |
+| 36–39 | touch point 1 | |
+| 40–51 | reserved (12 bytes) | 🟡/🔴 community docs put the **adaptive trigger status/position for R2 and L2** in here. Apple's API exposes a trigger **status** and **arm position** read back from the controller, which proves the data exists. **Exact offsets still to verify.** |
+| 52 | `status[0]` | **battery** = bits 0–3 (0–10), **charging** = bits 4–7 (this is USB byte **53**, matching community "report[53]") |
+| 53 | `status[1]` | bit0 **headphone plugged**, bit1 **mic plugged**, bit2 **mic muted** |
+| 54 | `status[2]` | 🔴 unknown |
+| 55–62 | reserved | 🔴 |
+
+**Battery decoding** 🟢 (kernel): `level = status0 & 0x0F`, `state = status0 >> 4`
+- `0x0` discharging → capacity ≈ `min(level*10 + 5, 100)` % (level 0 = 0–9 %, 10 = 100 %)
+- `0x1` charging → same formula
+- `0x2` **full** → 100 %
+- `0xA` voltage or temperature out of range → not charging
+- `0xB` temperature error → not charging
+- `0xF` charging error → unknown
+
+> Error states `0xA`/`0xB`/`0xF` are **health signals**. Log them as events (§7). Repeated charging errors can mean a bad battery, cable or port.
+
+**Raw motion data needs calibration** 🟢: feature report `0x05` (41 bytes) has the gyro bias/scale and accel scale. The kernel applies it. We must too, or the gyro "is the controller resting?" check (§7.2) won't be reliable.
+
+### 16.4 Output report: exact layout 🟢 + 🟡
+
+**USB:** report `0x02`, 63 bytes = report ID + 47-byte common block + 15 reserved.
+**BT:** report `0x31`, 78 bytes = report ID + `seq_tag` (sequence number in the high nibble, increments every report) + `tag` = `0x10` + common block + 24 reserved + **CRC32 (LE)** computed over the seed byte `0xA2` followed by the report bytes before the CRC 🟢.
+
+Common block (offset 0 = USB byte 1):
+| Offset | Field | Notes |
+|---|---|---|
+| 0 | `valid_flag0` | bit0 compatible vibration, bit1 haptics select, **bit2 right-trigger effect, bit3 left-trigger effect** 🟡 (the kernel leaves these 2 bits unnamed, which fits), bit5 speaker volume, bit6 mic volume, bit7 audio control |
+| 1 | `valid_flag1` | bit0 mute LED, bit1 power-save control, bit2 lightbar, bit3 release LEDs, bit4 player LEDs, bit7 audio control 2 |
+| 2 | `motor_right` | compatible rumble, **right = small/high-frequency** 🟡 |
+| 3 | `motor_left` | compatible rumble, **left = large/low-frequency** 🟡 |
+| 4 | headphone volume | 0x00–0x7F |
+| 5 | speaker volume | 0x00–0xFF |
+| 6 | mic volume | 0x00–0x40 |
+| 7 | audio control | output path select (bits 4–5) |
+| 8 | mute button LED | 0 off, 1 on, 2 pulse 🟡 |
+| 9 | power save control | bit4 = mute mic (other bits can switch off subsystems such as the touchpad, motion and haptics 🔴) |
+| 10–20 | **right trigger (R2) effect: 11 bytes** 🟡 | (the kernel calls bytes 10–36 "reserved2[27]") |
+| 21–31 | **left trigger (L2) effect: 11 bytes** 🟡 | |
+| 32–36 | misc 🔴 | community docs mention haptic/trigger intensity ("motor power reduction") around here, to verify |
+| 37 | audio control 2 | speaker pre-amp gain (bits 0–2) |
+| 38 | `valid_flag2` | bit1 lightbar setup, bit2 compatible vibration v2 |
+| 41 | lightbar setup | bit1 = "light out", **releases the default blue startup pulse so we can set the colour** 🟢 |
+| 42 | LED brightness | player LED brightness |
+| 43 | player LEDs | 5-bit mask (+ bit 5 instant/fade 🔴) |
+| 44–46 | lightbar R, G, B | 0–255 |
+
+**Feature reports** 🟢: `0x05` calibration (41 B) · `0x09` pairing info (20 B, **MAC address** at bytes 1–6, little-endian, which we use as the controller ID) · `0x20` firmware info (64 B, build date, versions). Stick calibration reports: see dualshock-tools (§3).
+
+### 16.5 Vibration and HD haptics: how they actually work
+
+**Concept (Sony):** The DualSense **dropped the classic rumble motors** (spinning eccentric weights, ERM) and replaced them with **two voice-coil actuators**, one in each grip. Sony's pitch was to make *touch* as central to games as audio, with a "broader range of feedback" than rumble 🟢 (PlayStation Blog). A voice coil works **like a speaker without a cone**: you feed it a **waveform**, and it moves a mass back and forth to follow that waveform exactly. Some explainers call them LRAs (linear resonant actuators) 🟡.
+
+**Why it feels so good:** because the input is an audio-band waveform, developers can control **frequency** (low thud vs high buzz), **amplitude envelope** (sharp click vs soft swell), **texture** (sand, rain, ice, gravel) and **left/right placement**. Games author haptics **as audio files**. (Housemarque/Returnal and other PlayStation Blog developer posts describe this workflow 🟢.)
+
+**Two ways to drive the actuators:**
+1. **"Compatible vibration" (rumble emulation)** 🟢: set `motor_left` / `motor_right` (0–255) in the output report with valid-flag bit0. The firmware synthesises a classic rumble feel. **Works over USB and Bluetooth.** This is what DS4Windows/Steam use for normal PC games.
+2. **True HD haptics (audio)** 🟡: over **USB** the DualSense appears in Windows as a **USB audio device with 4 channels at 48 kHz**: **channels 1–2 = speaker/headphones, channels 3–4 = left/right haptic actuators.** Any app can play a waveform to channels 3–4 (through WASAPI; in Python `sounddevice`) and the actuators reproduce it. The output report's "haptics select" bit is involved in the switch 🔴.
+   - **Over Bluetooth, Windows exposes no audio device**, so HD haptics officially don't work on BT (PCGamingWiki) 🟡. Reverse-engineered workaround: BT output report **`0x32`, 141 bytes, 64 stereo 8-bit PCM samples per report, CRC32 seed `0xA2`** (SAxense project, ~10.7 ms of buffering) 🔴 single source. The commercial DSX v3.2 added BT haptics 🟡. Hardware workaround: the DS5Dongle (Pi Pico 2 W pretending to be a wired controller).
+
+**What this means for our app:**
+- **Rumble test (USB + BT):** left/right sliders 0–255 and presets (light buzz, heavy thud, alternating L/R).
+- **HD haptic test (USB):** play generated test signals to channels 3/4: a **frequency sweep** (e.g. 20 Hz → 1 kHz 🔴 usable range to verify), left only, right only, click patterns, a "texture" demo. The user confirms what they feel.
+- 💡 **Idea: automatic actuator health check using the accelerometer.** Play a known vibration on the left actuator, then the right, and measure the accelerometer response amplitude. Compare it to the controller's own baseline from its first checkup and to the other side. A big drop = weak or dead actuator. **Experimental, needs testing.** The same trick could detect whether a trigger "vibration" effect (0x26) really runs.
+- Global **"vibration intensity"** setting in our app (like the PS5's own Off/Weak/Medium/Strong), applied as a multiplier.
+
+### 16.6 Adaptive triggers (L2/R2): how they work
+
+**Concept (Sony):** let players *feel the tension* of actions. The classic example from Sony's 2020 introduction is **drawing a bow** 🟢. Games use them for gun recoil and jams, brake pedals, etc.
+
+**Mechanism** 🟡 (teardowns: TechRadar, Engadget, Hackaday): each trigger has a small **DC motor** that drives a **worm/spiral gear**, which moves an **internal lever/arm**. When the arm is out of the way, the trigger is a normal analog trigger. When the motor pushes the arm into the trigger's path (and actively applies force), you feel **resistance, a wall, a click/break, or vibration**. A **potentiometer** on the gear reports the arm's position back. This is **separate from the haptic actuators**. **The controller has no force sensor**, which confirms F11's approach (§2).
+
+**Effect block (11 bytes per trigger):** byte 0 = mode, bytes 1–10 = parameters. The travel is divided into **10 zones (positions 0–9)**, and strength is **0–8**.
+
+Official ranges from Microsoft's GameInput DualSense sample 🟢 (Microsoft):
+| Effect | Mode byte | Parameters |
+|---|---|---|
+| **Off** | `0x05` | none |
+| **Feedback** (constant resistance from a position onward) | `0x21` | position 0–9, strength 0–8 |
+| **Weapon** (resistance that "breaks" like a gun trigger) | `0x25` | start 2–7, end > start and ≤ 8, strength 0–8 |
+| **Vibration** (trigger buzzes from a position onward) | `0x26` | position 0–9, amplitude 0–8, frequency 0–255 |
+- Zero strength/amplitude/frequency = Off. A new effect **replaces** the previous one (they don't layer) 🟢.
+
+Extended effects from Nielk1's generator (MIT) 🟡: **Multiple-position Feedback** (a strength for each of the 10 zones, so arbitrary resistance curves), **Slope Feedback** (resistance ramping from a start strength to an end strength, such as a brake pedal), **Multiple-position Vibration** (amplitude per zone). Legacy/raw modes **Bow, Galloping, Machine** also exist 🟡 (mode bytes to be confirmed from the gist 🔴). Avoid the "Simple_*"/"Limited_*" legacy modes.
+
+**Readback** 🟡/🔴: the controller reports a **trigger status** and **arm position** in the input report. Apple's GameController framework (`GCDualSenseAdaptiveTrigger`) exposes `status` (with states such as feedback no-load/load-applied, weapon ready/firing/fired, vibration on/off, slope ready/applying/finished 🔴 recalled, the Apple page didn't render) and `armPosition`. **This is valuable for testing:** apply Weapon, press the trigger, and check that the status goes ready → firing → fired. That gives a **semi-automatic trigger motor health check** on top of user confirmation.
+
+**Also note:**
+- The PS5 system has a global "trigger effect intensity" setting. Our app should offer the same (scale strengths).
+- Wear symptoms to ask about or detect: grinding/clicking noise, effect not engaging, weaker than before, status never reaching "load applied".
+- **Edge:** hardware **trigger stops** (3 positions) shorten the travel 🟢. With a stop on, adaptive effects can't be felt fully, and the analog range may behave differently 🔴. **Don't flag a short trigger range as a fault when a trigger stop is engaged.**
+
+### 16.7 Touchpad 🟢
+- Capacitive, **2 simultaneous touch points**, resolution **1920 × 1080**.
+- Each point = 4 bytes: `contact` (**bit7 = 1 means NOT touching**; bits 0–6 = touch ID/counter that increments with each new touch 🟡), X = 12 bits (`x_lo` + low nibble of byte 2), Y = 12 bits (high nibble of byte 2 + `y_hi`).
+- The **whole pad is one physical click button** (`buttons[2]` bit1). The PS5 splits left/right click **in software** by touch position, and our app can do the same.
+- Browsers' Gamepad API only sees the click, not the fingers. We read raw HID, so we get everything.
+- **App tests:** 1) **coverage/paint test**: drag a finger over the whole surface and highlight dead or erratic regions, 2) two-finger test, 3) click test, 4) jitter test (finger held still → coordinate noise).
+
+### 16.8 Audio, lights and power features
+- **Speaker / headphone jack / mics:** USB only on PC (Bluetooth audio isn't supported by Windows or the kernel 🟢). Jack detect bits in `status[1]`. Tests: play a tone on the speaker, check jack detection, mic level meter.
+- **Mute button** = an input (`buttons[2]` bit2) **plus** an orange LED we control, plus a "mic muted" status bit.
+- **Lightbar:** release the startup animation first (lightbar setup "light out"), then set RGB. Use cases: show the battery level as a colour, a test pattern.
+- **Player LEDs:** 5-LED bitmask + brightness. Use case: show a battery bar (1–5 LEDs).
+- **Power save control:** bits to switch off subsystems 🔴. Interesting later for a low-power background mode.
+- **Report rate:** we'll **measure** it ourselves from `seq_number`/timestamps instead of assuming (commonly cited ~250 Hz USB, BT similar 🔴).
+
+### 16.9 DualSense Edge specifics 🟢 (PlayStation.com / PlayStation Blog)
+- **2 back buttons** (half-dome or lever style, swappable) and **Fn1/Fn2** below the sticks. All four appear in `buttons[2]` bits 4–7 🟢.
+- **Trigger stops:** 3-position hardware switches on L2/R2.
+- **Stick sensitivity curves and deadzones, trigger deadzones, vibration intensity, trigger effect intensity**: set on the console or in Sony's PlayStation Accessories app, stored in on-controller profiles (Fn + face button to switch). The profile count in sources is inconsistent: 3 on the controller for quick switching, up to 30 saved on console 🟡.
+- **Replaceable stick modules** (sold separately by Sony 🟢) and 3 sets of stick caps. For us this matters because the **calibration of a new module** and permanent-save restrictions apply (§2 F8).
+- **On PC**, Fn can only switch profiles stored on the controller 🟢. Our app must be aware that **an Edge profile may already remap or curve the sticks before we see the data**. Readings depend on the active profile, so record which profile is active if that's detectable 🔴.
+
+### 16.10 Official platform APIs worth knowing (references for semantics)
+| Platform | What | Use for us |
+|---|---|---|
+| **Linux kernel `hid-playstation.c`** (by Sony) | Input/output/feature structs, battery, touchpad, motion, LEDs, Edge buttons | 🟢 Main source of truth for byte layout |
+| **Microsoft GameInput** (v3+ raw output, DualSense companion sample) | Official adaptive trigger contract (modes and ranges above), PIDs `0x0CE6`/`0x0DF2` | 🟢 Source for trigger parameter ranges. GameInput itself could be an alternative input backend on Windows |
+| **Apple GameController** (`GCDualSenseGamepad`, `GCDualSenseAdaptiveTrigger`) | Trigger modes incl. multi-position and slope, **status + arm position readback** | 🟢 Semantics/naming reference for trigger tests |
+| **Sony PlayStation Accessories app** (Windows) | Firmware updates, Edge profiles | Point users to it; never compete with or duplicate firmware flashing |
+
+### 16.11 New features this research adds to the plan
+| # | Feature | Phase |
+|---|---|---|
+| F18 | **Touchpad coverage / two-finger / jitter / click test** | 2 |
+| F19 | **Motion sensor test**: resting gyro bias and noise, accelerometer gravity check (≈1 g at rest) | 2 |
+| F20 | **Rumble test** (compatible vibration, USB+BT) and **HD haptic test** (USB audio ch 3/4: sweeps, L/R, patterns) | 3 |
+| F21 | **Accelerometer-verified actuator health check** (experimental) | 4 |
+| F22 | **Trigger status readback** check during adaptive tests (Weapon ready→fired) | 3 |
+| F23 | Speaker / headphone jack / mic checks (USB) | 3 |
+| F24 | Lightbar / player LED / mute LED test, and **battery shown on the lightbar/player LEDs** (option) | 3 |
+| F25 | **Report rate and dropped-report monitor** (seq_number gaps, BT signal quality) | 4 |
+| F26 | **Model detection** (DualSense / V2 / Edge), firmware version, MAC-based identity | 1 |
+| F27 | **Edge support**: back buttons, Fn, trigger-stop awareness, profile awareness | ~~2–3~~ **deferred, out of scope for v1** (we own a standard DualSense) |
+| F29 | **Battery life tracking: "original vs ours"** (see §18) | 4 |
+| F28 | Battery error events (`0xA`/`0xB`/`0xF`) logged as health events | 4 |
+
+---
+
+## 17. Handoff for the next (research/implementation) agent
+
+**You're inheriting a baseline.** The idea, scope and architecture are set, and the protocol is mostly mapped. Items marked 🔴 in §16 are open. Priorities:
+
+### 17.1 Must verify before or while coding
+1. **Input report bytes 40–51**: exact offsets and meaning of the **adaptive trigger status/arm position** for R2/L2 (cross-check pydualsense, dualsense-ts, Nielk1's ExtendInput, Apple `GCDualSenseAdaptiveTrigger.Status` enum values).
+2. **Output report bytes 32–36** (haptic/trigger intensity, "motor power reduction"), the exact `valid_flag0` bits 2/3 for trigger effects, and the player LED bit 5.
+3. **Nielk1 gist**: exact mode bytes and packing for Multi-position Feedback/Vibration, Slope, Bow, Galloping, Machine.
+4. **D-pad hat value order** (confirm 0=N clockwise, 8=neutral) against the kernel's `ps_gamepad_hat_mapping`.
+5. **Sensor timestamp unit**, and how to apply the gyro/accel calibration from feature `0x05`.
+6. **V1 vs V2 vs Edge detection** from feature report `0x20` (hardware/firmware fields).
+7. **Bluetooth HD haptics** (report `0x32`): confirm from the SAxense source, then decide whether it's worth supporting.
+8. **Touchpad contact byte bits 0–6** (touch ID semantics).
+9. **Stick calibration protocol** from dualshock-tools `js/` (center vs range, temporary vs permanent, Edge module restrictions). Document it in `docs/protocol.md`.
+10. **Edge**: does the input report reflect profile remaps/curves, and is the active profile readable? How do trigger stops affect L2/R2 analog values?
+11. **Python 3.14 wheels** for `hidapi`, `PySide6`, `sounddevice`.
+
+### 17.2 Method
+- Write `tools/capture_reports.py` first. Capture raw reports for every button, each stick direction, both triggers, the touchpad, motion, plugging the jack in and out, and charging states, **over both USB and BT**. Save them as fixtures and **verify every offset in this document against real captures**. Real data beats any doc.
+- Record findings in `docs/protocol.md`, and update §16's colours from 🔴 to 🟢 as things are verified.
+- Respect licensing (§3.3): **port only MIT code**, and use GPL/LGPL sources (kernel, dualsensectl, dualsense-ts) only for understanding.
+
+### 17.3 Sources used in round 2
+- Sony kernel driver: [torvalds/linux drivers/hid/hid-playstation.c](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-playstation.c) · original patch series by Roderick Colenbrander (Sony): [lore.kernel.org](https://lore.kernel.org/linux-input/20210117234435.180294-5-roderick@gaikai.com/)
+- Microsoft GameInput DualSense sample: [README](https://raw.githubusercontent.com/microsoftconnect/GameInput/main/companion/DualSense/README.md)
+- Apple: [GCDualSenseAdaptiveTrigger](https://developer.apple.com/documentation/gamecontroller/gcdualsenseadaptivetrigger) (JS-rendered, open in a browser)
+- Sony: [DualSense product page](https://www.playstation.com/en-us/accessories/dualsense-wireless-controller/) · [DualSense Edge page](https://www.playstation.com/en-us/accessories/dualsense-edge-wireless-controller/) · [Edge hands-on (PS Blog)](https://blog.playstation.com/2022/12/20/dualsense-edge-wireless-controller-hands-on-key-takeaways) · [How DualSense Edge can raise your game](https://www.playstation.com/en-id/editorial/how-dualsense-edge-can-raise-your-game/) · [Devs on DualSense (PS Blog)](https://blog.playstation.com/2021/05/13/devs-reveal-their-upcoming-dualsense-wireless-controller-implementations/) · [Returnal haptics (PS Blog)](https://blog.playstation.com/2021/05/13/how-housemarque-created-returnals-immersive-dualsense-controller-effects/)
+- PlayStation Accessories app: [Windows Central](https://www.windowscentral.com/gaming/pc-gaming/playstations-accessories-app-lets-players-customize-their-dualsense-edge-controllers-on-windows-pc-heres-what-you-need-to-know) · [Engadget](https://www.engadget.com/gaming/playstation/you-can-now-customize-playstation-dualsense-edge-controllers-on-pc-151715163.html)
+- Haptics: [PCGamingWiki DualSense](https://www.pcgamingwiki.com/wiki/Controller:DualSense) · [Jellybit DualSense-Haptic-Designer](https://github.com/Jellybit/DualSense-Haptic-Designer) · [gamepadbench haptic test](https://gamepadbench.com/ps5-haptic-feedback-test) · [SAxense feasibility notes](https://drqp.readthedocs.io/en/latest/Dev/saxense-feasibility.html) · [Notebookcheck on DSX BT haptics](https://www.notebookcheck.net/DualSense-PS5-controller-gains-haptics-over-Bluetooth-on-PC-closing-gap-with-Xbox.1321356.0.html) · [DS5Dongle](https://github.com/loteran/DS5Dongle)
+- Adaptive trigger mechanism: [TechRadar](https://www.techradar.com/news/this-is-how-ps5-dualsense-controller-adaptive-triggers-work) · [Engadget teardown](https://www.engadget.com/dualsense-teardown-070738419.html) · [Hackaday](https://hackaday.com/tag/haptic-triggers/) · [Nielk1 gist](https://gist.github.com/Nielk1/6d54cc2c00d2201ccb8c2720ad7538db) · [OpenDS5 Trigger Lab](https://github.com/LordVicky/OpenDS5/wiki/Trigger-Lab)
+- V2 revision: [psu.com](https://www.psu.com/news/dualsense-cfi-zct2w-revision-reportedly-improves-battery-life-is-packaged-with-new-ps5-slim-cfi-2116/) · [Notebookcheck](https://www.notebookcheck.net/New-DualSense-PS5-controller-that-could-improve-battery-life-now-bundled-with-PS5-Pro-and-Slim.1177677.0.html)
+- Specs: [psu.com spec guide](https://psu.com/news/dualsense-wireless-controller-specifications-guide)
+- Not reachable this round: controllers.fandom.com DualSense data structures (HTTP 402). Try it via a browser or an archive.
+
+---
+
+## 18. Feature F29: battery life tracking ("original lasts X, ours lasts Y")
+
+**Owner's idea (2026-12-11):** measure how long **our** battery really lasts on one charge and compare it with what an original/new DualSense battery lasts. This gives a simple, honest **battery health** indicator over months.
+
+### 18.1 Core rules
+- A **discharge run** = one continuous period on battery, **with no charging in the middle**.
+- A run **starts** when the controller is connected over **Bluetooth** and on battery (`status0 >> 4 == 0x0`, discharging).
+  - Over USB it charges, so USB time never counts. Plugging in USB ends the run.
+- A run **ends** when any of these happens:
+  1. **Charging starts** (state `0x1` charging or `0x2` full, or a USB connection) → `ended_reason = "charging"`
+  2. **The controller goes offline** (BT disconnect, controller powered off, PC sleep, app closed) → `ended_reason = "offline"`. **Per the owner: tracking stops when the controller goes offline.**
+  3. **The battery dies** (last level 0 and then offline) → `ended_reason = "depleted"`. This is the gold-standard full run.
+- **Only time while connected and on battery counts.**
+
+### 18.2 The 10%-step problem (important)
+The controller only reports **11 levels (0–10)**, so a single reading is ±5%. Measuring from "the moment we connected" would be inaccurate, so:
+- **Measure from level transition to level transition.** Record the timestamp of every level change (e.g. 8→7, 7→6…). The time between the **first and the last transition** of a run covers an exact number of 10% steps.
+- **Drain rate** = `steps_covered × 10% / time_between_first_and_last_transition` → **% per hour**.
+- **Estimated full runtime** = `100 / drain_rate` hours.
+- **Confidence** grows with steps covered: 1 step = low, 3–5 = medium, 6+ = high, a full run 100→0 ("depleted") = measured, not estimated. Show this in the UI ("based on 4 steps, medium confidence").
+- **Hysteresis:** the level may flicker between two values near a boundary (to verify, §19). Only accept a level change after it's been stable for N seconds, and ignore upward "recoveries" while discharging.
+
+### 18.3 Partial and interrupted runs
+- Runs ended by **"offline"** still contain valid level-to-level segments. Store them, but **don't count them as complete runs**. Mark them as **partial**. A setting decides whether partial runs feed the drain-rate estimate (default: yes, weighted by steps covered; the headline "lasts X h" number prefers complete/long runs). The next agent should confirm this default with the owner.
+- **Never stitch runs together across an offline gap.** We can't know what happened while offline (the controller might have been used on the PS5, which drains it invisibly).
+- **Blind spot:** usage on the PS5 console (or with the app closed) is invisible to us. A run that starts after such usage is fine, because we measure from transitions, not from 100%.
+
+### 18.4 The "original" baseline
+Two baselines, shown side by side:
+1. **Reference value (generic):** what a new DualSense typically lasts. **Sony doesn't publish an official hours figure** 🔴 (to verify on playstation.com / the PS5 user guide). Community figures: **V1 (CFI-ZCT1W) ≈ 6–10 h**, heavily dependent on haptics/trigger use. **V2 (CFI-ZCT2W) reportedly ≈ 12–15 h+** (modder/press reports, §16.1). The reference must match **our model**, which is why V1 vs V2 matters (§19.1).
+2. **Personal baseline (better):** the average of **our own first ~3 high-confidence runs** after the app is installed. All later runs are compared to it.
+
+**Display (example):**
+> 🔋 **Battery life**: Typical new DualSense: ~8 h · Your first measured: 7.6 h · **Now: 6.1 h** (last 5 runs) · **Battery health ≈ 80%** · trend ↓ 3% per month
+
+Battery health % = `current_avg_runtime / personal_baseline` (fall back to the reference value until a baseline exists). Warn when it drops below a threshold (default 70% 🔴 to tune).
+
+### 18.5 Make the comparison fair (usage context)
+Battery drain depends heavily on **how** the controller is used: haptics/rumble intensity, adaptive trigger effects, lightbar brightness, speaker, headset on the 3.5 mm jack, mic. To compare like with like:
+- For each run, log **context stats**: % of time with rumble/haptics active (only what *our* app sends is known; game haptics sent by other apps can be inferred only weakly 🔴), lightbar brightness, jack plugged %, an input activity level (idle vs active play), and the BT report rate.
+- Tag runs automatically: "idle", "light use", "heavy gaming". Compare runtimes **within the same tag**, and show the drain rate per hour of *active* use as the main metric.
+- Our own app must **not distort the measurement**: in background mode, don't change the lightbar/LEDs or send output reports (see §19.3).
+
+### 18.6 Data model addition
+```sql
+battery_runs(id PK, controller_id, started_at, ended_at,
+             ended_reason TEXT /* charging|offline|depleted */,
+             start_level INT, end_level INT, steps_covered INT,
+             first_transition_at, last_transition_at,
+             drain_pct_per_hour REAL, est_full_runtime_h REAL,
+             confidence TEXT /* low|medium|high|measured */,
+             is_complete BOOL, usage_tag TEXT, context JSON)
+battery_transitions(run_id, ts, from_level INT, to_level INT)
+```
+
+### 18.7 UI
+- Dashboard card: current level, **live estimate of time remaining** (from the current drain rate), "lasts X h vs original Y h", health %.
+- History → Battery tab: a chart of runtime per run over time (complete vs partial runs styled differently), health trend line, and a list of runs with their end reason.
+- Toast notifications: low battery (configurable %), and "battery health dropped below 70%".
+
+---
+
+## 19. Notes for the next worker: investigate these BEFORE building
+
+> From the baseline author. These are the things I'd want checked first, because they affect the design. Ordered by priority. Record results in `docs/protocol.md` and update this file.
+
+### 19.1 Ask the owner / check physically
+1. **Which DualSense revision?** Check the label on the back of the controller or the box: **CFI-ZCT1W (V1)** or **CFI-ZCT2W (V2)**. This changes the battery reference (§18.4) and maybe the protocol (new BT chip). Then check whether **feature report `0x20`** (firmware info) can tell V1 and V2 apart, so the app detects it automatically.
+2. Firmware version currently installed (from `0x20`, and compare with Sony's PlayStation Accessories app).
+3. Does the owner use **Steam**, **DS4Windows**, **DSX** or **HidHide**? These affect device access (§19.3).
+4. Confirm the defaults for partial battery runs (§18.3) and alert thresholds.
+
+### 19.2 Battery behaviour (needed for §18)
+5. **Does the battery level flicker** between two values near a boundary? Record a long BT session and look at the raw level stream. This decides the hysteresis design.
+6. **How quickly does a level change appear?** Is the reported level smoothed by the firmware, or does it jump when haptics start (voltage sag)? Compare idle vs heavy rumble.
+7. **What happens on BT disconnect/power-off?** How fast do we detect it: does the HID read error out immediately, or do reports just stop (so we need a timeout)? What does the controller's idle auto-off do on PC (does a timeout exist when connected to Windows)?
+8. **Windows sleep/resume and app restarts:** make sure runs end cleanly (`offline`) and never get stitched together.
+9. Does the controller report state `0x2` (full) over BT right after unplugging, and how long does level 10 last?
+10. Is there anything beyond 0–10, such as a finer battery value in a feature report or the reserved bytes? Check how pydualsense, dualsense-ts and Sony's PlayStation Accessories app display the battery.
+11. Try to find an **official Sony battery-life figure** (PS5 user guide, playstation.com support) for V1 and V2.
+
+### 19.3 Coexistence with games and other software (critical for background mode)
+12. **Background mode must be read-only.** Sending output reports (lightbar, triggers, rumble) while a game or Steam Input is also driving the controller will **fight** with them (flicker, wrong trigger effects). Verify that **reading only** never disturbs a game.
+13. **Bluetooth "extended report" switch:** reading feature report `0x05` switches BT into the full `0x31` mode. Check that this doesn't break **Steam Input** or games that expect the simple report. Steam usually does this switch itself. Test with Steam open, with games running, and with DS4Windows/HidHide running (where the device may be hidden or opened exclusively).
+14. Can we open the device **shared** while Steam has it open? On which Windows builds? What error do we get when it's exclusive? This turns into a clear message for the user.
+15. **Microsoft GameInput** as an alternative backend: does it give shared, non-exclusive access to the raw DualSense reports on Windows? It might coexist better than raw hidapi.
+
+### 19.4 Protocol checks (in addition to §17.1)
+16. Real **report rate** over USB and BT (from `seq_number`/timestamps), and whether it drops when the controller is far away. This is useful as a "signal quality" metric.
+17. **Stick resting values on a healthy controller**: what's normal noise and offset? We need this to set the drift thresholds (§7) with real data. Collect it from the owner's controller early (it becomes the personal baseline).
+18. Whether **adaptive trigger status bytes** change when a *game* (not us) applies effects. If they do, the background monitor can passively verify trigger motors while you play.
+19. Can we detect **game-driven haptics/rumble** passively (for §18.5 context)? Probably not from HID input. Maybe the USB audio channel 3/4 activity, or nothing over BT. Document what's possible.
+
+### 19.5 Engineering checks
+20. **Python 3.14 wheels**: `hidapi`/`hid`, `PySide6`, `sounddevice`, `pyqtgraph`. If any are missing, pin a 3.12/3.13 venv (e.g. with `uv`).
+21. **pydualsense fit:** does its threading/reporting model let us read raw bytes and all fields (touchpad, trigger status, seq_number, status bytes)? If not, write our own thin protocol layer (§3.3).
+22. **Tray app essentials:** single-instance lock, start with Windows (registry Run key or Startup folder shortcut), Windows toast notifications from Python (e.g. `windows-toasts` / `winotify`, to evaluate), low CPU while idle.
+23. **Data location and privacy:** `%APPDATA%\DualSenseHealth\`, no raw input streams stored long-term, a clear "delete my history" button.
+24. **Packaging:** PyInstaller single exe. Check antivirus false positives (common with PyInstaller). Consider code signing later.
+
+### 19.6 Things I deliberately did NOT decide
+- Exact UI visual design (colours, typography, layout details). Use the `frontend-design` / design guidance when building the UI.
+- The phantom-input scoring weights (§7.2). They need real data first.
+- ~~Whether to support Bluetooth HD haptics (report `0x32`).~~ **Decided by the owner: Bluetooth must match wired 1:1 (§22), so BT HD haptics is REQUIRED, not optional.**
+
+---
+
+## 20. BIG IDEA: live 3D DualSense in the UI (owner's idea, 2026-12-11)
+
+**Vision:** the centre of the app is a **real-time 3D DualSense** that mirrors exactly what you do with the physical controller. Buttons press in, sticks tilt, triggers pull, fingers show on the touchpad, the lightbar glows in its real colour. The owner has a **video that inspired this. Ask for it before designing** (§20.6).
+
+### 20.1 What the 3D model should animate (mapped to §16 inputs)
+| Physical input | 3D animation |
+|---|---|
+| Face buttons, D-pad, L1/R1, Create, Options, PS, Mute | Button mesh **moves down** by ~1 mm while pressed, plus a subtle glow/highlight |
+| Sticks (X/Y) | Stick **tilts** around its pivot in proportion to the axis values (max tilt ≈ 20–25°) |
+| L3 / R3 | Stick moves **down** along its axis |
+| L2 / R2 analog | Trigger **rotates** around its hinge from 0 to 255 (smooth, not on/off) |
+| Touchpad | Glowing **finger dots** at the real X/Y (1920×1080 mapped onto the pad surface), plus a pad press animation on click |
+| Lightbar | Emissive material in the **live RGB** colour |
+| Player LEDs / mute LED | Lit according to the real state |
+| Gyro / accelerometer (optional) | **The whole model rotates with the real controller** (sensor fusion, e.g. a Madgwick/Mahony filter on the calibrated gyro+accel) with a "recenter view" button. Toggleable, because it can be distracting |
+| Rumble / haptics we send | Ripple / pulse effect on the left/right grip |
+| Adaptive trigger effect | Coloured zone overlay along the trigger travel showing the active profile (10 zones, strength as colour) |
+| Battery | Battery state shown near the USB-C port / lightbar area |
+
+### 20.2 Diagnostic overlays on the 3D model (where it gets really useful)
+- **Health mode:** each part is coloured by its health status (green/yellow/red). A drifting left stick glows yellow, a chattering ✕ button turns red. Click a part → its detail page and history.
+- **Drift visualisation:** under each stick, a small ring shows the resting position cloud and the deadzone.
+- **Exploded view** (stretch goal): the controller pulls apart to show internals (actuators, trigger motors, battery) and explains how each works, using the content from §16.5–16.6.
+- **Replay mode:** play back recorded input sequences on the 3D model. This is especially useful for **phantom input events** (§7.2): "here's the 2 seconds around the ghost press, you weren't touching the controller".
+- **Guided tests in 3D:** the model shows what to do ("press the highlighted button", "rotate the left stick", an arrow animation) and ticks parts off as they pass.
+
+### 20.3 Technology options (to evaluate, my recommendation first)
+1. **Recommended: Qt WebEngine (`QWebEngineView`) + three.js** inside the PySide6 app. three.js is the best-documented 3D web stack (glTF loading, PBR materials, bloom for glowing LEDs, easy animation). Python sends controller state to the page over **QWebChannel** at 60 Hz. Downsides: the bundle gets bigger (Chromium) and memory goes up.
+2. **Qt Quick 3D (QML)**: native Qt 3D. Loads glTF (via the `balsam` tool), smaller footprint, integrates directly with PySide6. Smaller ecosystem than three.js, and post-processing effects are fewer.
+3. If we ever switch to Tauri/Electron (§4 alternatives), three.js becomes the natural fit anyway.
+
+**Must-haves either way:** 60 fps render loop **decoupled** from the HID thread (render the latest snapshot and interpolate), low CPU/GPU use, **paused when the window is hidden or minimised to the tray**, and a **2D SVG fallback** for weak GPUs or remote desktop.
+
+### 20.4 The 3D model asset ⚠️
+- We need a DualSense model in **glTF/GLB** with **every moving part as a separate, named node** (`btn_cross`, `stick_left`, `trigger_r2`, `touchpad`, `lightbar_left`, …), with **pivots set correctly** (stick base, trigger hinge).
+- **Licensing:** don't rip Sony's models (from games or Sony's site). Options: a model with a proper licence (e.g. CC-BY/CC0 on Sketchfab or similar, check the licence carefully, credit it in `CREDITS.md`), a commissioned model, or model it ourselves in Blender (a stylised/low-poly look is fine and avoids trademark issues).
+- **Trademark:** avoid Sony/PlayStation logos on the model and in the app name/icon if the app is ever published. The working name "DualSense Health" uses a Sony trademark: fine for personal use, **rename before any public release**.
+- Blender pipeline: model → name and rig the nodes → export GLB (Draco-compressed) → test pivots in the viewer.
+
+### 20.5 Phasing
+- Phase 2: the 2D SVG controller (needed anyway as a fallback) with the same input mapping.
+- **Phase 2.5: 3D viewer prototype** (one stick + one button animated) to choose between WebEngine/three.js and Qt Quick 3D.
+- Phase 3+: full 3D mapping, then the overlays (health mode, replay, guided tests).
+
+### 20.6 Before starting the 3D work
+- **Get the owner's inspiration video** and note the style it shows: realistic vs stylised, camera behaviour, lighting, how inputs are highlighted.
+- Find and check the licence of a usable DualSense 3D model, or decide to build one.
+
+---
+
+## 21. Future ideas (from the baseline author, not yet requested by the owner)
+
+> Ranked roughly by value ÷ effort. ⭐ = I'd strongly consider these.
+
+### 21.1 Health and diagnostics
+- ⭐ **Shareable health report (PDF/HTML)**: one click produces a clean report with graphs (drift over time, battery health, error events). Useful for a **warranty claim** ("here's proof of drift since March"), or when **selling a used controller** (proof it's healthy).
+- ⭐ **Warranty helper:** store the purchase date. If drift or faults appear while the controller is still under warranty, remind the owner to claim before it expires.
+- ⭐ **Charging analytics:** also time **how long a full charge takes** (0→full). On an aging battery, both runtime and charge time change, so this is a second battery health signal alongside §18. Also log charging errors (`0xA`/`0xB`/`0xF`), which may point to a bad cable or port.
+- ⭐ **Single "controller health score"** (e.g. 0–100 or A–F) on the dashboard, combining sticks, buttons, triggers, battery and haptics, with drill-down.
+- **Wear prediction:** count button presses and stick movement over the controller's life ("✕ pressed 1.2 million times"). Show usage heatmaps and estimate wear trends. Stick "travel map": where each stick spends its time.
+- **Before/after calibration comparison:** save stick test results before and after recalibration and show the improvement.
+- **Maintenance tips** triggered by findings: drift → cleaning tips / recalibration / repair options (e.g. Hall-effect or TMR stick replacement kits for out-of-warranty controllers). Button chatter → cleaning the contacts. Plain-language guidance, with a warning that opening the controller voids the warranty.
+- **Per-game tracking:** detect which game process is running (e.g. via a process list) and tag sessions with it. You get battery drain per game, which games stress the controller most, and per-game deadzone suggestions.
+- **Motion sensor health:** gyro bias drift over months (important for gyro-aim players).
+
+### 21.2 Fun ways to test (makes regular checkups something people want to do)
+- ⭐ **Mini-games as tests:** a stick precision game (trace a shape, scored on accuracy, which doubles as a circularity/range test), a reaction-time game on buttons, a "hold the trigger steady at 50%" game (tests analog stability), a trigger "feel the resistance zone" game (tests adaptive motors). Scores tracked over time, so a declining score can point to hardware decline.
+- **Haptic playground:** drag and drop any audio file (WAV/MP3) and feel it on the actuators over USB (channels 3/4). Includes a library of sample textures (rain, heartbeat, engine). Shows off the most impressive part of the DualSense.
+- **Trigger profile designer:** draw a resistance curve over the 10 zones, feel it live, save and share it as JSON.
+
+### 21.3 Integrations
+- ~~Streaming overlay (OBS)~~: **dropped by the owner (2026-12-11), don't build it.**
+- **Phone companion / LAN dashboard:** a small local web page showing battery and health on your phone while you play (local network only, opt-in).
+- **Phone notifications** (e.g. via ntfy) for "battery low" when you're away from the PC. Opt-in.
+- **Steam Input awareness:** detect whether Steam is managing the controller and explain what that means. Maybe export suggested deadzone values for the owner to enter in Steam Input.
+- **CLI + JSON export / local API** so power users can script it.
+
+### 21.4 Developer experience and quality
+- ⭐ **Simulator / replay device:** a fake controller that replays recorded fixture captures (from `tools/capture_reports.py`). It enables UI development and automated tests **without a physical controller**, and doubles as a demo mode.
+- **Automated tests** for the protocol layer from captures, and for the health heuristics with synthetic drift/phantom data.
+- **Auto-update** through GitHub Releases (if the project goes public). Crash logs stay local.
+- **Settings import/export** and a backup of history.
+
+### 21.5 Platform reach (later)
+- **DualShock 4 support:** same HID family, mostly the same parsing approach, and the kernel driver covers it too. That brings in many more potential users.
+- Linux / Steam Deck support (hidapi works there, Qt too).
+- Multiple languages (i18n from the start is cheap with Qt's `tr()`).
+- Accessibility: colour-blind safe palettes, keyboard navigation, screen-reader labels, reduced motion (the 3D view respects it).
+
+### 21.6 Opt-in community data (careful, privacy first)
+- Anonymised, opt-in sharing of aggregate health metrics (drift growth per month, battery hours by model V1/V2) to build **real-world reference values**, e.g. "the average V2 battery lasts 13.2 h after 1 year". This would also answer §18.4's missing official baseline. It needs a server, a privacy policy and real care, so it's a long-term idea only.
+
+---
+
+### Decision log additions (2026-12-11)
+- §20: the 3D live controller is a core UI goal. A 2D SVG fallback is required. Tech to be prototyped (WebEngine+three.js recommended vs Qt Quick 3D).
+- §21: future ideas list added. None of it is committed scope until the owner approves.
+
+---
+
+## 22. CORE REQUIREMENT: Bluetooth = wired, 1:1 (owner, 2026-12-11)
+
+> **Every feature must work with the same accuracy over Bluetooth on PC as over USB.** The only accepted differences are ones that are physically impossible to remove (e.g. tiny transport latency differences), and each must be **documented and explained in the UI**, never silently hidden.
+
+### 22.1 What this means in practice
+- **No "USB only" features by default.** If something works over USB, the job is to make it work over BT too. "USB only" is allowed only after research proves it impossible. Record the proof in `docs/protocol.md` and explain it in the app.
+- **Same data, same precision:** always switch BT into the full extended report (`0x31`, via feature report `0x05`) so BT gives the **same fields at the same resolution** as USB: sticks, triggers, buttons, touchpad, gyro/accel, trigger status, battery. Never accept the simplified BT report.
+- **Same analysis:** drift, phantom-input, chatter and trigger tests must produce **the same results** for the same physical behaviour on both transports. Thresholds must not depend on the connection type, unless measured report-rate differences require normalising (e.g. normalise chatter timing by the actual report interval).
+- **Transport is always recorded** with every measurement and event (`usb`/`bt`), so any difference can be analysed later.
+
+### 22.2 Parity matrix (status of each feature, the next agent must fill in the "verified" column)
+| Feature | USB | Bluetooth | Parity plan | Verified |
+|---|---|---|---|---|
+| Sticks, triggers, buttons, touchpad, motion | ✅ | ✅ in `0x31` mode | Same parser; offsets differ by +1 byte; CRC check on BT input | ☐ |
+| Battery level / charging state | ✅ | ✅ | Same status byte. (Runs in §18 are BT only by nature: USB charges the controller, this isn't a parity gap) | ☐ |
+| Adaptive triggers | ✅ | ✅ | Same effect blocks; BT needs seq tag + CRC32 (seed `0xA2`) | ☐ |
+| Trigger status readback | ✅ | ✅ (expected) | Verify the same bytes in the BT report | ☐ |
+| Lightbar / player LEDs / mute LED | ✅ | ✅ | Same output common block | ☐ |
+| Compatible rumble | ✅ | ✅ | Same output common block | ☐ |
+| **HD haptics (audio waveform)** | ✅ USB audio ch 3/4 | ⚠️ No Windows audio device | **REQUIRED:** implement the reverse-engineered **BT haptics report `0x32`** (SAxense approach, §16.5). Proof that it's possible: DSX v3.2 and SAxense do it. Build one haptics API with two backends (USB audio / BT `0x32`) so features above it don't care which is used | ☐ |
+| **Speaker / headphone jack audio** | ✅ USB audio ch 1/2 | ⚠️ No Windows audio device | **Investigate:** can the same BT audio report path also carry speaker/headphone audio? (DSX / DS5Dongle / dualsense-bluetooth-as-usb claim wireless speaker support 🔴). Goal: parity | ☐ |
+| **Microphone input** | ✅ USB audio | ❓ | **Investigate:** BT mic capture may be impossible on PC. If so, document it as an accepted exception | ☐ |
+| Headphone/mic plugged detection | ✅ | ❓ | The kernel only parses it over USB ("BT audio not supported"). Check whether `status[1]` bits are valid over BT | ☐ |
+| Feature reports (pairing/MAC, firmware, calibration) | ✅ | ✅ (expected) | BT feature reports use CRC32 seed `0xA3` | ☐ |
+| **On-device stick calibration** | ✅ | ⚠️ dualshock-tools refuses BT | **Investigate** whether the calibration feature reports work over BT (with CRC). If they do, support it. If it's a safety or reliability issue, document why and ask the user to plug in only for this step | ☐ |
+| Report rate / latency | measure | measure | Measure both. Show the real values. A small BT latency/jitter difference is an accepted exception | ☐ |
+| Phantom/drift/chatter detection | ✅ | ✅ | Must give the same results; normalise by the measured report interval; test with the same recorded physical actions on both | ☐ |
+
+### 22.3 How to prove parity (testing)
+- **Paired captures:** record the same physical test sequence (stick circles, button taps, trigger pulls, touchpad paint, resting drift) **once over USB and once over BT**, then compare the parsed results automatically. Values must match within noise.
+- **Parity tests in CI** using those fixtures: the parser and health metrics must give equivalent outputs for both transports.
+- **Parity checklist in the app's debug page:** shows the transport, report rate, CRC error count, dropped reports (from `seq_number`), and which features are active.
+- Measure **BT signal quality** (dropped-report rate, CRC errors) and show it. Bad BT conditions must never be mistaken for controller faults: **phantom/drift detection must exclude periods with packet loss**.
+
+### 22.4 Accepted, documented exceptions (only these, unless research adds more with proof)
+- Transport latency/jitter differences (BT adds some milliseconds of variability).
+- Charging happens only on USB, by definition.
+- Anything proven impossible during §22.2 investigation (most likely: microphone over BT). Each gets an in-app explanation like: "Mic test needs a USB cable: Windows can't receive the controller's microphone over Bluetooth."
+
+---
+
+## 23. Onboarding: optional model number (owner, 2026-12-11)
+
+On the **first launch** (or when a new controller is seen for the first time), a short, friendly onboarding step:
+
+1. "Connect your DualSense" (USB or BT, both supported equally, §22).
+2. **"What's the model number on the back of your controller?"** (optional)
+   - Show an **illustration of where the label is** (on the back of the controller) and the box as an alternative.
+   - Quick-pick buttons: **CFI-ZCT1W** (original) · **CFI-ZCT2W** (newer revision, longer battery) · Other/unsure (free text).
+   - Validate the format (`CFI-` + letters/digits). Unknown codes are accepted and stored as-is, never rejected.
+   - **"Skip" is always available.** Explain why we ask: *"It lets us compare your battery life with the right original value."*
+3. If the model can be **auto-detected** (feature report `0x20`, see §19.1), pre-fill it and just ask the user to confirm. If what the user enters conflicts with detection, keep the user's value and record both (debug info).
+4. Optional: give the controller a **nickname** ("Main controller", "Blue one"). Useful once multiple controllers are tracked.
+5. Optional: **purchase date** (for the warranty helper idea, §21.1). Also skippable.
+
+Details:
+- Everything entered is editable later in **Settings → Controllers**.
+- Stored per controller (keyed by MAC address) in the `controllers` table: add `model_code`, `model_source` (`user`|`detected`|`unknown`), `nickname`, `purchase_date`.
+- If skipped, the battery comparison (§18.4) uses the generic reference value with a note: "Add your model number for a more accurate comparison."
+- Onboarding must be finishable in under ~30 seconds, and nothing in it blocks using the app.
+
+### Decision log additions (2026-12-11, owner)
+- Streaming overlay: **dropped**.
+- **Bluetooth must match wired 1:1** (§22). BT HD haptics (report `0x32`) moves from optional to **required**. BT speaker/mic/calibration need investigation to prove whether parity is possible.
+- **Onboarding asks (optionally) for the model number on the back of the controller** (§23), plus an optional nickname and purchase date.
+- The owner will hand the 3D UI inspiration video to the next agent.
+
+---
+
+## 24. 3D inspiration video and high-fidelity model plan (owner, 2026-12-11)
+
+### 24.1 The inspiration video
+- **Source:** tweet by @JaydenDavisNC: https://x.com/JaydenDavisNC/status/2131377384796618921
+- **What the owner likes about it:** a **3D DualSense that animates button presses** with a **very minimal, aesthetic layout**.
+- **Owner's goal:** **our model must be better**, more realistic and detailed, built from **real reference photos** of the DualSense, including **macro shots** of the details.
+- ⚠️ The video belongs to its author. Use it **only as personal design inspiration**: don't copy its assets, don't commit it to git (`reference/inspiration/` is gitignored), and don't redistribute it.
+
+### 24.2 Download and frame-by-frame analysis (to do first in the 3D phase)
+Tools aren't installed on this machine yet (checked 2026-12-11). Install with the owner's OK:
+```powershell
+winget install yt-dlp.yt-dlp
+winget install Gyan.FFmpeg
+```
+Download (X may require being logged in. If so, use cookies from the owner's browser with their permission):
+```powershell
+yt-dlp -o "reference/inspiration/inspo_%(id)s.%(ext)s" "https://x.com/JaydenDavisNC/status/2131377384796618921"
+# if blocked: add  --cookies-from-browser chrome   (or edge/firefox)
+```
+Extract frames:
+```powershell
+# every frame (for timing analysis of presses)
+ffmpeg -i reference/inspiration/inspo_<id>.mp4 reference/inspiration/frames/%05d.png
+# only scene/visual changes (quick overview, key moments)
+ffmpeg -i reference/inspiration/inspo_<id>.mp4 -vf "select='gt(scene,0.08)'" -vsync vfr reference/inspiration/keyframes/%04d.png
+# metadata: fps, resolution, duration
+ffprobe -v error -show_entries stream=r_frame_rate,width,height,duration reference/inspiration/inspo_<id>.mp4
+```
+
+**Analysis checklist.** Write the results to `docs/inspiration-analysis.md` with annotated keyframes:
+| Aspect | What to extract |
+|---|---|
+| Composition | Camera angle (front ¾? top-down?), field of view, framing, how much empty space, where the model sits on screen |
+| Background and palette | Background colour/gradient (sample **hex values** from frames), accent colours, contrast |
+| Materials and lighting | Matte vs glossy, light direction, soft shadows / ground shadow, rim light, reflections, ambient occlusion |
+| **Button press animation** | Press depth, **duration in frames → milliseconds** (frames ÷ fps), easing (linear / ease-out / spring with overshoot), release speed, any colour/glow highlight while pressed |
+| Sticks | Tilt amount, smoothing, does L3/R3 show a push down? |
+| Triggers | Rotation amount, analog or binary? |
+| Idle behaviour | Does the model float/breathe/rotate slowly when nothing is pressed? |
+| Camera motion | Static, orbiting, reacting to inputs? |
+| UI around the model | Labels, input readouts, typography, overlays, or pure model only? |
+| Transitions | How it starts/ends, any camera cuts |
+| **What we keep / what we improve** | Explicit list per aspect: the target is "same minimal aesthetic, much higher fidelity" |
+
+### 24.3 Better-than-the-inspiration model: reference material plan
+**The best reference source is the owner's own DualSense** (photos we take ourselves, with no copyright issues, and an exact match for the colourway). Official Sony product images can be used **as visual reference only**, never as textures.
+
+**A. Orthographic reference set** (for modelling proportions)
+- 6 views: front, back, top, bottom, left, right. Plain, evenly lit background. Use a **long focal length / zoomed in from a distance** to minimise perspective distortion. Put a ruler in frame for scale.
+- **Measure with calipers:** overall size (commonly cited ≈ 160 × 66 × 106 mm, ≈ 280 g 🔴 verify), stick spacing, button diameters, touchpad size, trigger lengths.
+
+**B. Macro detail shots** (for textures and materials). Owner's request plus additions:
+| Detail | Why it matters |
+|---|---|
+| **Stick caps**: the rubbery grip surface with its concentric/textured ring (the "leather" feel), the stick's convex rim, the stick shaft and opening | Normal map + roughness of soft rubber |
+| **Back of the grips**: the micro-texture made of **tiny △ ○ ✕ □ symbols** | Tileable normal map. This detail would instantly put us above the inspiration |
+| Touchpad surface (fine matte finish) and its edge/seam | Roughness map |
+| Face buttons (material, symbol engraving, translucency) and the D-pad | Materials, edge bevels |
+| Triggers L2/R2 and bumpers L1/R1 (curvature, ridges) | Geometry + animation pivots |
+| Lightbar (diffusion around the touchpad) | Emissive + translucent material |
+| Player LED strip, mute button, PS button, Create/Options | Small details, emissive parts |
+| Speaker grille holes, microphone holes, 3.5 mm jack, USB-C port | Fine geometry/normal detail |
+| **Two-tone shell**: white outer plates vs black core, the seams/part lines between them | Panel lines are what make it look real |
+| Wear marks on the owner's controller (optional) | A "your controller" mode with real wear (fun, optional) |
+
+Photography tips: diffuse light (cloudy daylight or a softbox), a phone macro mode or a clip-on macro lens, several angles per detail, plus raking light from the side to reveal surface textures.
+
+**C. Optional photogrammetry scan**
+- ~100–200 overlapping photos of the controller (turntable, or walking around it) → **RealityScan** or **Meshroom** (free) → a dense reference mesh with exact proportions.
+- Use it **as reference for clean retopology** in Blender, not as the final mesh (scans are too heavy and messy). The shiny/white surfaces may need a matte scanning spray or chalk spray (washable) to scan well. Ask the owner before suggesting they spray their controller.
+
+### 24.4 Modelling and texturing pipeline
+1. Blender: block out from the orthographic photos/scan → refine → **every moving part a separate object with a correct pivot** (naming in §20.4: `btn_cross`, `stick_left`, `trigger_r2`, …).
+2. **PBR materials** (base colour, roughness, normal, AO), using the macro photos for:
+   - stick rubber: normal + high roughness
+   - the back's symbol micro-pattern: tileable normal map
+   - touchpad: fine matte roughness
+   - lightbar: emissive + translucent, driven live by the real RGB
+3. Bake high-poly detail into normal maps for a **real-time-friendly mesh**: target ~50–150k triangles, 2K textures (4K optional for close-ups), compressed GLB (Draco/meshopt), LODs if needed.
+4. Look development to match the inspiration's **minimal aesthetic**: soft studio lighting (HDRI), subtle ground shadow, clean background, restrained colour. Realism comes from materials, not from visual clutter.
+5. Test animations in the chosen engine (§20.3), using the press timings measured in §24.2 as the starting point, then tuning for feel.
+
+**Effort note:** a high-fidelity, fully rigged DualSense model is a **substantial modelling job** (days to weeks of skilled 3D work). Options: model it ourselves in Blender, commission a 3D artist using our reference pack, or start from a properly licensed model and upgrade it with our textures and details. Decide after the reference pack exists.
+
+### 24.5 Questions for the owner (next agent: ask these)
+- Which **colourway** is the controller (standard white, Midnight Black, a colour edition)? The model should match it, or offer several.
+- Is the owner willing to take the **reference photos/macros** (and maybe a photogrammetry set)? Store them under `reference/photos/` (raw originals gitignored).
+- Should the app also offer **other colourways/skins** later?
+
+### Decision log additions (2026-12-11, owner)
+- Inspiration video recorded (§24.1). It will be downloaded and analysed frame by frame.
+- **The 3D model must be higher fidelity than the inspiration**, built from real reference photos and macro shots of the owner's DualSense (stick texture, the back's symbol pattern, seams, etc.), keeping the same minimal aesthetic.
+
+### 24.6 First-pass analysis done (2026-12-11)
+- The owner supplied the video file. Its copy is `reference/inspiration/inspo_jaydendavis.mp4` (gitignored).
+- **Full frame analysis: [`docs/inspiration-analysis.md`](inspiration-analysis.md)**. Key findings:
+  - It's an **interactive web 3D viewer**: mouse orbit/zoom, colour swatches, camera presets (Studio/Front/Back/Top/Bottom/Side/Right trigger/Left trigger), and click-to-press buttons.
+  - **Button press ≈ 70–100 ms**: subtle inward motion, no glow. **Stick drag tilts with spring return.** Colour swaps are instant. Camera presets fly smoothly (~0.3–0.6 s).
+  - **Minimal layout:** light radial gradient background (`#DFE3E9`→`#EBECF1`), contact shadow, title top-left, 3 round icon buttons top-right, hints bottom-left, swatches bottom-centre, view pill bottom-right.
+  - **How we beat it:** live real-controller input (analog triggers, touchpad, lightbar, gyro), macro-photo textures (back △○✕□ pattern), diagnostic overlays, dark mode.
+- Analysis scripts: `tools/video_analysis/` (OpenCV).
+
+
+---
+
+## 25. CROSS-PLATFORM: Windows + macOS (owner, 2026-12-11)
+
+The app targets **Windows and macOS** from one codebase. Development and first hardware tests happen on the
+owner's **Mac mini (Apple M4, macOS 27)** with the DualSense on USB-C; Windows-only parts still need a Windows PC.
+
+### 25.1 What changes per OS
+| Area | Windows | macOS |
+|---|---|---|
+| HID transport | hidapi (Win32 HID) | hidapi (IOHIDManager). **Opens non-exclusively alongside macOS's own GameController support** ✅ (verified) |
+| Background mode | System tray (`QSystemTrayIcon`) | Menu bar extra (same Qt API) |
+| Start at login | Registry Run key / Startup shortcut | Login item (`SMAppService`) or a LaunchAgent plist |
+| Notifications | Toasts (`windows-toasts`/`winotify`, or Qt) | `QSystemTrayIcon.showMessage` first; native UserNotifications via pyobjc if needed |
+| Permissions | Steam Input / DS4Windows / HidHide can grab the device | Possible TCC prompt (Input Monitoring / Bluetooth) for the **packaged** app — verify; none needed from a terminal run |
+| Packaging | PyInstaller `.exe` | PyInstaller `.app` (arm64, maybe universal2), **codesign + notarise** or Gatekeeper blocks it |
+| HD haptics / speaker | USB audio ch 3/4 | macOS exposes the DualSense as a **4-out / 2-in USB audio device** ✅ (verified), so the same approach should work |
+| Firmware updates | Sony PlayStation Accessories app | No official Sony Mac updater → link to the Windows app / PS5 console |
+
+Rule: keep OS-specific code in `platform/` adapters (`autostart`, `notify`, `tray`, `permissions`); the core
+(`protocol/`, `monitor/`, `storage/`) must stay OS-agnostic and be tested on both.
+
+### 25.2 First live read on macOS (2026-12-11, USB-C, `tools/probe.py`)
+- Enumerates as `054C:0CE6`, "DualSense Wireless Controller", interface 3, usage page 1 / usage 5. hidapi `serial_number` is **empty** on macOS → use the MAC from feature `0x09` as the controller ID (as planned).
+- Feature `0x09` (20 B) and `0x20` (64 B) both readable. Firmware info layout matches §16: build date/time at 1–19,
+  `fw_type` u16 @20, `sw_series` u16 @22, `hw_info` u32 @24, `fw_version` u32 @28, `update_version` u16 @44.
+- Owner's controller: build "Jul  4 2025", fw_type 2, sw_series 4, **hw_info 0x00000514**, fw_version 0x0110002A,
+  update_version 0x0630. (Private identifiers, incl. serial and MAC, live in gitignored `local/my-controller.md`.)
+- **Input rate ≈ 250 Hz** on USB (501 reports in 2.0 s). Report id 0x01, 64 bytes.
+- Battery byte 53: level 4 → ~45 %, status 1 = charging. Rest sticks LX 127 / LY 133 / RX 128 / RY 129 (LY +5 off centre at rest: keep an eye on it for the drift baseline).
+- Still to verify on macOS: Bluetooth (report 0x31 + CRC), output reports (lightbar/triggers/rumble), audio haptics, packaged-app permissions.
+- V1 vs V2 (§16.1): `hw_info 0x514` is our first data point. Owner to confirm the model code on the back label so we can map it.
+
+### 25.3 Reference images gathered (2026-12-11)
+- `reference/photos/online/sony_spinset/`: **the playstation.com "3D" viewer is NOT a 3D model.** It is a
+  **360° spin-set: 36 CG renders at 3840×2160, one every 10°, one fixed elevation**, drawn on a canvas
+  ("zoom" just magnifies the 4K frame). No mesh exists to extract. At 100 % crop the frames clearly show the
+  **△○✕□ grip micro-texture** and the **stick-cap knurl pattern**: the best proportion/turntable reference we have.
+  Sony copyright → visual reference only, never textures, never shipped (§20.4 rule unchanged).
+- `reference/photos/owner_supplied/`: 9 web images from the owner (incl. the 160 × 106 × 66 mm dimension drawing).
+- `reference/photos/online/{ortho,macro,teardown}/`: ~470 images from an automated web sweep (stopped early, not yet curated).
+- `reference/photos/online/sony_spinset_crops/`: 23 native-res detail crops from the 4K frames (buttons gloss,
+  sticks knurl, PS/mute/grille, triggers, seams, grip texture). Only true top/bottom views are impossible from it.
+
+### 25.4 PRIORITY ORDER (owner, 2026-12-11) ⛔
+**The app comes first. The 3D DualSense visual is the LAST phase.** Do not start Blender/3D work until the app
+(connect + read over USB and BT, diagnostics, triggers, monitoring/history, packaging on Windows + macOS) is done.
+Phase 2's 2D SVG controller is still needed (diagnostics + fallback). Reference images are already collected (§25.3).
+
+### 25.5 Stick thresholds used by Phase 2 (2026-12-11, tunable)
+- Rest offset (distance of the resting mean from centre, % of full deflection): **< 5 % good** (hidden by typical
+  game deadzones), **5–8 % watch**, **≥ 8 % bad**. Jitter (max distance of a sample from the mean): **≥ 1.5 % watch**
+  (~2 raw counts; a healthy resting stick shows 0–1), ≥ 3 % bad.
+- Circularity: 36 × 10° sectors, edge samples only (r ≥ 0.5); error = mean |r − 1| (r capped at √2).
+  Bad if min reach < 0.85 or error > 15 %; watch if < 0.93 or > 8 %, or coverage < 90 % (incomplete test).
+- Owner's controller baseline: left 4.3 % down, right 2.8 % down, both 0 jitter → GOOD (fixed centre offset, not drift).
+
+### 25.6 Adaptive trigger readback — VERIFIED live (2026-12-11, owner's controller, USB) 🟢
+Resolves the 🔴 "exact offsets" in §16.3 / §16.6. Common-struct offsets (USB byte = offset + 1):
+| Offset | Field |
+|---|---|
+| 41 | **Right** trigger: low nibble = arm **stop zone** (0–9, 9 = parked), high nibble = status |
+| 42 | **Left** trigger: same layout |
+| 43–46 | host timestamp (changes every report) |
+| 47 | Active effect type: **low nibble = right, high nibble = left**; 0 off, 1 feedback, 2 weapon, 3 vibration |
+| 48–51 | device timestamp |
+- The arm position is **physical**: after a command it steps 9→8→7… at ~12 ms per zone; parked→top takes ~0.17 s.
+- Reported zone depends on approach direction: from below it reads `zone − 1`, from above `zone` → the motor test accepts either.
+- Status nibble = 1 seen when Feedback starts at zone 0 (arm touching the trigger at rest); full meaning still to map with presses.
+- Effect encodings confirmed accepted by the controller: feedback(3,6) `21f80300dab62d00000000`, weapon(4,7,7)
+  `2590000600000000000000`, vibration(2,6,25) `26fc0340dbb62d00001900`.
+- `DualSense.close()` always sends triggers-off + rumble-off (verified: effect 0 / arm 9 after the app closes).
+- Rumble (compatible vibration v2 flags, firmware update_version ≥ 2.21) is in the builder but has no UI yet.
+
+### 25.7 Findings from the Phase 2 gap pass (2026-12-11, owner's controller, USB)
+- **Stick centring hysteresis:** the resting position depends on where the stick was last released from.
+  Left stick rested at Y 133 in one test and Y 134 in the next (4.3 % → 5.1 %); right moved from X 128 to X 125.
+  Jitter stayed 0 both times. ⇒ **One drift test can't decide drift.** The background monitor (Phase 4) must use the
+  median of many idle moments over days (§7.3), and a single reading near a threshold must never alarm.
+- Motion sensors at rest: gyro bias 0.02 °/s, noise 0.05 °/s, gravity 1.03–1.04 g (within the 5 % tolerance).
+- Trigger status nibble (Nielk1 gist, rev 6): Feedback/Vibration report 0 before the effect zone and 1 inside it;
+  **Weapon reports 0 before, 1 inside, 2 after the break ("fired")**. Only the official modes (0x21/0x25/0x26)
+  update it; Bow (0x22), Galloping (0x23), Machine (0x27) are unofficial firmware leftovers that "might be removed".
+- Unofficial effect packing (MIT, Nielk1): Bow = zones(start|end) + pair(strength-1 | (snap-1)<<3);
+  Galloping = zones + (secondFoot | firstFoot<<3) + frequency; Machine = zones + (ampA | ampB<<3) + frequency + period.
+
+### 25.8 On-controller stick centre calibration — VERIFIED live (2026-12-11, USB) 🟢
+- Port of dualshock-tools (MIT) → `protocol/calibration.py`, `DualSense.calib_center_*`, `save_calibration_permanently`,
+  `nvs_status`, `reboot`; UI `ui/pages/calibrate_card.py` (Sticks page).
+- Feature payload sizes read from the controller's own HID report descriptor: 0x80/0x81/0x83 = 63 B, 0x82 = 9 B.
+- Owner's controller: NVS status `locked` (normal → calibration changes are temporary). begin / 4 samples / end all
+  acknowledged. **Rest before: L (127,134) R (125,131) → after: L (128,128) R (128,128).**
+- **Undo verified:** `0x80 [1,1]` restarts the controller; it re-enumerates on USB after ~2 s with the old
+  calibration back (L 127/134, R 125/131). The owner's controller is currently on its ORIGINAL calibration.
+- Guided flow releases both sticks from each corner (TL, TR, BL, BR) before each sample, so the firmware averages
+  the spring's return points (fixes the hysteresis from §25.7).
+- **Permanent save is never automatic:** explicit button + confirmation dialog; USB only. dualshock-tools FAQ: the only
+  real risk is a disconnect during the split-second save; calibrating itself is risk-free; a new calibration can always
+  overwrite an old one.
+- USB-only for now: calibration over BT is unverified (§22.2 says investigate) → test on the owner's Windows PC.
+- Rest offsets are now measured from **128** (what a calibrated stick reports), not 127.5 → the owner's left stick
+  reads 4.0–4.8 % instead of 4.3–5.1 %.
+- Still to port: range calibration (0x82 [1,1,2] / [2,1,2]) and "restore a previous calibration" (calibration history).
+
+---
+
+## 26. Troubleshoot screen (owner, 2026-12-11)
+
+Plain-language help for the problems people actually have. Each item = an **automatic check** + a **fix button** where the
+app can fix it itself, otherwise clear steps.
+
+| Problem | Automatic check | Fix in the app / guidance |
+|---|---|---|
+| **Controller won't connect / isn't detected** | Is a Sony device visible at all (HID enumeration)? Can we open it? Are reports arriving? Transport? Report rate / dropped reports | Charge-only cable hint, other port, pairing steps (hold PS + Create until the lightbar flashes), restart controller, reset pinhole steps |
+| **Another app is blocking it** | Running-process scan (psutil): Steam, DSX, DS4Windows, reWASD, HidHide | Explain, never fight: "close X, or allow DualSense Health in HidHide". We don't replace them |
+| **Battery** | Live level range + charging state + charging-error states (0xA/0xB/0xF) | Charging test: plug in → state must switch to charging within ~10 s; errors → cable/port/battery advice. Long-term runtime = F29 (Phase 4) |
+| **Triggers stay stiff / constant vibration** (a game or app crashed and left an effect on) | Trigger readback shows an active effect while nothing is running | **Reset outputs** (triggers off, rumble off) |
+| **Controller frozen / acting weird** | Reports stopped / not updating | **Restart controller** (0x80 [1,1], re-enumerates in ~2 s), then the physical reset pinhole if needed |
+| **Stick drift / buttons / touchpad / motion** | Links to the Sticks / Buttons / Touchpad & motion tests | Stick centre calibration (§25.8) |
+| **Outdated firmware** | Firmware build date (dualshock-tools flags 2020/2021 builds as old) | Point to Sony's PlayStation Accessories app / PS5 console update. Never flash ourselves |
+
+---
+
+## 27. Autonomous testing: simulator, app driver, session recorder (2026-12-11)
+
+An agent can't press physical buttons (no software can make the real controller report a press). What it CAN do:
+1. **Drive everything the controller does by itself** on the real hardware: trigger motors + readback, calibration
+   commands, restart, battery/charging state, motion sensors at rest (used throughout §25).
+2. **Simulated controller** `sim/device.py` (`SimDualSense`, same interface as `DualSense`): scripted presses, stick
+   moves, corner flicks, triggers, touch, battery, unplug; faults: `offset` (like the owner's), `drift` (growing +
+   jitter), `chatter`, `phantom`, `weak-range`, `dead-motor`, `disconnect`. Behavioural models of the calibration
+   (temporary vs permanent, undo by restart) and of the trigger arm (~12 ms/zone). **It's a model, not the firmware:
+   real-hardware checks still decide** (§25.6–25.8).
+   Run the app on it: `uv run python -m dualsense_health --simulate offset` (or env `DSH_SIMULATE`).
+3. **AppDriver** `sim/driver.py`: runs the real app window offscreen on a simulated controller and drives it from code
+   (pages, buttons, sim inputs, screenshots). `tools/agent_demo.py` walks every flow; `tests/test_e2e_sim.py` makes
+   four of them regression tests (calibration fixes the offset + undo, bounce test, dead motor, weak sector).
+4. **Session recorder** `tools/record_session.py <name> [s]` → `recordings/<name>.dsr` (timestamp + raw report;
+   no MAC/serial; gitignored). Replay in the app: `--simulate replay:recordings/<name>.dsr`. The owner does the
+   physical part once; the agent replays it as often as needed.
+
+**Bugs found by driving the app this way (fixed):** dead trigger motor was reported as "reached 1 of 9" (a parked arm
+at 9 matched zone 9 → parked never counts now); bounce-test button squeezed to "20 tir" and result text clipped;
+verdict badges stretched across the whole row.
+
+### 27.1 Findings from the owner's 30 s recording (`recordings/corners-and-circles.dsr`, 2026-12-12, USB)
+- 7,502 reports, ~250 Hz, **0 dropped**. Triggers: full 0–255 range both sides, no dead spots.
+- 🔴 **Left stick never goes above Y 39 upward** (0 = full up) while the right stick reaches 0 at the same circling speed.
+  Left-stick reach by direction: right/down/left ≈ 1.0, **up region 50–150° only 0.59–0.80**. With the ~5 % downward
+  rest offset this points to the left stick's Y range being off → **range calibration** is the fix. To confirm by hand:
+  push the left stick straight up and hold; the Sticks plot should show Y near 0.
+- Left stick rest after releases: Y 134–135 from both directions (hysteresis ±0.5 counts) → the centre calibration
+  will land well. Right stick: Y 127–130.
+- **Digital L2/R2 bit turns on at analog ~12–20**, not near the end of travel (my earlier tests assumed > 200; the sim
+  now uses ~15).
+- **D-pad roll-over blips:** releasing ← then a 4 ms ↑ 8 ms later = thumb rolling across the rocker, not a worn
+  contact. The button tracker now counts these as `rollover` (within 25 ms of another D-pad direction), not "too short".
+
+### 27.2 Range calibration (built 2026-12-12) — protocol from dualshock-tools, flow adapted
+- `0x82 [1,1,2]` begin → user circles both sticks along the rim → `0x82 [2,1,2]` end (temporary until saved).
+- dualshock-tools counts a circle only when ≥95 % of directions exceed 0.80, so **a stick that stops short (the very
+  case being fixed) can never fill its bar**. Found by driving the app on the `offset` sim (left reach 0.69 up).
+  We count above 0.60 and unlock Done after 15 s once both sticks covered ≥90 % of directions.
+- Sim result (`offset`): left weakest reach **69 % (up) → 99 %**. Real-controller result pending (needs the owner's
+  hands: circling can't be automated).
+
+### 18.8 Battery estimate: the owner's partial-session problem + in-app explainer (2026-12-12)
+Owner: "sometimes I plug it in at 50 %, sometimes I stop playing at 30 %, that creates false tracking." Answer: §18.2
+already avoids it. **We never need a 100→0 run.** Every 10 % step the battery takes (e.g. 60→50) is timed exactly from
+level change to level change; a 50→30 evening gives two clean steps. Steps from many sessions are pooled (weighted, only
+on battery, only while connected); the partial step at the start and end of a session is discarded because we don't
+know where inside that step we joined or left. Never stitch across an offline gap.
+- Estimate = 10 % ÷ median minutes-per-step → full runtime; confidence by number of steps (§18.2).
+- **Optional "full battery test"** (gold standard, labelled *measured*): charge to full → unplug → connect over
+  Bluetooth → play normally until it switches off. The app guides it and marks the result.
+- **In-app explainer (draft):** *"How we measure your battery: the controller only reports its charge in 10 % steps, so
+  we time each step as it happens (for example from 60 % to 50 %). You don't need to run it from full to empty: every
+  session on battery adds a few clean steps, and we combine them. Time on the cable, time with the app closed and play on
+  a PS5 aren't seen, and never count. The estimate gets more precise the more steps we've seen (shown as confidence).
+  Want an exact number? Run the full battery test: charge to 100 %, unplug, and play until the controller turns off."*
+- Fair comparison (§18.5): steps are tagged by activity (idle / light / heavy) so a heavy-haptics evening isn't
+  compared with a menu-idling one.
+
+### 18.9 Charging time ("how long until it's full")
+- While on the cable, time each upward 10 % step → minutes per step → "about X min until full". The last steps are
+  slower (lithium charging tapers near full), so use the *observed* per-step times per level band, with a default
+  curve until we've seen a few charges. The controller's own `full` state marks the exact end.
+- Store each 0→full charge duration: a lengthening (or suspiciously shortening) charge time is a second battery-health
+  signal next to runtime (§21.1 charging analytics). Charging error states 0xA/0xB/0xF are logged (F28).
+
+### 25.9 Making the calibration the controller's default (2026-12-12)
+- **Temporary** calibration lives only until the controller restarts/unplugs. **Keep permanently** writes it into the
+  controller's own memory (NVS) → it survives unplugging, power-off, and applies on PC, Steam and the PS5.
+- **Proof it stuck:** after saving, the app restarts the controller (`0x80 [1,1]`, same as unplugging), waits for it to
+  reconnect, and re-measures: centre ≤ 2.5 % off on both sticks (or, for range, weakest reach ≥ 93 % after the user
+  circles once more). Result + before/after are stored per controller (MAC) in
+  `<app data>/calibration_history.json` (macOS `~/Library/Application Support/DualSenseHealth/`).
+- **Every connect:** the dashboard compares the resting offset with the last saved calibration → "still holding ✅" or
+  "now X % off ⚠️ recalibrate" (catches a failed save, a recalibration elsewhere, or new wear).
+- Verified on the owner's real controller (nothing saved): restart → auto-reconnect (~2 s) → re-measure loop works; it
+  correctly reported the original offset (left 126/135 = 5.7 %, right 126/130.5 = 2.5 %) as "not stuck".
+- Unknown 🔴: whether a firmware update resets user calibration. The every-connect check covers it either way.
+
+### 25.10 First real permanent calibration by the owner (2026-12-12) — and what it taught us
+- Log (`calibration_history.json`): **left 5.7 % → 0.0 % (128/128) ✅; right 2.5 % (down) → 2.4 % (UP, Y ≈ 125.3)**,
+  saved permanently, restart check passed (threshold was 2.5 % — too lax).
+- The right stick flickers 125 ↔ 126 at rest: the resting point sits on the boundary between two values (normal ±1
+  sensor noise, < 1 %), but it's ~3 counts above centre → the calibration sampled the right stick before it had settled
+  (the wizard sampled the moment Continue was pressed).
+- **Fixes:** the wizard now waits until both sticks are back within 20 counts of 128 and hold still (±1) for 0.4 s at full
+  rate before each sample (it samples by itself; Continue just arms it). "Done" now requires both sticks ≤ 1.6 % (~2
+  counts); the after-restart check uses 1.6 % too. A note under the stick plots explains the normal ±1 flicker.
+- Only the centre calibration is in the log: the range calibration hasn't been kept yet.
+
+### 25.11 Direct calibration values ("finetune") + hands-off fine centre — VERIFIED live (2026-12-12)
+- Protocol (dualshock-tools, MIT): read `0x80 [12,2]` → ~100 ms → `0x81` = `81 0C 02|04 02` + 12 × uint16 LE in order
+  `LL LT RL RT LR LB RR RB LX LY RX RY` (edges per direction + centres, 12-bit ADC scale). Write `0x80 [12,1] + 24 bytes`
+  = working memory only (temporary until the NVS save). Read-back after write matches; writing the old values restores.
+- Owner's controller after their centre + range calibration: `LL 554 LT 663 RL 558 RT 674 LR 3489 LB 3475 RR 3473
+  RB 3439 LX 1988 LY 2060 RX 1990 RY 2090`; rest left 129/127, **right 132/126 (3.5 %)** → **the controller's range
+  calibration also moves the centre** (owner: "it put the stick centre off").
+- Model verified: output ≈ 128 + (raw − centre)/(edge − centre) × 127.5 per half-axis; RX +40 moved 132 → 128.
+  `diagnostics/fine_centre.py` computes the correction; 2 passes → **all four axes 128.0 ± 0.2**
+  (LX 1988→2000, LY 2060→2049, RX 1990→2024, RY 2090→2068). Left TEMPORARY on the controller for the owner to try.
+- App: "Fine-tune centre automatically (hands off)" on the Sticks page; runs automatically right after every range
+  calibration; Keep permanently → restart → re-measure (§25.9). Undo = restart (temporary values vanish).
+- Safety net: the app snapshots the raw calibration values on every connect when they change
+  (`<app data>/calibration_values.json`); a first manual snapshot was taken before the fix. A "restore previous
+  calibration" button can write any snapshot back (UI still to build).
+- Range post-restart check now waits until the sticks actually move (the owner's first permanent range save logged
+  "verified: false" because the 6 s window passed before they circled).
+
+---
+
+## 28. UI redesign: PlayStation "empty stage" (owner brief, 2026-12-12)
+
+Brief: premium, extremely minimal, PlayStation-like emptiness (the inspiration video), no fluff or repeated text, short
+instructions, generous spacing, small micro-animations, light AND dark themes, less populated, easier to understand.
+**Rule (owner): anything clickable is a filled pill; information is never boxed** (dot + text on the stage).
+
+- **Stage:** radial gradient floor (light `#F3F4F7 → #DCE0E7`, sampled from the video; dark `#252A32 → #0D0F12`), every
+  page = one hero object with a soft contact shadow (controller, stick dials, trigger numbers, touchpad).
+- **Corners, like the video:** top-left name + live status line (connection · battery range · charging); top-right
+  round theme button; bottom-left one or two lines of hint; bottom-right the page's actions; bottom-centre the
+  **navigation as colour-swatch-style circles** with a sliding PlayStation-blue ring and the section name underneath.
+- **Controls:** primary pill = ink fill (light) / white fill (dark); secondary = white/graphite fill; every control has
+  a fill and animated hover/press (custom-painted, 140 ms). Dropdowns get a chevron. Menus open from a pill ("Fix ⌃",
+  "More ⌃") like the video's view picker.
+- **Status:** coloured dot + short text, no background (`Chip`, `verdict_badge`). Long explanations → tooltips.
+- **Motion:** page cross-fade 220 ms; nav ring slide 320 ms ease-out; results fade in; stick dot eased + short fading
+  trail; L2/R2 sink back and tint as they're pulled.
+- **Copy:** pages have no headers (the nav names them); flows say one short sentence at a time ("Push both sticks to
+  the top-left, let go, then Continue. 1 / 4").
+- Fonts: system UI font in **pixel sizes** (same size on macOS 72 dpi and Windows 96 dpi).
+- Files: `ui/theme.py` (tokens), `ui/design.py` (Stage, Pill, RoundButton, SwatchNav, FadeStack, Chip, StepDots),
+  `ui/assets/chevron_*.svg`, `tools/screens.py` renders every page in both themes for review.
+
+### 28.2 Redesign v3 — "spatial suite" (owner feedback, 2026-12-12)
+Owner: v2 felt cheap (built around a 2D controller drawing), gradient unwanted, icons weak, fonts "AI-ish", buttons
+screen should be outline drawings, trigger icon bad; wants pitch black like space, smoother animation, smart
+interactions; the 3D DualSense will be the centrepiece later.
+- **Stage:** pure black (`#000`) / pure white. No gradient, no 2D controller body anywhere.
+- **Type:** bundled **IBM Plex Sans** (text, ExtraLight numerals) + **IBM Plex Mono** (tracked uppercase labels,
+  readouts), OFL, `ui/assets/fonts/`.
+- **Navigation:** top centre, tracked mono section names, a blue light point glides under the active one.
+- **Overview hero:** `OrbitView` — orbit rings that tilt live with the controller's accelerometer, a breathing core,
+  a satellite point. It holds the space for the 3D model.
+- **Buttons:** `InputConstellation` — every input as an outline (no body); press = instant fill + soft 220 ms fade;
+  used inputs stay brighter so untested ones stand out without text; sticks, triggers and touch are live.
+- **Triggers:** `TriggerGlyph` outlines that fill with pressure (eased), with an accent tick at the motor-arm zone.
+- **Controls:** primary = solid ink pill; secondary = hairline outline pill; clickable list rows are outlined.
+  Information = dot + text only. Crossfade page transitions with a 10 px settle (OutQuint, 420 ms).
+- **Smart interactions:** centre calibration samples by itself after each flick-and-release (Continue → "Sample
+  now" fallback); range calibration finishes by itself after 4 circles per stick; the drift countdown restarts if a
+  stick is touched instead of producing a bad result.
+
+### 28.3 Haptics + vibration (built 2026-12-12) — VERIFIED live on the owner's controller (USB, macOS)
+- The controller's own accelerometer measures its vibration: rest ≈ 4 mg; **rumble 180–200 → 118–159 mg per side**;
+  **HD haptics (150 Hz on audio ch 3 / ch 4) → left ≈ 14 mg, right ≈ 58–62 mg** (the IMU sits nearer the right
+  actuator, so compare each side with its own baseline, not L vs R).
+- macOS exposes the DualSense as a **4-channel 48 kHz output** (`sounddevice`): ch1/2 speaker, **ch3 left / ch4 right
+  actuator** — HD haptics work on the Mac, not only Windows.
+- 🔴→🟢 **Bug found and fixed:** while an output report sets `HAPTICS_SELECT` (valid_flag0 bit1, used with the v2
+  rumble flags) **audio haptics are silenced**. Our builder sent it on every report (even "triggers off"), so the app
+  disabled HD haptics — also for games after it closed. Now rumble flags are only sent while rumbling; a stop sends
+  motors 0 once, then a report without the flags to release the actuators. Verified: HD works after reset and after
+  a rumble stop.
+- App: **Haptics** page (`ui/pages/haptics.py`): two actuator outlines that ripple when driven; "Feel" menu (rumble
+  L/R/both, HD pulse/sweep/clicks/heartbeat/rain from `haptics/waveforms.py`); **Check actuators** = rest → left
+  rumble → right rumble → (USB) HD left → HD right, each measured by the accelerometer (`diagnostics/actuators.py`,
+  verdict by ratio to resting noise: ≥ 8× works, ≥ 3× weak, else not moving). Sim scenario `dead-rumble`.
+- Still to do: **Bluetooth HD haptics (report 0x32, §22 required)** — Windows/BT session; global vibration-intensity
+  setting (Settings page); store actuator baselines in history (Phase 4).
+
+## 29. Audit of this file (2026-12-12): what's done, what's left
+**Done (verified on the owner's controller unless noted):** F1–F6, F8 (centre + range + fine-centre + verified
+permanent save), F9, F10 (10 presets + custom), F11 (motor test from arm readback + "did you feel it"), F18, F19,
+F20 (rumble + HD haptics over USB), F21 (accelerometer actuator check), F22 (arm position; see below), F25 live
+(rate/dropped shown, not logged), §26 troubleshooter, §25 cross-platform code paths, simulator/recorder (§27),
+redesign (§28).
+
+**Not done yet — the backlog:**
+| Item | Where | Blocker / note |
+|---|---|---|
+| **Git history** (§13: small commits from the start) | repo | **no commits yet** — needs the owner's git name/email (asked 3×) |
+| **All Bluetooth verification** (§22 parity matrix: input 0x31, outputs + CRC, feature reports, calibration over BT, BT HD haptics 0x32, speaker/mic) | §22 | Windows PC with BT (owner's choice) |
+| ~~Phase 4: background mode, start at login, phantom detection, SQLite history + History screen + report~~ **done 2026-12-12** (§31, §34). Left: notifications, tray icon | F12–F14, F16 | — |
+| **Battery runs** (timed 10 % steps, full-run test, explainer, time-to-full) | F17, F29, §18 | Phase 4; needs BT sessions to observe discharge |
+| Battery/charging error events logged (F28), dropped-report logging (F25) | Phase 4 | — |
+| Settings page (thresholds, vibration + trigger-effect intensity, notifications, data export/delete, controllers) | F15, §9 | — |
+| Onboarding: model number (CFI-ZCT1W known for the owner), nickname, purchase date | §23 | auto-detect: `hw_info 0x514` = V1 (one data point) |
+| ~~"Restore a previous calibration"~~ **done 2026-12-12** (Sticks → Fix → Restore) | F8 | — |
+| ~~Speaker / headphone jack / mic tests~~ **built 2026-12-12** (§33). Live mic + loopback need the owner to allow microphone access once | F23 | — |
+| ~~Lightbar / player LED / mute LED test~~ **built 2026-12-12** (§33); colours not eyeballed yet | F24 | — |
+| Weapon status ready → firing → fired check, unofficial-effect status | F22, §16.6 | needs a hand on the trigger |
+| Output bytes 32–36 ("motor power reduction"/intensity) | §17.1 #2 | research |
+| `docs/protocol.md` (byte-level findings) — findings currently live in §25–§28 | §17.2 | consolidate |
+| Clone / fake controller check | §21, §26 | port from dualshock-tools |
+| Software recenter (F7) | F7 | deprioritised: games never see it; on-controller calibration replaced it |
+| Packaging: PyInstaller `.exe` + signed/notarised `.app`, icon | Phase 5 | — |
+| 3D DualSense (model, viewer, health overlays, replay) | §20, §24 | last phase (owner) |
+| Edge support | F27 | out of scope v1 |
+
+### 28.4 PlayStation atmosphere (owner, 2026-12-12): "spatial, sublime, a weird feeling of a unique space"
+Flat black was too empty. `ui/ambient.py` (`AmbientStage`) adds three slow, low-contrast layers behind every page,
+drawn from the consoles' own system UIs: **haze** (faint deep-blue light pools drifting on long loops — PS5 depth),
+**dust** (120 particles at three depths, drifting up and twinkling — PS4), **ribbon** (nine thin flowing light lines
+low on the screen — the PS3 menu waves). It **reacts to the real controller**: tilt = parallax of all layers (from the
+accelerometer), a button press = a soft brightening pulse through the dust. 40 fps, paused when hidden; text and
+controls unchanged. Idea for later: subtle UI sounds (the consoles use them), with a setting to turn them off.
+
+## 30. Pre-Phase-4 audit (2026-12-12): error checks, stress tests, traps
+
+**Owner question — "why did my stick centre change again?"** The controller's stored calibration is unchanged since
+the verified permanent save (`LX 2000 LY 2049 RX 2024 RY 2068`, identical read-back). What moved is the right stick's
+physical resting point: 128/128 at save time → 127/131 now. The recording already showed the right stick lands
+between Y 127 and 130 depending on the release direction (spring hysteresis, ≈ 2.5 %, inside game deadzones).
+**Lesson:** the hands-off fine-tune centres on wherever the stick last stopped, so it is biased by the last
+movement; the corner centre calibration averages 4 release directions and is the recommended fix (menu now says
+so). Phase 4 should centre on the **long-run median of release points** collected passively, not single readings.
+
+**Trap suite `tests/test_traps.py` (32 tests).** Bugs it found, all fixed:
+| Trap | Bug before | Now |
+|---|---|---|
+| Unplug during the trigger motor test | reported **"motor didn't move"** (false hardware fault) | "Disconnected during the test, so there's no result" |
+| Unplug during the actuator check | reported **"not moving"** | same honest message, button re-enabled |
+| Unplug during centre/range calibration | wizard stuck mid-flow | "Stopped: the controller disconnected. Nothing was changed." (the intended restart of the "did it stick?" check is excluded) |
+| Close the app right after an unplug | **crash** in closeEvent | shutdown never raises |
+| Simulator runs | **wrote fake calibration snapshots into the owner's real data folder** (removed) | simulations use `<data>/simulated` |
+| Double clicks on Check actuators / Test motors | could start twice | ignored while running |
+
+Also covered: 5,000 fuzzed input reports (only clean `ReportError`s), 300 BT bit flips (all rejected by CRC),
+garbage feature/calibration replies, zero calibration ranges (no division by zero), out-of-range finetune writes and
+trigger-effect parameters, empty/degenerate inputs to every analyser, controller that refuses calibration, failing
+permanent save (never reported as saved, not logged), clone without calibration values, another app overriding
+triggers, calibration over Bluetooth (refused), drift check with a touched stick (restarts), bounce test with no taps,
+120 rapid page switches with theme toggles, a 60 s long run (no recording left running, 0 dropped), corrupted JSON
+data files.
+
+**Real-hardware stress (owner's controller, USB):** 500 trigger-effect writes + 60 feature reads in 6 s while the reader
+streamed: 0 errors, 0 dropped, 250 Hz steady, triggers end off.
+
+**Performance:** the app used **77 % of a core** (hidden pages kept animating, ambient at 40 fps). Now hidden pages do
+no per-frame work, orbit 30 fps, ambient 30 fps (8 fps when the app isn't active), dashboard analysis 4×/s →
+**≈ 22 %** of a core (offscreen software rendering, an upper bound), memory flat at ~90 MB.
+
+### 28.5 Typeface (owner, 2026-12-12): "a font similar to the PlayStation website's"
+The PlayStation site uses **SST** (Sony's proprietary family). It is **not downloaded or bundled**. The app uses SST
+if it is already installed on the computer ("SST", "Playstation SST", "SST Pro"); otherwise it uses bundled **Hind**
+(SIL OFL, `ui/assets/fonts/`). Hind is the closest free match: a humanist sans with an open, even rhythm. Families that
+aren't installed are dropped at startup, because asking Qt for a missing family triggers a slow alias scan. Numbers use
+tabular figures. Labels use tracked Hind Medium uppercase, like the site's navigation. All sizes are in pixels.
+
+## 31. Background tracking (owner, 2026-12-12): "very lightweight, and a setting: yes or no"
+**Off by default.** It is switched on in **Settings → Track in the background**.
+
+**Architecture:** `monitor/` is a separate headless process (`python -m dualsense_health.monitor`) with no Qt and no
+window. It survives the app closing.
+
+- **settings.py:** `settings.json` in the data folder, shared with the app. Writes are atomic, because the tracker
+  reads the file every second and a half-written file would read as "off".
+- **lease.py:** only one process can hold the controller on macOS, so the **open app always wins**. The app writes
+  `app.lock` (its pid) on start and removes it on close. The tracker sees a live lock, closes the controller and polls
+  every 3 s. A stale lock from a crashed app is ignored. The simulator never takes the lease.
+- **tracker.py:** blocking hidapi reads (the process sleeps in the HID driver and wakes per report) and hands every
+  report to the shared `HealthRecorder` (§34), which aggregates in memory and writes the history database once a
+  minute. The setting and the lease are re-checked once a second. With no controller attached it sleeps 3 s between
+  attempts. (The first version sleep-polled a 100 ms batch; under launchd that dropped 8–27 % of reports, see below.)
+- **control.py:** `start()` saves the setting and spawns a detached process (new session on macOS, DETACHED_PROCESS on
+  Windows). `stop()` saves the setting off, then terminates and reaps the process. The tracker also exits by itself
+  when it sees the setting off.
+- **App start:** if the setting is on and no tracker is running, the app starts one. It waits while the window is
+  open, then takes over when the window closes.
+
+**Measured on the owner's controller (USB, macOS, 2026-12-12):**
+
+| | CPU (one core) | Memory |
+|---|---|---|
+| Headless full parse (every report) | 1.3 % | — |
+| Lean parse | 0.5 % | — |
+| Lean parse, batch drain every 100 ms | **0.2 %** (249/250 reports/s, 0 lost) | ~29 MB |
+| Real tracker process, 30 s, including the 1 s checks | **0.4–0.5 %** | **22 MB** |
+| App opens → controller free for the app | **0.3 s** | |
+| Switched off → process gone | immediate (terminate + reap) | |
+
+The minute summary looked like this: `reports 10017, dropped 0, battery 9, charging [2], rest 400/400`.
+
+**Start at login (built 2026-12-12).** The same switch registers a user LaunchAgent on macOS
+(`~/Library/LaunchAgents/…plist`, `RunAtLoad`) or a Startup entry on Windows (`monitor/autostart.py`); switching off
+removes it. The simulator never registers. Measured under launchd, 150 s per run, owner's controller over USB:
+
+| Login-agent `ProcessType` | Reports dropped |
+|---|---|
+| Background (the default for agents) | 0.7 % → 3.2 % → 13 %, worse as macOS throttled it |
+| Standard | 0.3–1.4 % |
+| **Interactive** (used) | **0 %**, same as a terminal start |
+
+Blocking reads alone did not fix it; the priority did. Because the tracker sleeps inside blocking reads, Interactive
+costs no extra CPU. **Still to check on real use:** a real login start (the measurement used a temporary test agent).
+
+**Still to do:** Windows/Bluetooth verification of the tracker (§22).
+
+Tests: `tests/test_monitor.py` covers:
+- settings defaults, round-trip and a corrupt file
+- lease: live, stale, own claim, release
+- parser: presses, drops across the seq wrap, rest medians, battery
+- d-pad excluded
+- flush (an empty minute writes nothing)
+- the process exits at once when the setting is off
+
+## 32. 3D session log (3D DualSense, phase 1 of 3: the model, 2026-12-12)
+
+Spec: `docs/HANDOFF_3D.md`. This section is the 3D session's log. (§31 was already taken, so the HANDOFF's "§31" is here.)
+
+**Decision: the model is defined fully in code (signed distance fields), not in Blender.**
+- Every part is an SDF in millimetres, built from measured profiles: plan outline, side profile, seam lines and
+  feature positions, all in `docs/3d/ANALYSIS.md`.
+- Each part is meshed on its own: narrow-band surface nets, Newton projection onto the exact surface, quadric
+  decimation to a per-part triangle budget, then normals taken from the SDF gradient again.
+- Benefits: the build is reproducible, diffable and parametric (fix a number, rebuild in about 40 s), and needs no
+  `.blend` file. Nothing comes from Sony assets or the private `reference/` folder.
+
+**Files**
+| Path | What |
+|---|---|
+| `tools/model3d/sdf.py` | numpy SDF toolkit (smooth/rounded booleans, 2D/3D primitives, `Field2D`, Catmull-Rom, `Frame`) |
+| `tools/model3d/mesher.py` | SDF → mesh (narrow-band sampling, surface nets, projection, exact normals) |
+| `tools/model3d/build_model.py` | **the model**: every part, pivot, material; own GLB writer |
+| `tools/model3d/glbview.py` | GLB loader + numpy rasteriser (offscreen check renders; can pose any node) |
+| `tools/model3d/check_model.py` | verification: names, pivots, pose tests, interference, bbox, render sheet |
+| `src/dualsense_health/ui/assets/model/dualsense.glb` | output (134 068 triangles, 3.57 MB, uncompressed) |
+| `docs/3d/ANALYSIS.md`, `BRIEF.md`, `PROGRESS.md` | measurements, feature checklist, progress log |
+
+**Rebuild and check** (no project dependencies are touched; both use throw-away `uv --with` environments):
+```
+uv run --with numpy --with fast-simplification python tools/model3d/build_model.py        # ~40 s
+uv run --with numpy --with fast-simplification python tools/model3d/build_model.py --draft # fast, no decimation
+uv run --with numpy --with pillow python tools/model3d/check_model.py   # report + PNGs in <local media folder>/dualsense3d/
+```
+
+**Model contract for the viewer (phase 2)**
+- Units are metres. The origin is the controller bbox centre. +Y is up (the face), −Z is forward (the trigger
+  edge), +X is the player's right.
+- The bbox measures 159.9 × 66.7 × 106.4 mm against the spec's 160 × 66 × 106.
+- Node names follow HANDOFF §4 exactly, all children of the root `dualsense`.
+- `touch_point_0/1` are children of `touchpad`, and `mute_led` is a child of `btn_mute`, so they move with their
+  button.
+- **Every moving node's origin sits on its pivot, and its `extras.motion` says how to drive it.** Axes are
+  node-local; angles are maxima.
+
+| Node | Motion (extras) |
+|---|---|
+| Buttons (`btn_cross/circle/square/triangle`, `btn_ps`, `btn_create`, `btn_options`, `btn_mute`) | `translate` along local −Y by `mm` |
+| `dpad_*` | `rocker`: origin = rocker centre; rotate about `axis` by up to 4° and translate 0.6 mm down |
+| `btn_l1/r1` | `rotate` about local −X, 6°, on the front-edge hinge |
+| `trigger_l2/r2` | `rotate` about local −X by (value/255)·20° on the hinge at the wedge's top-front; the tip travels ≈ 9 mm |
+| `stick_left/right` | origin = centre of the dome sphere. `tilt_x_axis` = −Z for x > 128, `tilt_y_axis` = +X for y > 128 (toward the player), max 20°; press 1.5 mm along −Y |
+| `touchpad` | `rotate` about +X by 1.4° on the rear-edge hinge (front edge drops ≈ 0.8 mm) |
+
+- **LEDs:** each has its own material, so the viewer can set the emissive colour per node. `player_led_2` ships
+  lit and the others ship off; the "on" values are in material `extras`.
+- **Lightbar:** `lightbar_left/right` are emissive blue with `KHR_materials_emissive_strength` 3.
+- **Touch mapping:** `touch_point_*.extras.map` gives the touch mapping in model mm (x 0–1919 → −31.8…31.8,
+  y 0–1079 → Z 2.4…35.8 from the rear) plus a surface-height table; raycasting onto the pad is the exact method.
+- **Actuators:** `actuator_left/right` are empties inside the grips.
+
+**Verified:**
+- The Khronos glTF validator reports 0 errors.
+- `check_model.py` passes 23/23 pose tests:
+  - each button moves its stated distance, down its face normal
+  - each stick tilts toward +X / +Z around its dome centre (dome radius about the pivot 13.00 mm)
+  - the triggers' tips move ≈ 8.5 mm toward the player and up, without entering the shell (a swept trigger
+    cavity is cut into the body)
+  - L1/R1 drop ≈ 1.5 mm
+- Check sheet: `<local media folder>/dualsense3d/check_sheet.png`.
+
+**Known gaps / next:**
+- No textures yet. Still to come: the △○✕□ grip micro-pattern, stick knurl, touchpad grain, normal and roughness
+  maps.
+- The model has no UVs yet.
+- It is uncompressed (meshopt/Draco can be added at viewer time with gltf-transform).
+- L1/L2 shapes are simplified (a rounded bumper and a solid wedge).
+- Small shading streaks along the side seam come from decimation.
+- The optional `trigger_l2_arm/r2_arm` nodes are not built.
+- The PS button is a plain disc on purpose.
+- The model needs a true top-down photo from the owner to confirm the plan outline (the spin set is a single
+  elevation).
+
+### 32.1 Route switch: Blender + Sketchfab base (owner, 2026-12-12)
+
+The owner stopped the code-only SDF route. The new direction is `docs/3d/BLENDER_BRIEF.md`: take the CC BY 4.0
+Sketchfab model "Playstation 5 Dualsense" by AHarmlessPotato as the base and finish it in Blender with scripted bpy.
+Credit is mandatory (`assets/model/CREDITS.md`). Nothing from the SDF run is deleted; the SDF GLB will be kept as
+`dualsense_sdf_v0.glb`.
+
+**Prep done** (no base model yet, no Blender launched):
+- **Build plan:** `docs/3d/BLENDER_PLAN.md` covers import/inventory → part mapping → normalise → split → caps →
+  pivots (table) → hierarchy/extras → glass materials → emissive lights → back label → QA → export/validator/checks →
+  check sheet. It ends with the risks and open questions.
+- **Scripts in `tools/model3d/blender/`:**
+  - `common.py`
+  - `contract_sdf_v0.json`: the SDF GLB's names, pivots and extras, frozen so the viewer contract stays identical
+  - `inventory.py`, `build.py`, `build_config.example.json`
+  - `export.py`: export + contract patch
+  - `check_blender_glb.py`: `check_model.py` adapted; it passes 23/23 on the SDF GLB
+  - `render_sheet.py`, `validate_glb.cjs`, `three_material_test.html`
+- **Back label:** `back_label.svg` (real text, IBM Plex Sans) and `back_label_paths.svg` (outlined, for Blender),
+  generated by `make_back_label.py`. Size 42.4 × 21.2 mm, single ink colour (placeholder until the SONY logo colour
+  is sampled from the base model). Previews are only in `<local media folder>/dualsense3d/blender/`.
+- **Work files** (.blend, inventory, bakes) live outside the repo in `~/side-projects/dualsense-3d-src/work/`.
+
+**Blocked on:** the Sketchfab download (M's login/API token).
+
+### 32.2 Blender build done (session 5, 2026-12-12)
+
+**Shipped:** `src/dualsense_health/ui/assets/model/dualsense.glb` = the Sketchfab base (glTF, unpacked in
+`~/side-projects/dualsense-3d-src/sketchfab_878c1f/`) split, rigged and re-materialled by
+`tools/model3d/blender/build.py` + `export.py`. The SDF model is kept next to it as `dualsense_sdf_v0.glb`.
+`CREDITS.md` carries the licence's credit line verbatim. The .blend stays outside git:
+`~/side-projects/dualsense-3d-src/work/dualsense_blender_v1.blend`. Full log: `docs/3d/PROGRESS.md` (session 5).
+
+- **Numbers:** 160.0 × 65.6 × 104.0 mm (depth −2 mm vs ANALYSIS; uniform scale kept), metres, +Y up, −Z toward the
+  TV, origin = bbox centre. 118 524 triangles, 36 nodes, 20.06 MB. Textures: 2K, except `1001_baseColor` 4K (button
+  symbols, 1.4 MB) and `1002_normal` 4K JPEG q95 (grip △○✕□ micro-pattern, 7.9 MB); the base's emissive map is
+  dropped (live light materials instead); label decal 4096 × 2048 RGBA.
+- **How the base splits:** 3 meshes (one per UDIM tile), but every moving part is already a loose island, so the
+  split is by explicit island ids (`build_config.json`), not by volumes; no ragged cuts and no holes behind parts.
+  Lightbars = the UV-emissive faces of the touchpad surround; mute LED = the mute cap's top; player LEDs are new
+  conformal strips in the slit under the touchpad lip. Sticks get a dark backing sphere under the dome (tilt/press).
+- **Rig:** every HANDOFF §4 node by name with the frozen `extras.motion` contract; pivots from the mesh (cap axis from
+  the cap's side walls, D-pad rocker centre, stick dome sphere fit r 16.0 mm, L1 front-edge hinge, L2/R2 SDF hinge,
+  touchpad rear hinge). Largest SDF deltas: mute 5.4 mm (the base's mute sits lower), stick 4.5 mm (real dome centre).
+- **Materials:** clearcoat on face buttons / D-pad / PS / Create / Options (`KHR_materials_clearcoat`); the base's own
+  20 %-alpha glass shells stay BLEND over the opaque symbol cores. Transmission was tested in three.js and **not**
+  shipped (2× draw calls for a barely visible difference). Everything else is opaque (the base had BLEND on whole
+  tiles). 8 light nodes, each with its own material (`KHR_materials_emissive_strength`).
+- **Back label:** vector SVG → RGBA decal in the base's SONY ink (#8D8D8D, sampled from `1002_baseColor`), conformal
+  patch +0.04 mm on `back_shell`, MASK; position aligned to spin frame 1019 (plan Z 45.6); dark reset hole painted in.
+- **Verification:** Khronos validator 0 errors / 0 warnings; `check_blender_glb.py --penetration` PASS, 23/23 pose
+  tests (penetration warnings are hidden internal overlaps); asset-QA: 0 floating / inverted / non-manifold, z-fight
+  flags only on the accepted decals and on the base's own layered faces; three.js (ANGLE Metal, M4) 60 fps, 61 draw
+  calls; check sheet + spin compare in `<local media folder>/dualsense3d/blender/`.
+- **Contract change for the viewer:** none in names/schema. Values: `touch_point_*` now sit on the real pad surface
+  (y 24.67) and their `extras.map` heights are re-measured on the new pad; the root gains a `credit` key. LED/mute
+  materials ship with emissive 0 (off): the app sets `emissive` and `emissiveIntensity` from the material extras
+  `emissive_on` / `emissive_strength` (3.0). Multi-material nodes load in three.js as a Group of meshes.
+- **Open for M:** the base's PS button IS the PS-logo shape (real geometry), not a plain disc; kept, easy to swap
+  (`btn_ps` = islands 1011:17 + 1001:20-23). Label position ±1 mm (spin-set label is a simpler variant), font is a
+  substitute. CC-BY credit in an About screen is still a question for `pages/` owners.
+
+### 32.3 Live 3D viewer (phase 2, session 6, 2026-12-12)
+
+**Built:** `src/dualsense_health/ui/view3d/` (three.js r170 in a `QWebEngineView`, QWebChannel bridge). **Not wired into
+any page yet** (phase 3, with the app session). Log: `docs/3d/PROGRESS.md` (phase 2).
+
+| File | What |
+|---|---|
+| `view3d/state.py` | `build_payload()` / `StateAdapter`: `ControllerState` + `OutputState` (+ `MotionCalibration`) → the HANDOFF §5 payload (+ `live`). Pure Python |
+| `view3d/widget.py` | `DualSenseView3D(QWebEngineView)`: `dsh3d://` scheme serving `web/` + the GLB + Qt's `qwebchannel.js`; private off-the-record profile; signals `ready` / `failed` / `jsEvent`; `available()` pre-check |
+| `view3d/web/` | `viewer.html`, `js/main.js` (loop, idle, tilt, bridge, API), `rig.js` (extras.motion drivers), `lights.js` (lightbar/LEDs/mute, touch dots, haptic ripples), `stage.js` (code-generated environment, contact shadow, light pool), `camera.js` (presets, fly-to) |
+| `view3d/web/vendor/three/` | three.js r170 verbatim from npm (min build, GLTFLoader, OrbitControls, BufferGeometryUtils) + MIT `LICENSE` + `README.md`. 856 KB, no CDN |
+| `view3d/demo.py` | standalone demo with a simulated input loop; `--shots DIR`, `--bench [JSON]`, `--ambient`, `--light` |
+| `tests/test_view3d_state.py` | 31 tests: schema, hat → D-pad (incl. diagonals), every button, sticks/triggers/zones, touch, lights default/clamp, mute from mic status, tilt axes + calibration + fallback, change-only + deadbands, cost, **every extras.motion field in the shipped GLB exists in the payload**, offline assets, scheme path confinement |
+
+**Run:** `uv run python -m dualsense_health.ui.view3d.demo` (keys 1-0 presets, Space pause sim, I idle, H highlight,
+T theme, C recenter tilt, S stats). No controller is opened; the loop builds real `ControllerState`/`OutputState`.
+
+**Payload** (≤ 60 Hz, only on change): `live`, `buttons{19: cross circle square triangle dpad_up/down/left/right l1 r1
+l2 r2 l3 r3 create options ps touchpad mute}`, `left_x/left_y/right_x/right_y` (0-255), `l2/r2` (0-255),
+`l2_zone/r2_zone` (0-9), `touch[2]{active,x,y}`, `lightbar[r,g,b]` (app's value, else firmware blue 0,0,255),
+`player_leds` (5-bit, bit 0 = leftmost: assumption §33.4), `mute_led` (0/1/2; the app's value, else mirrors the
+mic-mute status bit), `tilt{ax,ay,az}` in g in **model axes** or null, `rumble{left,right}`, `theme`.
+
+**Decisions**
+- **Everything moves from `extras.motion` only** (translate / rotate / rocker / stick); axes node-local, rest pose =
+  the GLB's. Checked in the running viewer with a posed payload: cross/triangle 1.000 mm along local −Y, R1 6°,
+  D-pad right 4° + 0.6 mm, L2 at 150 → 11.76° (= 150/255 · 20), R2 20°, sticks 17.5°/17.2° for their axis values,
+  touch point at the mapped mm. Presses: 45 ms down / 60 ms up, smoothstep (video: 70-100 ms). Sticks: damped spring
+  (ω 42, ζ 0.9, no visible overshoot). Triggers: exponential smoothing τ 30 ms. LEDs ease τ 50 ms.
+- **Accel axes:** the owner's held recording reads (0.00, +1.01, +0.16) g with the face tilted toward the player →
+  sensor +Z points toward the TV = model −Z (`ACCEL_TO_MODEL = (1, 1, -1)`; X sign not yet checked by hand). The
+  model turns so its measured gravity points down (no yaw), clamped to 55°; `recenter_tilt()` makes the hand pose level.
+- **Render on demand.** A frame is drawn only when the state changed, a part is still easing, the camera moves or a
+  slow ambient animation runs (15 fps). Still view = 0 frames. Idle float starts after 12 s without input, lasts 2 min,
+  then settles and the loop stops. Reduced motion (`DSH_REDUCED_MOTION=1` / setting) = no float, instant fly-to.
+  Hidden page / minimised window → paused (0 frames; the latest payload is re-sent on show).
+- **Change detection in the adapter:** exact dedup + tilt deadband 0.02 g + analog deadband 2 counts vs the last
+  payload SENT (jitter never wakes the renderer, slow creep still goes through; values are never altered). The owner's
+  resting controller (`recordings/smoke-idle.dsr`): 151 UI frames → 1 payload.
+- **Look:** transparent canvas (the ambient stage shows through: `06_window_over_ambient.png`), NeutralToneMapping
+  (= the Blender sheet's Khronos PBR Neutral), PMREM of a code-built studio (big overhead softbox, two neutral rim
+  strips, a low horizon strip, near-black room), contact shadow (depth from below + 2 blur passes, re-rendered only
+  when the tilt changes; the idle sway just turns the plane), a faint cool light pool on black. LED glow = additive
+  sprites (no bloom pass, keeps alpha). Optional test-mode tint `set_highlight(0.6)` (default off: motion only).
+- **White balance:** the Sketchfab albedo whites are lilac (brightest quartile sRGB 232/226/238). The viewer
+  multiplies the `base_*` materials by linear (1.0, 1.058, 0.965) → neutral Glacier White. Better fixed in the
+  textures at the next model build (then delete `whiteBalance()` in `main.js`).
+- **Camera presets** (product-photo convention, as in the video): studio, front (face), back (underside + label),
+  top (trigger edge, USB-C), bottom (jack edge), side, left_trigger, right_trigger, macro_buttons, macro_sticks;
+  fly-to 0.5 s ease-in-out cubic, rotating the offset around the target (never through the model). Orbit: damping
+  0.085, distance 0.07-0.6 m, zoom-to-cursor for macro, target clamped to the controller's box.
+- **No compression:** the GLB loads from local disk in 0.23-0.7 s (20 MB, mostly textures); meshopt would only shrink
+  the geometry. three r170 = the version the GLB was validated with in session 5.
+
+**Measured** (`demo.py --bench`, 1280 × 800 canvas at DPR 1, Apple M4, ANGLE Metal; CPU = python/Qt process +
+QtWebEngine helpers, % of one core; `<local media folder>/dualsense3d/viewer/bench.json`):
+
+| Phase | CPU | Frames |
+|---|---|---|
+| Static view, no input change | **1.0 %** | 0 fps |
+| Owner's resting controller replayed at 60 Hz | **2.2 %** | 37 frames in 20 s (the recording itself yields 1 payload, so these are the settle after switching from the previous pose) |
+| Idle float | **7.7 %** | 14.6 fps |
+| Active, simulated loop (every part, continuous) | **20.2 %** | 44 fps |
+| Active, `set_max_fps(30)` | **15.0 %** | 32.5 fps |
+| Hidden window (paused) | **1.7 %** | 0 fps |
+
+GPU: **3.0 ms per frame** (WebGL timer query, studio view, 72 draw calls, 134 k triangles drawn; the model is 118.5 k) →
+≈ 13 % of the GPU's time at 44 fps, 0 when still. System GPU % (ioreg) is not usable here: other apps held the GPU at
+~100 % during setup. The CPU cost is per frame (≈ 0.45 % of a core per fps, mostly Qt WebEngine compositing; the
+transparent canvas costs nothing: 21.6 % vs 20.4 % opaque), so frame count is the lever. Load: 0.23-0.7 s to ready.
+Retina (DPR 2) quadruples the pixels; the GPU time will grow, CPU much less (not measured, this Mac's display is DPR 1).
+
+**Screenshots:** `<local media folder>/dualsense3d/viewer/` (default dark + light, 10 presets, posed with recoloured
+lights, L2 at half, macros, test highlight, the window over the ambient stage, `contact_sheet.png`).
+
+**Integration points for phase 3** (details in `view3d/__init__.py`): `pages/dashboard.py` swaps `OrbitView` for
+`DualSenseView3D` when `widget.available()`; keep `OrbitView` as the fallback on `view.failed` or `DSH_NO_3D=1`;
+`on_state` → `view.update_from(s, hub.output, hub.info.calibration)`; `hub.disconnected` → `view.set_live(False)`;
+`MainWindow.toggle_theme` → `view.set_theme`; Settings reduced motion → `view.set_reduced_motion`; a "Free view ⌃"
+pill → `view.set_preset(name)`; Buttons test mode → `view.set_highlight(0.6)`; on battery / weak GPU →
+`view.set_max_fps(30)`. Import `view3d.widget` at module level (registers `dsh3d://` before the QApplication).
+**Dependencies:** none new (PySide6 6.12.1 with WebEngine and psutil are already in the lock).
+
+**Open / next:** the dark stage swallows the black core's underside (rim is subtle by design; owner to judge);
+`trigger_l2_arm/r2_arm` don't exist in the GLB, so `l2_zone/r2_zone` are sent but not drawn yet; player-LED bit order
+and accel X sign still unverified on the real controller; health colouring, drift rings, replay and exploded view
+(§20.2) not started.
+
+### 32.4 Model polish pass (v2, session 7, 2026-12-12)
+
+**Shipped:** `assets/model/dualsense.glb` = v2 (model_version 2), rebuilt only through `prep_textures.py` → `build.py`
+→ `export.py` (reproducible; v1 kept as `assets/model/dualsense_blender_v1.glb`, .blend/.glb staging now
+`work/dualsense_blender_v2.*`, v1 files untouched). Polish only: no remodel, no restyle. 119 817 triangles, 46 nodes,
+20.27 MB. Log: `docs/3d/PROGRESS.md` (session 7). Evidence: `<local media folder>/dualsense3d/blender/polish/`.
+
+**What changed (and why)**
+- **White balance (textures).** The Sketchfab whites were lilac (sRGB 231/225/237). `prep_textures.py` neutralises
+  ONLY the lilac-white pixels (luminance x lilac-cast ramp; alpha-weighted so the grey glass is untouched): linear gain
+  [1, 1.061, 0.955] on 1001/1011/1002 -> 231/231/232 (faintly cool). Black core, symbols, SONY ink unchanged.
+  Render check (grip top, `white_patch.json`): 240/235/246 -> 244/244/245. Root extras `white_balanced: true` (+ the
+  gains in `white_balance`) -> **the viewer's `whiteBalance()` hack can go** when that flag is set.
+- **Face buttons / D-pad.** Cause found: the clear cap was a closed cup whose inner ceiling sat 0.044-0.053 mm over the
+  symbol core (double 20 % milky veil, double-sided, the base texture's alpha bled opaque white at island edges), and
+  the symbol core itself had clearcoat + glossy texture roughness that mirrored the key light at 45 deg. Fix: inner
+  ceiling deleted (384 faces per face button, ~870 per D-pad arm), caps = constant clear material (base 0.93/0.94/0.96,
+  alpha 0.10, roughness 0.04, clearcoat 1/0.02, BLEND, single-sided), the core = a satin print plane (roughness 0.42,
+  specular 0.3, no coat), symbols re-inked in the texture to sRGB 112/112/116 (AA kept). Material names unchanged
+  (`face_button_glass/core`, `dpad_glass/core`).
+- **PS button.** Logo kept; the part above the recess floor compressed 1.02 mm -> 0.35 mm proud (`build_config
+  polish.ps_logo_height_mm`). Pivot re-measured (cap top 0.6 mm lower).
+- **Grip length:** unchanged, accepted as the base's proportions (owner: don't restyle).
+- **Stick tilt 20 -> 15 deg** (contract value override, schema unchanged; `common.MOTION_OVERRIDES`): the inspiration
+  video clamps the dragged cap on a 40 px circle = 6.0 mm on our 23.8 mm lever (PROGRESS session 7). Press depth 1.0 mm
+  and the trigger arc 20 deg are unchanged (video consistent / triggers never animated in the video).
+
+**New nodes and conventions (viewer contract additions; all existing names unchanged)**
+
+| Node | Parent | What | How the viewer uses it |
+|---|---|---|---|
+| `lightbar_left_glow`, `lightbar_right_glow` | root | conformal halo band over each strip (1.8 mm onto the touchpad edge, 2.0 mm onto the surround, 2.5 mm past the bottom end), 0.25 mm off the surface | additive (One/One, depthWrite false, depthTest true, toneMapped false), colour = the lightbar's live colour x `COLOR_0` x intensity |
+| `player_led_0_glow` ... `player_led_4_glow` | root | one gaussian halo per LED (sigma x 1.6 / z 0.6 mm, 9 x 2.4 mm patch) in the slit under the touchpad lip; neighbours overlap | additive, white x `COLOR_0` when that LED's bit is on; all five on = one smooth band |
+| `mute_led_glow` | **`btn_mute`** | pill halo: 0.6 over the cap, gaussian (sigma 0.9 mm) to 2.4 mm outside | additive orange x `COLOR_0`, follow on/off/pulse |
+| `trigger_l2_arm`, `trigger_r2_arm` | root | simplified motor arm (sector gear + lever + pad) inside the housing; origin = gear axis (gl mm (+-49.11, -6.57, -32.27)) | `extras.visible_default: false` (show in a "mechanism" mode with the shells hidden/transparent); driven by `extras.motion` |
+
+- **Glow meshes** carry `COLOR_0` (linear intensity 0..1, baked falloff) and `TEXCOORD_0`; their shipped material is
+  an invisible placeholder (alphaMode MASK, alpha 0, material extras `glow: true`), so an unaware viewer draws
+  nothing. Node `extras.glow = {for, blend, intensity, ...}`; the light nodes point back (`extras.glow = "<name>_glow"`);
+  root `extras.glow_nodes` maps every glow to its light. COLOR_0 appears on glow meshes only (checked).
+- **Lightbar UVs** (`lightbar_left/right` TEXCOORD_0): **u = along the strip, 0 = top end (the touchpad's top edge at
+  x = 0), 1 = bottom end of the side curve; v = across, 0 = touchpad side, 1 = outer side** (glTF convention, already
+  flipped from Blender). Strip 57.5 mm long, 2.7 mm wide, top corner at `u_corner` 0.562 (`extras.uv`). The glow
+  bands use the same u (up to ~1.04 on the end extension) and v = across the halo.
+- **Fade:** the lightbar materials now have `emissiveTexture` = `lightbar_fade.png` (256 x 4 along u: 1.0 up to
+  u_corner + 0.08, smoothstep down to 0.15 at u = 1) and `emissiveFactor` = PS blue; three.js multiplies
+  `material.emissive` (the app colour) by the map, so the fade works with no viewer change. `extras.fade` documents the
+  curve; the glow COLOR_0 already includes the same fade.
+- **Arm motion** (`extras.motion`): `{type: rotate, axis: [1,0,0], max_deg: 50.562, field: l2_zone | r2_zone, range:
+  [9, 0], zones_deg[10], parked_zone: 9, ms_per_zone: 12}` -> the existing rig's analog `rotate` driver already maps
+  zone 9 -> 0 deg (rest pose = parked) and zone 0 -> 50.6 deg (arm tip on the trigger at rest); exact per-zone table
+  `zones_deg` (linear map max error 0.31 deg). `extras.mechanism`: gear axis, tip positions at zone 0 / parked, arm
+  length 7.5 mm, tip-follow error 0.43 mm. Geometry: the gear axis sits on the perpendicular bisector of the trigger's
+  inner-end positions at 0 % / 100 % travel, so the pad meets the trigger at every zone within the chord/arc sag. The
+  real arm steps ~12 ms/zone (parked -> top ~0.17 s, §25.6); a smoothing tau of ~12-30 ms per zone looks right.
+  Checked: with the shells on, the arm is not visible from the L2 side view (0 px of a red-painted arm).
+- **Trigger zones** (`trigger_l2/r2 extras.zones`, added next to the unchanged `motion`): `{count 10, field, parked 9,
+  deg_per_zone 2.222, zone_deg[10] (k/9 x 20 deg), band_edges_deg[11], arc_radius_mm 25.82, tip_rest_gl_mm}` -> draw
+  resistance bands along the trigger arc: zone k spans `band_edges_deg[k]..[k+1]` of the same rotation as
+  `extras.motion`. The linear zone-to-angle map is an approximation (zones are firmware positions, §25.6/§25.7).
+- **Root extras** (new keys): `white_balanced`, `white_balance`, `model_version: 2`, `glow_nodes`, `lights` (the
+  conventions above in short), `arms`, `contract_overrides` (`stick_left/right.max_deg 15`).
+- **Tests:** `tests/test_view3d_state.py::test_every_motion_field_in_the_glb_exists_in_the_payload` now expects
+  `l2_zone` / `r2_zone` too (the arm nodes name them; the payload already has them).
+
+**Verification (v2):** Khronos validator 0 errors / 0 warnings (53 infos: unused tangents/UVs on untextured
+primitives); `check_blender_glb.py --penetration` PASS 25/25 (23 contract poses + 2 arm-zone tests; polish checks:
+white_balanced, 8 glows with own placeholder material + COLOR_0, lightbar u 0 -> 1 top -> bottom + fade map, trigger
+zones); asset-QA (game, eps 0.2 mm, tol 0.5 mm, all 41 meshes): 0 floating, 0 non-manifold, 0 inverted, 0 degenerate,
+0 zero-area UV faces; z-fight flags = the v1-accepted ones (label, player LEDs on the core, the base's own layered
+faces in the core and the PS logo - the logo's internal layers moved closer after the flattening: 121 pairs, hidden
+inside the logo, macro renders clean) + additive glow overlays by design (neighbouring player-LED halos, glow vs its
+light). Before/after macros: `polish/compare_*.png`, `polish/polish_sheet.png` (+ `_web.jpg`).
+
+### 32.5 Viewer polish (session 8, 2026-12-12): 60 fps, stress test, soft lights, triggers, credit, colourways
+
+**Scope:** `ui/view3d/` only (no protocol/, pages/, GLB or tools/ change). Uses the v2 GLB (§32.4) and keeps every
+fallback for the v1 GLB. Log: `docs/3d/PROGRESS.md` (session 8). Evidence: `<local media folder>/dualsense3d/viewer/polish/`.
+Still **not wired into a page** (phase 3).
+
+**1. Frame loop (main.js / rig.js).** One rAF chain (an `invalidate()` inside a frame only marks it dirty), payloads
+queued on arrival and applied once per frame (coalesced; every queued sample still feeds the rig, so a tap shorter
+than a frame still presses). Python stamps each payload (`t`, ms); sticks and triggers are rendered ~1 payload period
+in the past and interpolated between samples, then a critically damped spring (exact closed form, frame-rate
+independent): sticks ω 55 rad/s, triggers ω 60. Presses: smoothstep 35 ms down + 50 ms up (a tap = ~85 ms, inside
+the video's 70-100 ms); a tap shorter than that latches the full press. Render on demand: still view = 0 fps.
+`set_max_fps(30)` now really caps (it was waking a frame per 60 Hz payload: 58.8 fps "capped"); 30.1 fps measured.
+
+**The bottleneck (measured, not guessed).** JS work per frame is 0.5-1.5 ms (p95), so the frame budget was never the
+code. A control phase that draws an EMPTY scene through the same loop showed the rest: with the GPU shared with
+other busy apps (system GPU 100 % all session: Preview.app ~90 % CPU for 11 h, a WebKit page, a remote-desktop
+agent), **any 4x MSAA cost 6-12 fps**: multisampled canvas 45-52 fps, even empty 48-52; an MSAA render target
+every frame was worse (39.7). Without MSAA the empty control holds 60.0 / 0 dropped. Fix = **settle AA**: frames
+drawn while something moves go to a single-sampled canvas (motion hides the steps); the frame the loop stops on (and
+the slow ambient frames) is drawn into a 4x MSAA target flagged like an XR target (so every material tone-maps and
+sRGB-encodes in its own shader, byte-identical to the canvas path) and copied once. A still view is always
+antialiased (the first still frame after motion; edges step while moving, the accepted trade). `aa=settle|rt|1|0` (widget `antialias=`) forces a mode; Retina (DPR >= 1.75) stays no-AA.
+Also: the bench harness blocked the GUI thread itself (QtWebEngine presents frames there): `wait()` now runs a real
+`QEventLoop`, `ioreg` sampling moved to a thread. Same lesson for the app: never block the GUI thread > 16 ms.
+
+**Measured** (`demo.py --bench`, 8 s phases, 1280 × 800 at DPR 1, Apple M4, system GPU 100 % busy with other apps
+throughout; CPU = python/Qt + QtWebEngine helpers, % of one core, varies ±10 points with the machine's load; frame
+times = intervals between consecutive animation frames; `polish/bench_session8.json` (v2 GLB, 13:51) and
+`polish/bench_session8_v3.json` (v3 GLB, 14:03, the installed model)):
+
+| Phase | v1 (session 6) | Session 8, v2 GLB | Session 8, v3 GLB |
+|---|---|---|---|
+| Static view | 1.0 %, 0 fps | 1.6 %, 0 fps | 0.9 %, 0 fps |
+| Owner's resting controller (replay) | 2.2 % | 4.0 % (the settle after the pose switch) | 4.0 % |
+| Idle float (ambient, AMBIENT_FPS 30) | 7.7 % @ 14.6 fps | 18.0 % @ 25.8 fps | 19.6 % @ 25.5 fps |
+| Active simulated loop | 20.2 % @ 44 fps (avg) | 29.1 %; 59.9 fps animating, 16.7/16.8/16.8/33.4 ms, 3 dropped | 32.2 %; 59.7 fps, 16.7/16.8/16.8/33.4, 10 dropped |
+| Continuous motion (sticks + triggers) | - | 29.8 %; **60.0 fps**, 16.7/16.7/16.8/16.8, **0 dropped** | 43.8 %; 59.6 fps, 16.7/16.8/16.8/33.4, 3 dropped |
+| Same, emulated Retina (DPR 2, no AA) | - | 48.2 fps, p99 50 ms, 95 dropped | 40.7 fps, p99 83 ms, 158 dropped |
+| `set_max_fps(30)` | 15.0 % @ 32.5 | 19.4 % @ 30.1 fps | 27.9 % @ 29.2 fps |
+| Hidden window | 1.7 % | 3.0 %, 0 fps | 1.7 %, 0 fps |
+
+(ms = p50/p95/p99/max.) Before the AA fix (same day, same load, canvas MSAA): continuous motion 45-52 fps, p95
+33-50 ms, 55-90 dropped per 6 s.
+
+**Stress test** (OWNER_ADDENDUM_2; `demo.py --stress`, also part of `--bench`; orbit = REAL Qt mouse events into the
+web view at 125 Hz, the camera moved 0.41-0.44 m; chord = 2-4 buttons + a D-pad direction, a new chord every 45 ms;
+8 s each; v2 run | v3 run):
+
+| Scenario | fps | p50 / p95 / p99 / max ms | dropped | CPU |
+|---|---|---|---|---|
+| Control: EMPTY scene, same loop | 60.0 \| 60.0 | 16.7/16.8/16.8/16.8 \| same | 0 \| 0 | 28 \| 34 % |
+| Orbit drag + mashing | 60.0 \| 59.3 | 16.7/16.7/16.8/16.8 \| 16.7/16.8/33.3/33.4 | 0 \| 6 | 34 \| 49 % |
+| Both sticks circling + both triggers sweeping | 60.0 \| 59.4 | 16.7/16.7/16.8/16.8 \| 16.7/16.8/33.2/33.4 | 0 \| 5 | 37 \| 39 % |
+| Live light recolouring (new lightbar colour every tick, LEDs, mute) | 59.9 \| 60.0 | 16.7/16.7/16.8/33.3 \| 16.7/16.8/16.8/16.8 | 1 \| 0 | 45 \| 43 % |
+| Trigger effects cycling (6 modes, readback, weapon fire) + rumble | 60.0 \| 59.3 | 16.7/16.8/16.8/16.8 \| 16.7/16.7/33.3/33.4 | 0 \| 6 | 31 \| 44 % |
+| Preset fly-tos every 0.35 s (interrupted mid-flight) + motion | 58.4 \| 58.8 | 16.7/16.8/33.3/33.4 \| 16.7/16.8/33.4/33.4 | 13 \| 10 | 49 \| 42 % |
+| EVERYTHING at once (+ a fly-to every 0.9 s) | 58.9 \| 58.5 | 16.7/16.8/33.3/33.4 \| 16.7/16.8/33.3/33.4 | 9 \| 12 | 42 \| 48 % |
+| Resize every 0.5 s + motion | 59.3 \| 59.3 | 16.7/16.8/33.3/33.4 \| 16.7/16.7/33.3/49.9 | 6 \| 6 | 49 \| 40 % |
+| Hide 0.4 s / show 1.1 s + motion | 59.2 \| 59.8 | 16.7/16.8/33.3/33.4 \| 16.7/16.7/16.8/33.3 | 5 \| 1 | 32 \| 36 % |
+
+p50/p95 = one vsync in every scenario. What is left over 20 ms: single missed vsyncs (33 ms; one 2-vsync miss during
+a resize, 49.9 ms), ≤ 2.5 % of frames, with the JS work of those frames at 0.5-1.5 ms: GPU time-sharing with the other
+busy apps (the empty-scene control loses none, so it is the viewer's GPU cost under contention, not code stalls).
+Not measured on an idle GPU this session (it never was idle). Resume after show: first frame 0.2-20.7 ms after
+`visibilitychange`. Colourway switch while moving: 59.3 fps, workMax 2 ms (shaders compiled off-screen first).
+Every scenario's `worst` list (interval, JS work before, JS work of the late frame) is in the JSON.
+
+**Integration finding: the AmbientStage behind the view costs ~10-14 fps.** `ui/ambient.py` repaints the whole window
+at 30 fps with QPainter on the GUI thread, which is also where QtWebEngine presents. Continuous motion, measured twice
+each: without the stage 59.5-59.7 fps (3/2 dropped per 6 s); with it animating 45.4-50.0 fps (89/61 dropped, +12
+points CPU); with it static (`set_reduced_motion(True)`) 59.0 fps (6 dropped). Phase 3: keep the stage still (or
+paint it once) while the 3D view is on screen, at least while the viewer animates. A smoke run also found a real bug,
+now fixed: test-mode highlight cloned the v2 mute glow (a child of btn_mute) and threw in every frame, and an
+exception inside `frame()` froze the loop for good; glow meshes are now skipped (`userData.glowMesh`) and `frame()`
+reports an error (`frameError` event) and keeps running.
+
+**3. Soft lights (lights.js).** The v2 `*_glow` meshes render as spec'd: a ShaderMaterial, One/One for colour and
+alpha (alpha = brightest channel, so the transparent canvas stays valid premultiplied), depthWrite off, depthTest on,
+no tone mapping, colour = live light colour × COLOR_0 × gain (lightbar 0.9, LEDs 0.75, mute 0.7), a little less
+edge-on. Colour changes ease 150 ms (smoothstep). The lightbar's own fade is the model's `emissiveTexture` (the v1
+shader fade is skipped when the map exists: no double fade); along the top edge (u < u_corner) the halo's
+touchpad-side half is dimmed to 15 % (it lay on the pad's face as blue specks). The four tint point lights are gone
+with v2 glows (their specular showed as specks on the glossy pad and they cost a light term in every PBR fragment);
+v1 models keep billboards + tints. Player LEDs: the five gaussians merge into one white band under the lip. Mute: an
+orange pill + halo (follows the press: child of btn_mute). Compare shots: `polish/compare/compare_*.png`.
+
+**4. Adaptive triggers + haptics (triggers.js, rig.js, state.py).** Payload per trigger: `<t>_effect` (readback type),
+`<t>_status`, `<t>_zone`, `<t>_fx` {mode, start, end, strength, frequency, zones[10]} decoded from the block the app
+sent (all 7 mode bytes; unknown = quiet). A resistance fan in the trigger's swing plane: opacity per zone strength,
+the entered stretch brighter, Weapon break tick + flash on status 1 → 2 and a 160 ms kick (1.6° × strength), Vibration
+/ Galloping / Machine buzz (0.35° × amplitude, at the effect frequency; < 12 Hz as a pulse) + a shimmer on the band;
+rumble = grip roll about the quieter grip + x-ray rings from the actuators. Zone→travel from `extras.zones.zone_deg`.
+Arms: `trigger_*_arm` driven by `l2_zone/r2_zone` through `zones_deg` (exact per-zone angles) at `ms_per_zone` 12;
+hidden (`visible_default false`) until `set_mechanism(True)` (x-ray accent, zone scale on the band). The demo loop cycles
+Feedback/Slope, Weapon (two shots), Vibration/Galloping; the stress scenario adds Machine, Bow, Multiple-position.
+
+**5. Credit.** Viewer corner "i" → popover with the exact CREDITS.md line + links (open in the system browser via the
+bridge), modes button/line/hidden (`set_credit`). `view3d.MODEL_CREDIT` (+ `_SHORT`, `_MODIFIED`, `_LINKS`) for an
+About page; tests keep all three copies identical.
+
+**6. Underside + model flags.** Rim: a cool band just below the horizon baked into the PMREM environment (free per
+frame); `R_underside_*.png`. `white_balanced: true` → the viewer's white-balance multiply is skipped (info reports
+"model (white_balanced)"). Root `contract_overrides` are merged over each node's `extras.motion` (stick 15°; the v2
+export already writes it, the merge keeps a root-only override right).
+
+**7. Colourways (colourway.js, web/colourways/).** A colourway is a JSON preset; `view.set_colourway("white" | dict)`
+switches live (colours/roughness/coat ease 0.3 s; new shader variants compile with `compileAsync` before the swap;
+materials shared between groups are cloned once per group: same programs, same draw calls). `widget.colourways()`
+lists the presets; only `white.json` ships (the model's own values, written from the running viewer).
+Schema per group: `color` (sRGB; multiplies the albedo texture, or IS the colour when the group has no texture /
+`texture: "none"`), `texture` ("model" | "none" | an overlay PNG in `web/colourways/`), `roughness`, `metalness`,
+`clearcoat`, `clearcoat_roughness`, `opacity` (null = as modelled); top-level `symbol_tint` colours the symbol groups.
+**The 18 groups a new colourway gives values for:** `shell_front` (white front shell), `shell_back` (underside shell),
+`core` (black core: centre, stick wells, rim), `core_wells` (dark well insides), `touchpad`, `sticks`, `triggers`,
+`bumpers`, `face_buttons`, `face_symbols`, `face_caps` (clear caps), `dpad`, `dpad_symbols`, `dpad_caps`,
+`small_buttons` (Create/Options/PS), `mute_button`, `lightbar_diffuser` (unlit colour only), `back_label`.
+Notes for real colourways: Midnight Black = dark `color` on shell_front/shell_back/touchpad/buttons (the albedo is
+white, so the factor IS the colour) + lighter `symbol_tint`; Cosmic Red = red shells, black core stays; the PS1 30th
+Anniversary needs a grey overlay texture + the coloured symbols (`texture` overlay + per-symbol tints would need a
+symbol mask: not in the atlas today). Textured groups share UV atlases (1001/1002/1011), so an overlay is a full
+atlas-sized PNG.
+
+**Open / needs the real controller:** player-LED bit order and accel X sign (unchanged from §32.3); the effect
+readback (`zone/status/effect`) timing is simulated from §25.6/§25.7 only; Retina (DPR 2) motion is GPU-bound under
+contention (48 fps here; this Mac's display is DPR 1: a dynamic motion resolution would be the next lever); the idle
+float costs 18 % of a core at 30 fps; benches ran with the GPU at 100 % from other apps (numbers are a worst case).
+
+### 32.6 Taller glossy face buttons (v3, session 9, 2026-12-12)
+
+**Shipped:** `assets/model/dualsense.glb` = v3 (root `extras.model_version` 3), built only through `build.py` (new step
+`face_raise`, config `build_config.json → polish.face_raise`) → `export.py`. v2 kept as
+`assets/model/dualsense_blender_v2.glb` (byte-identical to the session-7 install); staging is now
+`work/dualsense_blender_v3.{blend,glb}`. Only the four face buttons changed; everything else is identical to v2.
+Log + all numbers: `docs/3d/PROGRESS.md` (session 9). Evidence: `<local media folder>/dualsense3d/blender/face_buttons/`.
+
+**Why (owner addendum 2):** the D-pad keys read as glossy glass because their tall walls catch the highlight; the face
+buttons read flat. Measured (new `tools/model3d/blender/measure_protrusion.py`, protrusion = cap top edge above the
+local shell surface): face buttons 1.21 mm median (1.08-1.63), D-pad outer ends 1.02-2.59 (mean 1.89), D-pad
+sides 0.9-1.5. The Sony spin set (fitted-camera wall-band compare at f1004) matched v2 within ~15 %, but the owner's
+own photo of his controller reads ~1.3 mm (✕) to ~2.3 mm (○) and he asked for "between today and the D-pad".
+
+**What changed:** face caps +0.45 mm → **1.66 mm median** (✕ 1.64, ○ 1.89, □ 1.65, △ 1.66) = 64 % of the tallest
+D-pad end, 88 % of the D-pad outer-end mean; visible side wall roughly doubles. How (per button, node frame):
+- clear cap moves up except its foot ring → its vertical glass wall is stretched down to its old foot at the shell
+  lip, so the whole visible wall is glass (like the D-pad); top + rounded edge move rigidly (fillet ~0.34 × 0.54 mm,
+  3 segments, smooth custom normals, unchanged);
+- symbol core moves up rigidly with the cap (print plane, UVs, satin material and the v2 "no inner ceiling" fix
+  unchanged → symbols as crisp as v2); its outer 0.8 mm band is pulled in radially by 0.25 mm so the core wall sits
+  inside the glass wall (same radius before = coplanar; 0.08 mm was flagged by asset-QA at eps 0.2 mm);
+- the `face_button_1011` well skirt stays; at rest the glass foot is where it was, so no gap opens at the well, and a
+  1 mm press still leaves the cap ~0.66 mm proud with the glass wall filling the lip (pressed render checked).
+
+**Viewer contract:** no name, schema or motion change (`extras.motion` translate 1.0 mm unchanged). Values: the four
+face-button **pivots move +0.45 mm along their press axis** (origin = cap top, rule `cap_top_centre`; e.g. btn_cross
+gl mm (49.86, 25.44, -10.32)). Root extras gain `face_buttons = {raised_mm, protrusion_mm{...}, note}`.
+
+**Verification (v3):** Khronos validator 0 errors / 0 warnings (53 infos, as v2); `check_blender_glb.py
+--penetration` PASS 25/25; asset-QA (all 41 meshes) errors = exactly the v2-accepted set, 0 floating /
+non-manifold / inverted / degenerate / zero-area UV; `tests/test_view3d_state.py` 61 passed. Before/after (v2 | v3)
+at 0°, 45°, grazing (both clusters in frame), grazing macros, pressed and 3/4 hero: `face_buttons/compare_*.png`,
+`compare_sheet.png`, `compare_web.jpg` (`render_sheet.py --face` + `compose_face.py`).
+
+### 32.7 Owner feedback v4 (model v4 + viewer, session 10, 2026-12-12)
+
+Owner's notes on v3 (annotated screenshot `<local media folder>/dualsense3d/owner_feedback_annotated.png`). Evidence:
+`<local media folder>/dualsense3d/feedback_v4/` - `compare_web.jpg` (every item, v3 | v4), `before/` (v3 GLB + v3
+viewer), `after_final/` (v4), `blender/{v3,v4final}/` (EEVEE of the exported GLBs, same views), `bench_v4.json` +
+`bench_compare.md`, `v4_demo.mp4` (24 s, canvas only). Work files: `~/side-projects/dualsense-3d-src/work/v4/`.
+
+1. **Face-button glass = D-pad.** Measured (key sections, `work/v4/keysec_v3`): the D-pad is a thin glass film
+   (0.15-0.25 mm) over a white core with a rounded top edge - the gloss rim is that white edge seen through the
+   film; a v3 face cap was a thick clear dome over a flat core whose square rim sat 1.0-1.3 mm under the glass (a grey
+   ring, no highlight). `step_face_gloss` lifts each face core to a 0.38 mm gap under the glass and rounds its rim
+   (r 0.42 mm, existing rings re-spaced, smooth custom normals; min clearance 0.215 mm > QA eps). Viewer: new
+   `glass.js` draws every clear cap (face + D-pad, same program) premultiplied: the 10 % veil keeps its alpha, the
+   specular + clearcoat reflections are added at full strength (before, three.js scaled the whole output by alpha,
+   so a cap showed 10 % of its own reflection). Colourway clones keep the glass shader.
+2. **PS logo:** v1 height kept (`polish.ps_logo_height_mm = null`: 1.02 mm proud of the recess floor at rest);
+   pressed, the button travels 0.8 mm and the logo sits near-flush with the surround (Blender `v4_ps_pressed`; not
+   measured to 0.1 mm); penetration check PASS. btn_ps z-fight pairs 121 -> 11 (the compressed
+   v2/v3 logo layers were coplanar).
+3. **Lights.** (a) lightbar halo: no light where no surface lies under a halo vertex (the Create/Options well) -
+   glow stays in the slot. (b) box a: the lightbar fade map is dark from the top centre to 9 mm before the top
+   corner, full from 1.5 mm before it (`FADE.top_dark_mm/top_full_mm`; map 0 for u < 0.43, corner u 0.562), the
+   halo rows along the rear edge are dropped -> the light only wraps a little past the corner, rear centre dark.
+   (c) box b: the v2/v3 resistance fan (and the interim track) hung in the air under L2/R2 - gone. Nothing is drawn
+   with no effect on; with an effect, a slim bar lies ON the paddle's outer face (child of the trigger): armed =
+   a hairline, the zone's resistance a soft tint, one pulse when the trigger reaches the start zone (the wall), a
+   white pulse when a Weapon breaks; buzz/shimmer for vibration modes. (d) mute: pill emission x1.6 + the v1-style
+   billboard blooms over the v2 halo (bright core + soft bloom, as photo 11). (e) player LEDs fade 0.22 s in a gamma-2
+   space (trace: 90 % at 198 ms, smooth start; v3: 88 ms with a 0.03 -> 0.26 jump in one frame).
+4. **L2/R2 full travel = 36 deg** (`common.TRIGGER_MAX_DEG`; v3: 20 deg; tip chord 9.2 -> 16.3 mm). No pressed
+   reference exists, so the stop is the contact geometry: the paddle's lower band meets the grip cavity at 38.0 deg
+   (`work/v4/trigger_sweep_v3.json`), the same angle where the lip's path meets the grip outline on the fitted Sony
+   spin-set side frames 1010/1028; minus ~1 mm lip clearance -> 36 deg. 255 = that bottom-out; zones re-spaced
+   4 deg each (`extras.zones.zone_deg` 0..36). Adaptive effects never stop the drawn trigger (it follows the reported
+   analog value; the wall is the pulse above). Motor arms lengthened 7.5 -> 13 mm (tip follow err 0.41 mm, zone 0 =
+   52.0 deg) and `step_liner` adds a dark static liner that closes the shell gap a 36-deg trigger opens (257 mm^2
+   of interior seen at 36 deg before it, `trig_reveal.py`).
+5. **Audit.** GLB 20.27 -> 15.75 MB; images 15.83 -> 11.09 MB; GPU texture memory (RGBA8 + mips) 363 -> 283 MB
+   (flat maps 2K -> 1K, 1001/1011 normals PNG -> JPEG q95 4:4:4, back-label ink 4096 -> 2048 px; kept 1001 baseColor
+   4K for the symbols and 1002 normal 4K for the grip glyphs = 7.9 MB, the largest item). Tris 119 817 -> 121 209:
+   body_core_black +2 456 (liner), lightbar glows 1 400 -> 868 each, everything else unchanged (largest: core 40.3 k,
+   back shell 14.0 k, white shell 10.6 k, btn_ps 5.8 k, touchpad 5.3 k, D-pad 3.8 k each, sticks 3.4 k each).
+   Never-visible faces of the static shells (`work/v4/hidden_v4.json`, 128 directions, every moving part removed):
+   2 816 tris (2.3 % of the model) - NOT removed (≈100 KB, and a 128-direction sample can miss a sliver: a hole costs
+   more than the bytes). meshopt: not used (no locally vendored decoder; geometry is only ~4.7 MB of the file).
+   Asset-QA errors = the accepted set (back label decal, additive LED glows, LEDs on the core).
+6. **Perf** (`demo --bench`, v3 session 8 -> v4): idle float 19.6 % @ 25.5 fps -> 10.1 % @ 15.4 fps (AMBIENT_FPS
+   15 + slow-motion frames skip the settle-AA pass); active loop 32.2 -> 27.1 % (49.4 -> 51.3 fps, dropped 10 -> 2);
+   continuous motion 43.8 -> 30.2 %; STRESS everything 48.1 % / 58.5 fps / p99 33.3 ms -> 38.5 % / 60 fps / p99
+   16.8 ms; static 1.0 %, hidden 2.1 %. Caveat: the empty-scene control also moved 33.5 -> 25.2 %, so part of the
+   active-load drop is the machine. GPU 7.4 ms/frame, 59 draw calls. (The bench's phase label still says "ambient 30
+   fps"; the cap is 15.)
+7. **Bugs.** Smoke (recolour x15, colourway x4 incl. a custom dict, 4 trigger modes + mechanism, L2/R2 0-255,
+   hide/show, resize x4, theme, highlight, sim): 0 JS console errors; feedback shots, bench, record: 0 too. Fixed:
+   triggers.js left half-written by the crashed run (duplicate identifier; update() fed removed uniforms);
+   render_sheet.py now gives the lightbar diffuser the viewer's neutral grey (the GLB's bluish base colour read as a
+   lit band in EEVEE).
+
+**Verification (v4):** Khronos validator 0 errors / 0 warnings (53 infos); `check_blender_glb.py --penetration`
+PASS 25/25 + arm zones; `test_view3d_state.py` 64 passed; ruff (src, tests) clean.
+
+### 32.8 Official colourways (session 11, 2026-12-12)
+
+**Shipped:** 9 presets beside `white.json` in `ui/view3d/web/colourways/`: `midnight_black`, `cosmic_red`,
+`starlight_blue`, `galactic_purple`, `nova_pink`, `sterling_silver`, `volcanic_red`, `cobalt_blue`, `anniversary_30th`.
+White stays the default and unchanged. Generated by `tools/build_colourways.py` (target colour → factor = target /
+albedo in linear light; the atlas whites are sRGB 231 (1011, 1002) and 203 (1001)); rerun it after changing a
+target, and the test fails if the files and the generator disagree. Sources, per-part choices and which cells are
+inferred: `docs/3d/COLOURWAYS.md`. Grey Camouflage was not built (needs texture work: see that file). No model change;
+viewer only. Evidence: `<local media folder>/dualsense3d/colourways/`. Log: `docs/3d/PROGRESS.md` (session 11).
+
+**Schema additions (colourway.js), per group:** `metal_map: "none"` drops the model's metalness map. It is 0
+everywhere, so before this no factor could make a part metallic; now the factor is absolute. `ink` (symbol groups)
+paints the printed symbol in `ink` and the button body in `color`. `ink_by_node` gives one ink per button.
+`logo` (small_buttons) is 4 colours for the PS logo: P, S left, S right inner, S right outer. `_target`
+(informational) records the colour the generator aimed at.
+
+**Symbol tint (the 30th Anniversary's coloured △○✕□): viewer shader, no new texture (`js/ink.js`).** The symbol cores
+sample the 1001 atlas, where each symbol is a mid-grey line (sRGB ~120) on a light-grey cap (~230). No multiply turns
+that into light-on-dark, or into four colours. So the shader derives a mask from the texel's luminance (linear
+0.3-0.6 smoothstep; the texture's own anti-aliased edge stays soft) and paints body = material colour, symbol = `dsInk`.
+`dsInkOn = 0` is the stock `diffuseColor *= texel` path, so white is unchanged. Every symbol core is its own material
+clone (a uniform per button), but all share one program (`customProgramCacheKey "ds-ink"`), so a colour change is a
+uniform write. **PS logo:** the btn_ps logo mesh has 4 connected components (base disc, P, two S halves). `tagLogoParts`
+finds them at load (welded union-find on the index buffer: widest = base, tallest in z = P, S halves by x) and writes
+a `dsPart` vertex attribute; logo mode paints the parts, with the right S half split at its centre (object-space x)
+into green / blue. This is the cleanest path: the alternative, a Blender-side mask texture, needs a new map and a model
+rebuild for the same result. The split boundaries are an approximation of the PS1 logo (P red; S yellow → green →
+blue).
+
+**Switching (colourway.js).** Material **variants** (albedo map on/off, metalness map on/off, physical for a coat) are
+built once per owned material and reused, so a switch back and forth never creates or compiles anything twice. Once
+the page is ready, the widget sends `colourwayPrepare` with every shipped name: each preset's variants are built and
+`compileAsync`-ed in the background (63 ms total, async), so even the first switch to a metallic or the 30th finds its
+programs ready. Eases over **EASE_S 0.25 s** (smoothstep): colour, roughness, metalness, coat, opacity and the ink
+uniforms. Metal in/out eases in the space that is on screen. Entering a metallic variant starts from metalness 0. Leaving
+one eases the current material to 0 and swaps at the end of the ease (no pop). A texture on/off swap (30th core and
+sticks) swaps at the start: a short colour pop there is accepted. The newest switch wins; an older one returns `false`.
+Test-mode highlight (rig.js) clones now keep the glass/ink shaders and follow a colourway's ease or swap (`_hlSource`).
+
+**Switch cost** (`demo --colourway-shots`, `switch_cost.json`; continuous stick + trigger motion; an eased switch every
+1.2 s through all 10, twice; 1400 × 900 at DPR 1, Apple M4): main-thread work of a switch is prep ≤ 0.3 ms +
+compileAsync's synchronous part ≤ 0.1 ms + swap ≤ 0.2 ms. While easing, **20/20 switches ran at 60 fps, 0 dropped,
+max frame interval 16.8 ms, max JS work per frame 5.4 ms**. Before variant caching + prepare, the first switch to
+Sterling Silver or the 30th compiled 7 programs and missed one vsync (33.3 ms with 0.7 ms of JS, so GPU-side). After:
+cold 0-1 new programs. `dsh.colourwayStats()` reports the last switch.
+
+**Look checks.** White vs the session-10 code, same cameras: hero / macro / PS diff max 1 LSB. The front view
+differs in one pixel: the fix below. Symbol contrast on black: light-grey ink #B4B8C1 on #1E1F24 (`macro_sheet_web.jpg`).
+The glass caps' highlight still reads on dark buttons (smoked veil, reflection at full strength). Lights (lightbar,
+player LED, mute) render on every colourway (every shot has them on). **Fixed (pre-existing):** white.json gave
+`small_buttons` one roughness/metalness for two materials (gloss body 0.1/0, logo core 1/1 × map), so switching back
+to white made the Create/Options/PS cores glossier than at load; they are now `null` (= as modelled).
+
+**Demo:** key **W** next colourway (Shift+W previous); `--colourway NAME`; `--cycle-colourways [S]` (default 3 s);
+`--colourway-shots DIR` (cold/warm switch cost, highlight-while-switching pass, hero + front + face macro + PS macro per
+colourway, `contact_sheet_web.jpg` 2400 × 1292 labelled, `macro_sheet_web.jpg`, `ps_sheet_web.jpg`, canvas-only
+`colourways_cycle.mp4`: 16.9 s, 1024 × 640, 60 fps; while recording 59.5 fps, p99 16.8 ms, 8 dropped, from the
+in-page recorder's own cost); `--no-record`. `widget.colourways()` = white first, then release order
+(`COLOURWAY_ORDER`).
+
+**Verification:** `tests/test_view3d_colourways.py` 17 tests. Every preset is checked against the 18 groups and the
+schema; the generator and the files must agree; the widget order; the demo flags. The **real colourway.js / ink.js /
+glass.js under node** (vendored three r170, stand-in model with every group's node + material) switches through every
+preset: each switch lands, metallics drop the metal map, the 30th inks + logo are on, the white round trip is exact
+(material objects + values), the second round compiles 0, and an interrupted switch leaves the last one. `--colourway-shots` run:
+0 JS errors/warnings; demo smoke (`--ambient --colourway cosmic_red --cycle-colourways 1`, 16 s): 0. ruff
+(src, tests, tools/build_colourways.py) clean.
+
+**Open:** cells marked *inferred* in COLOURWAYS.md (touchpad / trigger / button colour per colourway) need a check
+against the real controllers or official photos; Grey Camouflage needs an overlay texture or a baked camo mask; the
+PS-logo colour boundaries are approximate; the 30th core/sticks swap textures at the start of the ease (short pop).
+
+## 33. Speaker, microphone and lights (2026-12-12)
+
+Features F23 (speaker / headphone jack / microphone) and F24 (lightbar / player LEDs / mute LED, battery on the LEDs).
+Page `AudioLightsPage` (`ui/pages/audio_lights.py`, nav name "Audio"), logic without Qt in `diagnostics/audio.py` and
+`diagnostics/lights.py`, live check `tools/check_audio_lights.py`, tests `tests/test_audio_lights.py` (66).
+
+### 33.1 Output-report bytes (common block offsets; USB byte = offset + 1)
+Source for everything marked **Sony**: `hid-playstation.c` (copyright Sony Interactive Entertainment), read in full
+2026-12-12. It routes audio itself in `dualsense_output_worker` when the jack state changes. `OutputState` has new
+optional fields; `None` = "leave as it is" (the flag isn't sent), so nothing is claimed unless a test needs it.
+
+| Offset | Field (`OutputState`) | Value / flag | Status |
+|---|---|---|---|
+| 0 bit 5 (`0x20`) | speaker volume enable | `speaker_volume` → byte 5, 0–255. Sony uses `0x64` = 100 %, "accepted range [0x3D..0x64]". We use `0x50` | Sony |
+| 0 bit 6 (`0x40`) | mic volume enable | `mic_volume` → byte 6, 0–`0x40` | Sony (flag, range); never sent by the app |
+| 0 bit 7 (`0x80`) | audio control enable | `audio_path` → byte 7 bits 4–5 | Sony |
+| 0 bit 4 (`0x10`) | headphone volume enable | `headphone_volume` → byte 4, 0–`0x7F` | 🔴 community only, **not in Sony's driver**; the builder supports it, the app never sends it (headphone loudness = digital level of the tone, 0.12) |
+| 7 bits 4–5 | **output path** | 0 = L,R → headphones (speaker muted) · 1 = L,L → headphones · 2 = L,L → headphones, R → speaker · **3 = speaker only, playing the RIGHT channel** | Sony (table in the driver comment) |
+| 1 bit 7 (`0x80`) + 37 bits 0–2 | speaker pre-amp | `speaker_preamp`; Sony sets `2` (+6 dB) when routing to the speaker | Sony |
+| 1 bit 1 + 9 bit 4 (`0x10`) | **mic mute** (power-save control) | `mic_mute` True/False | Sony; **verified live, see 33.3** |
+| 1 bit 0 + 8 | mute button LED | `mute_led` 0 off / 1 on / 2 pulse | Sony (0/1); pulse (2) 🟡 community |
+| 1 bit 2 + 38 bit 1 + 41 + 44–46 | lightbar | existing; setup byte `0x02` releases the startup animation | Sony |
+| 1 bit 4 + 43 | player LEDs, 5-bit mask | bit 0 = leftmost is an assumption (🔴, not checked by eye). Sony's "player 1" = `0b00100` | Sony (mask); order 🔴 |
+| 38 bit 0 + 42 | player LED brightness | `player_brightness` | 🔴 community only. In the builder, **unused by the app** |
+
+Rules that follow from this:
+- **The speaker is mono and path 3 plays the right channel**, so every tone is written to both channels 1 and 2.
+- **Audio and light reports never set HAPTICS_SELECT / COMPATIBLE_VIBRATION** (§28.3: HAPTICS_SELECT silences HD
+  haptics). A test (`test_audio_never_sets_the_haptics_select_bit`) guards this.
+- Sony's driver default for a fresh controller: lightbar `(0, 0, 128)`, player LED `0b00100`. Used as the restore value
+  when the app hadn't set anything itself (the controller can't tell us what its lights were showing).
+
+### 33.2 How the tests work
+- **Audio device (macOS):** two entries with the same name "DualSense Wireless Controller": output 4 ch / 48 kHz (ch1/2
+  speaker or headphones, ch3/4 haptics) and **input 2 ch / 48 kHz** (the microphone). Found by name; the sound is played
+  on the 4-channel device with ch3/4 silent.
+- **Speaker:** route (path 3, volume `0x50`, pre-amp 2) → soft two-note chime (660 / 990 Hz, 0.84 s, digital level
+  0.30) → "Did you hear it?". **Headphones:** only offered when the input report says something is plugged in
+  (`status[1]` bit 0, live, shown as a chip and a lit ring); path 0, left ear then right ear, level 0.12.
+- **Microphone:** a live meter (RMS per 21 ms block, −66…−16 dBFS). First 0.8 s = room (noise floor), then "speak or
+  tap". Verdict from the rise of the 95th-percentile block over the floor: ≥ 12 dB and ≥ −55 dBFS good, ≥ 6 dB faint,
+  otherwise "heard nothing". **Exactly zero samples for the whole recording** = "no signal": the test stops after 1.4 s
+  instead of asking anyone to talk, and says macOS may block the microphone (or the controller's mic is muted).
+- **Automatic loopback (Check):** speaker plays a 1000 Hz tone for 1 s while the mic records ~1.6 s. The loudest
+  0.5 s is analysed (Hann FFT): SNR = power within ±25 Hz of the tone ÷ the *median* noise power of 150 Hz–8 kHz; detected
+  = SNR ≥ 12 dB and the strongest peak (parabolic interpolation) within ±25 Hz. Synthetic checks: pure sine 99 dB,
+  sine in noise detected, white noise / silence / a 1500 Hz tone not detected. Runs in a worker thread, never longer than
+  the tone + 2 s.
+- **Mute button:** on a PC the button does nothing by itself; the host toggles the LED and the mic switch (as Sony's
+  driver does). While the page is visible and idle, a press toggles `mute_led` + `mic_mute`. Leaving the page undoes it.
+- **Lights:** lightbar R, G, B, white, then white at 12 / 35 / 100 % (brightness = RGB level); the five LEDs one by one
+  then all; mute LED off / on / pulse; "Battery on the lights" (1–5 LEDs from the battery level, lightbar green / amber /
+  red). Each asks "Did it …?". "Reset lights" = Sony's defaults.
+- **Restore (always):** `AudioTester.finish/abort` → stop the sound, send speaker volume 0 + pre-amp 0 + path 0, then a
+  report with all audio fields `None`. `LightSequence.restore` → what the app had set before, else Sony's defaults, then
+  `None` for fields the app hadn't set (so later reports don't keep claiming the lights). Triggered by the end of a test,
+  switching pages (`hideEvent`), unplug (`hub.disconnected`), and `AudioLightsPage.shutdown()`. As a last line of
+  defence **`DualSense.reset_outputs` (called on close) now unroutes a speaker that was left on** (`device.py`).
+- **Bluetooth:** speaker, headphone and mic tests say "need the USB cable for now … output report 0x32/0x34, which
+  this app doesn't send yet" (§22: still to do). Lights and mute LED use the same output block and are expected to
+  work over BT (not verified: no BT session).
+- **Simulator:** accepts all LED/audio output; audio tests answer "Not available on a simulated controller."
+  `SimDualSense.plug_headphones(plugged, mic=False)` plugs the jack; `mic_mute` shows in the simulated status byte.
+
+### 33.3 Verified live (owner's DualSense CFI-ZCT1W, USB, macOS 27, 2026-12-12)
+- **Lights, mute-switch and speaker routing: 38 output reports sent in one run, 0 errors**, and the controller is restored
+  (lights default, speaker volume 0, mic unmuted). Lights read-back is impossible; nobody looked at the controller
+  during the run, so **the colours, the LED order and the pulse were not seen by a human yet**.
+- 🟢 **Mic mute is mirrored by the controller:** output `power_save_control` bit 4 → input `status[1]` bit 2
+  (`mic_muted`) went `True`, and back to `False` when cleared (read back from the report 0.4 s later). So the status
+  bit reflects the host-set mute (Sony's driver defines the bit but never reads it).
+- 🟢 Headphone jack read live: empty (`headphones` False, `mic_plugged` False).
+- 🟢 The 4-channel output accepted the chime with the routing set: no error. **Audibility and loudness were not judged
+  by ear.**
+- 🔴 **Microphone and loopback could not be measured from this session:** macOS delivers *silent zeros without any
+  error* when the process has no microphone permission. A Swift probe
+  (`AVCaptureDevice.authorizationStatus(for: .audio)`) returned **2 = denied** for the process chain that ran these
+  tests, and **0 = not determined** for Terminal.app. Result: idle mic floor −99 dBFS, loopback SNR −99 dB, peak 0 Hz
+  (reported as "no signal", never as a fault of the controller). The app path was driven on the real controller:
+  microphone test ended after **1.6 s**, automatic check after **2.0 s**, both with the clear message, no hang, lights /
+  speaker routing restored.
+- **To finish the verification (needs a person, once):** open Terminal.app, `cd ~/side-projects/dualsense-health`,
+  `uv run python tools/check_audio_lights.py`, click **Allow** on the macOS microphone prompt (Terminal is "not
+  determined", so it will ask). The script then prints the detected frequency and SNR of the loopback.
+
+### 33.4 Unverified / limits
+- Speaker loudness at `0x50` + pre-amp 2 and the chime level (0.30): chosen conservatively, not heard.
+- Loopback numbers (frequency, SNR, mic noise floor, whether the two mic channels are in phase): only synthetic so far.
+- Headphone path 0 and the headphone volume byte (`0x10` flag): no headphones were plugged in; the volume byte is never
+  sent by the app.
+- Player LED order (bit 0 = leftmost) and the brightness byte 42 / flag2 bit 0 (unused).
+- Whether the firmware does anything itself when the mute button is pressed (the app mirrors it from the host side).
+- Restoring the lights to Sony's defaults when the app hadn't set anything: the true prior state can't be read.
+- Packaging (Phase 5): the macOS `.app` needs `NSMicrophoneUsageDescription` in its Info.plist, otherwise macOS never
+  shows the prompt and the mic stays silent. Windows: the audio devices are matched by the "DualSense"/"Wireless
+  Controller" name (not tried on Windows); microphone privacy setting is Settings › Privacy › Microphone.
+- The page isn't registered in `ui/main_window.py` yet; the lead should add `AudioLightsPage(hub)` (nav name "Audio")
+  and call `page.shutdown()` before `hub.shutdown()` in `closeEvent`, so a test running while the window closes puts
+  the lights and the speaker back.
+
+## 34. Health recording: HealthRecorder + history database (Phase 4, 2026-12-12)
+One recorder (`health/recorder.py`) is fed **every raw report** by whichever process holds the controller: the app
+window (`ui/hub.py`) or the background tracker. It writes `history.sqlite` (`storage/history.py`, WAL, stdlib only)
+once a minute, plus rare events and battery level changes. Nothing leaves the computer.
+
+### 34.1 What one minute row holds
+Reports and dropped reports (sequence gaps), presses per button, chatter (re-press < 15 ms), impossible presses
+(< 5 ms), one-report stick spikes, the fraction of time the controller moved, per-stick rest median + IQR (only from
+seconds when the stick was untouched), furthest reach per direction, trigger max, battery level and charging state.
+Timing uses the controller's 3 MHz sensor clock, not wall time, so millisecond presses are exact even when the
+reader is late. A clock jump of more than 5 s (reconnect) counts as one report, so time is never invented.
+
+### 34.2 Phantom inputs (§7.2)
+A press or stick push counts as **phantom** when the gyro says the controller lay perfectly still for 2 s before it
+and 0.4 s after it. Measured on the owner's controller: lying on a desk ≤ 4 counts of gyro change per 0.2 s, held in
+a hand ≥ 95, so the threshold is 12. Real presses always shake the controller. PS is excluded (pressing it on a
+resting controller to wake the console is normal). A button held down for 2 min while nobody touches the controller
+is reported once as **stuck**.
+
+### 34.3 Battery runs (§18)
+`health/battery.py`: a run is continuous time on battery (discharge) or on the cable (charge). Only level *changes*
+are timed (a new level must hold 30 s; a step in the wrong direction is ignored; FULL is accepted at once), so partial
+sessions still give exact 10 % steps. The app ↔ tracker hand-over continues the same run if the gap is < 20 s.
+Estimates pool all clean one-level steps; confidence = none / low / medium / high / measured (a complete run).
+
+### 34.4 Tests (`tests/test_recorder.py`, 23)
+Phantom button/stick on a still controller, a real press (shaken), a press while already holding it, PS wake, picked
+up within 0.4 s; chatter, impossible presses, d-pad not chatter, one-report spike vs a held push; stuck once, held
+while playing not stuck; sequence wrap + drops, sensor-clock wrap, reconnect jump; minute flush; battery flicker,
+wrong direction, FULL, unplug, error state, hand-over window, empty estimate; 20,000 fuzzed reports; hot-path cost.
+Mutation check: raising the stillness threshold makes 4 of them fail. **Cost: ≈ 1.3 µs per report** (one core),
+i.e. about 0.03 % of a core at 250 Hz.
+
+## 35. Integration + polish pass (2026-12-12)
+- **Navigation:** Help and Settings moved from the section names to round buttons top right (next to light/dark),
+  which keeps the centred nav to the eight sections: Overview · Sticks · Buttons · Triggers · Haptics · Sound & light ·
+  Touch & motion · History. `Ctrl+,` opens Settings. The window's minimum width follows the nav (≈ 1250 px).
+- **Settings → Your data:** "Show" opens the data folder; "Delete history" wipes minutes/events/battery runs (with a
+  confirmation) but keeps calibration snapshots so a calibration can still be restored.
+- **Sticks → Fix → Restore an earlier calibration:** lists the controller's own calibration snapshots (taken on every
+  connect and before each restore); writing one back is temporary, measured, then Keep / Undo like any calibration.
+- **Haptics:** the HD-haptics chip and message now say the real reason (simulated, Bluetooth, or the audio device
+  not showing up) instead of always "need USB".
+- **Touchpad checks** show a hollow dot until done (a to-do, not a result).
+- **Robustness found by stress tests:** two processes opening a brand-new history database at once failed with
+  "database is locked" about 1 time in 4 (switching to WAL ignores the busy timeout) → retried in `HistoryStore`;
+  history writes that fail (busy, disk full) queue and catch up instead of stopping recording; one corrupt JSON row
+  no longer hides the rest; an exception in any background thread now fails the test suite.
+
+## 36. In-app health notes + glass navigation (owner, 2026-12-12)
+Owner: notifications must **stay inside the app**, must not become too much information, and the top bar should be
+a **pill of transparent glass**; everything shown must read properly and not be noise.
+
+**Health notes** (`health/notices.py` rules, `ui/notice.py` bar; Settings → *Health notes*, on by default):
+- One flat see-through line under the navigation: `● Right stick drift is getting worse · 4 more   View  ×`. Never an OS
+  notification, never a list. "View" opens History; History, View and × all count as seen.
+- Only watch/bad findings over the last 30 days, never while the history is thin. Each finding notifies **once**;
+  it returns only if it gets worse (watch → bad). Phantom/stuck/spike return only for new events, at most once a day.
+  One or two stick spikes a month are normal and never notify.
+- Headlines are short (≤ 56 characters): "Circle pressed itself 2 times", "Cross button is bouncing",
+  "Battery now lasts 6.6 h, down from 8.0 h". The detail lives on the History screen.
+- Checked 4 s after start, then every 30 minutes and 3 s after a controller connects, on a worker thread.
+  Seen state: `notices.json` in the data folder.
+
+**Navigation pill (flat):** the section names sit on a flat see-through pill: one even translucent tint, no sheen,
+no edge, no shadow. The active section is the same flat tint a step stronger, gliding to the chosen name. Same 36 px
+height as the round buttons beside it. ⛔ Owner, 2026-12-12: a first version with a top sheen, hairline edge and a
+"raised" inner pill read as **3D and was rejected**: the whole app follows a **flat, minimal, future-PS5** language.
+No gradients-as-lighting, bevels, sheens or drop shadows on controls.
+
+**History screen, less noise:** problems first, worst on top, each with one detail line; everything fine collapses
+into one muted line at the end ("Left stick: steady · Signal: clean"). The separate events list is gone: each
+event finding says when it last happened ("Last: 10 Dec 21:09"); the exported report keeps every event.
+
+**Simulator fix:** scripted presses now nudge the gyro like a real thumb, so screenshots/tests no longer record fake
+phantom inputs (injected phantoms in the `phantom` scenario are unaffected).
+
+Tests: `tests/test_notices.py` (9: thin/good → nothing, titles, spikes, notify-once/only-worse, once-a-day events,
+one-line headline, corrupt state file, the bar in the real window incl. "seen" persisting across restarts and the
+switch turning it off without marking anything seen).
+
+### 36.1 Side light strips (lightbar) fix (owner, 2026-12-12: "the lights on the sides as well")
+The DualSense "lightbar" is the **two light strips either side of the touchpad**, one RGB value for both. Our builder
+sent the lightbar take-over (`valid_flag2` bit 1 + byte 41 = `LIGHT_OUT`) with **every** colour. In Sony's driver that
+is sent **once per connection, in its own report** (`dualsense_reset_leds`), and it means "fade the light out", so
+repeating it kept fading the strips while the player LEDs (no such setup) worked. Now `DualSense.send()` sends the
+setup once before the first colour of a connection; colours carry only `valid_flag1` bit 2 + bytes 44–46. Sound &
+light draws the strips where they are (curving down both sides of the touchpad), the player lights under it and the
+mute light below. Live: 9 colour reports + restore, 0 errors; **owner to confirm by eye** that both strips change.
+
+## 37. Sound: interface sounds + ambient music (owner, 2026-12-12)
+Owner: "a little smooth abstract soundtrack, PS5-style sounds and background theme, so it really gives you the
+feeling when you select a different option, enter the app etc."
+
+**Original, synthesised in code** (`sound/synth.py`, numpy only): no samples and nothing taken from Sony; the
+*style* is the airy, glassy, softly reverberant feel of a console UI. Sine partials, soft envelopes, filtered air and
+a synthetic stereo room (decaying decorrelated noise, convolved by FFT).
+| Sound | When | Character |
+|---|---|---|
+| `enter` | app opens | ~4 s bloom: air swells, a wide Dmaj9 opens, three high sparkles rise |
+| `move` | a different section in the nav | a tiny glass tick (A6), short room |
+| `select` | any pill / round button, "View" | two soft bells rising a fifth (E6 → B6) |
+| `back` | dismissing a health note | the same falling (G6 → D6) |
+| `notice` | a health note appears | gentle A5 → E6 chime |
+| ambient | background | 64 s seamless loop: Dmaj9 → Bm11 → Gmaj9 → A6sus2 crossfading, faint shimmer + air |
+
+The loop is seamless by construction: every frequency/LFO is snapped to whole cycles in 64 s, chord windows wrap,
+the reverb is circular (measured: the jump at the seam is smaller than one ordinary sample step). Roots stay above
+~90 Hz (no rumble on headphones). Peaks: UI 0.10–0.30, music 0.12 (full scale = 1).
+
+**Mixer** (`sound/mixer.py`): one sounddevice stream on the **system output, never the DualSense** (if the controller
+is the default output, the next real output is used). Music gain eases (1.6 s) instead of cutting: it fades in under
+the intro, **fades out when the window isn't in front**, and is **ducked during speaker / headphone / mic tests**
+(Sound & light). Rapid nav moves restart the tick instead of piling up; at most 8 voices. Any audio failure disables
+sound silently. Rendering takes ~2 s on a background thread at start; anything asked for earlier is skipped.
+Settings: **Sounds** and **Music** switches (both on). `DSH_SILENT=1` (tests, simulator driver, screenshots) = no-op.
+Previews: `uv run python tools/render_sounds.py` → WAVs incl. a 30 s "using the app" demo.
+Tests: `tests/test_sound.py` (13): levels, no clicks, no DC, seamless loop, no rumble/hiss, determinism, fades not
+cuts, ducking, switches, voice limits, the silent switch, never the controller.
+
+### 37.1 Quiet by design (owner, 2026-12-12: "not loud … we don't want to scare people when they enter or touch through it")
+Levels (dBFS, 0 = full scale; the computer's volume scales everything further):
+| | before | now |
+|---|---|---|
+| move (tick) | -20 | **-30**, rounder attack (4 ms), no noise click on top |
+| select / back | -16 / -19 | **-26 / -28**, softer bells, darker |
+| notice | -18 | **-26** |
+| enter (bloom) | -11 peak | **-20** peak, reaches half its level only after ~1.1 s; sparkles quieter and softer |
+| music | -21 peak, -33 RMS | **-26 peak, -39 RMS**; the first fade-in after opening takes **8 s** |
+Every sound is in the music's key (D major: A, E→B, G→D, A→E) and shares its room, so they blend into the
+background instead of cutting through it. Switching sounds off fades anything playing (150 ms) instead of cutting.
+Off switches: Settings → Sounds / Music, and **Ctrl+M** turns all sound off or on. Tests enforce the ceilings
+(`test_nothing_is_loud`, `test_music_sits_underneath`).
+
+## 38. Design language from the sounds (owner, 2026-12-12) ⛔ applies to every screen
+Owner: "these sounds encapsulate the feeling and the minimum aesthetic of what we want the UI design to feel like …
+also ensure that UX is being followed properly." Each quality of the sounds has a visual rule:
+
+| The sounds are… | so the UI is… | where |
+|---|---|---|
+| soft attack (no clicks) | nothing snaps: every state change eases (OutCubic), presses sink to 0.97, hovers fade 320 ms | `design.EASE`, `Pill`, `RoundButton` |
+| a long gentle tail (reverb) | a press leaves an **afterglow** that decays over 700 ms (`_Echo`), like the sound's tail | `design._Echo`, `theme.ECHO` |
+| in one key (D major) | **one colour family**: greys cooled toward the blue accent; good/watch/bad softened to the same gentle intensity, per theme | `theme.PALETTES` |
+| quiet, sitting under the music | calm chrome, content in focus: one solid primary per screen, no saturated blocks, raw numbers only while a test needs them | pages |
+| the opening bloom | the app **opens like the sound**: the space fades up over ~2 s, then brand → nav → corner buttons → page → actions arrive ~110 ms apart | `MainWindow._bloom`, `AmbientStage.presence` |
+| airy, flat (no 3D) | flat surfaces only: no sheen, bevel or drop shadow; menus and drop-downs are frameless, rounded, shadowless | `common.flat_menu`, `flat_combo` |
+
+**UX rules that go with it:**
+- **Contrast:** all text ≥ 4.5:1 (TEXT, MUTED, SUBTLE); FAINT is decoration only, never text. Inactive nav names
+  use SUBTLE.
+- **Keyboard:** Tab reaches every control, Enter/Space activates pills and switches, arrows move the nav. Focus is
+  shown flat (the outline turns accent) **only when it came from the keyboard**, so mouse use stays calm. Esc puts
+  the health note away; Ctrl+1…9 sections, Ctrl+, Settings, Ctrl+M all sound.
+- **Targets:** pills, round buttons and the nav are 40 px tall; a whole Settings row toggles its switch; the note's
+  View/× are 56/40 px wide.
+- Reduced motion: no bloom, no stagger, still background.
+
+## 39. Internal health check + knock detection (owner, 2026-12-12)
+Owner: "is there a way to confirm the internals are all okay … people throw or punch the controller … response time,
+inputs, the capability of memorising calibration … could go onto history … stress test it."
+
+The DualSense has **no self-test command**, so the check exercises and times its electronics from outside
+(`diagnostics/internals.py` = pure analysis, `ui/internal_check.py` = runner, Overview → **Check internals**, ~4 s):
+| Check | How | Owner's controller (USB) |
+|---|---|---|
+| Report timing | the controller's 3 MHz clock in every report; sequence gaps | every 4.05 ms ± 0.11, 0 % lost |
+| Command response | toggle mic-mute, time until the status byte echoes it (24×); a full round trip through its processor, no moving part | median 11.3–11.8 ms, 24/24 |
+| Calibration memory | read twice (equal), write same values back to **RAM**, +1 nudge must read back, restore | clean |
+| Permanent memory | NVS lock state; values at connect vs last connection (and not changed by us) | locked, unchanged |
+| Motion sensor | at rest: |g| ≈ 1, gyro offset/noise, frozen or pinned axes; moving → "retest", never a verdict | 1.04 g, 0.03 °/s, 0.06 °/s noise |
+| Inputs at rest | stick spread, triggers back to 0, no button held | steady |
+| Identity | firmware read twice, factory motion calibration plausible | 1.16.002A, OK |
+**Flash is never written** by the check (only RAM, then restored), so running it can't wear anything. The mic is left
+exactly as it was. Every result is stored as a history event (`internal_check`); History flags a slowing command
+response (> 1.5× and ≥ 5 ms vs the first check) even while each single check still passes.
+
+**Knocks** (`health/recorder.py`): the accelerometer passing 3.5 g logs an `impact` (peak, `pinned` at the ~4 g sensor
+limit, `fell` = ≥ 0.16 s of free fall just before). Bounces within 2 s are the same knock; vigorous play/shaking
+(≤ ~3 g) and a quick set-down are not knocks. Cost: a 3-byte test per report. History compares the **3 days before
+and after** the latest knock: stick rest offset (+1.5 points), phantom inputs (+2), internal-check verdict →
+"After the knock on 8 Dec, the right stick rests further off centre (2.4% → 4.7%)" (bad) + a health note; otherwise
+"1 hard knock (1 drop)" (watch) with "Nothing changed after it so far".
+
+**Stress (live, 2026-12-12):** 20 checks back to back: 20/20 all healthy, response medians 11.25–11.69 ms (spread
+0.13 ms), 480 RAM calibration writes all restored, saved calibration unchanged afterwards. Tests:
+`tests/test_internals.py` (14: owner's numbers, lost reports, uneven timing USB vs BT, slow/silent processor,
+memory faults, lost saved calibration, fallen-sensor gravity, frozen axis, moved-during-check, inputs, factory data,
+knock → drift story, knock with no change, slowing checks in history, runner on the simulator incl. a memory that
+drops writes and an unplug mid-check) + 4 knock tests in `tests/test_recorder.py`.
+**Not possible from outside:** battery cell internals beyond level/charging, the haptic motors' coils (covered by
+Haptics → Check actuators), flash wear level. Bluetooth: the write test needs USB (reads only).
+
+### 39.1 UX audit fixes (docs/ux-audit-2026-12-12.md)
+P1 all fixed: calibration/range/fine-tune pause when the page is hidden and re-measure on return; drift/range checks
+stop when you leave; two flows can't overlap; Undo clears the undone result and says when the controller is back; a
+"No controller found" veil on live pages (Help/History/Settings stay usable; top-left says "Not connected"); the health
+note has its own 46 px row; Help rows and the note are keyboard-operable. Also: confirm dialogs default to **No**
+(Delete history, Keep permanently); the note's × and "·" at readable contrast. Remaining P2/P3: see the audit file.
+
+## 40. Every window size (owner, 2026-12-12: "small screen resolution or a 4K one")
+- **Density by width** (`MainWindow.apply_density`): the roomiest chrome whose top row fits is chosen live while
+  resizing: 0 = roomy (44 px margins, full nav), 1 = tighter, 2 = narrow ("Sound", "Motion" in the nav, 20 px
+  margins). Short windows (< 720 px) also trim the vertical margins and the note row. **Minimum window 930 × 600**
+  (was 1324 × 700, too big for a 1366 × 768 laptop at 125 %).
+- **Bottom row:** the hint shrinks (180–360 px, wraps); the actions always get their pills' full width.
+- **Pages never squash or clip:** each page sits in a frameless scroll area that only scrolls when the window is too
+  short, with a soft fade at the bottom edge when there's more below. Measured: at 930 × 600 Triggers (+49 px) and
+  Settings scroll; at 1280 × 720 only Settings; from 1440 × 900 nothing.
+- **Heroes scale:** stick dials (230–560 px) and trigger outlines (110–320 px) grow with the window and stay a pair
+  (column max widths); History charts grow up to 1.8× their base height.
+- **4K at 100 % OS scaling** (3840 logical px): `auto_scale_factor` restarts the app once with `QT_SCALE_FACTOR` 1.5
+  (2.0 for 5K-class) before any window shows, so it looks like the 1440p layout. Screens the OS already scales, and
+  2560 × 1440, stay at 1. `DSH_NO_AUTOSCALE=1` turns it off. The window opens at ~¾ of the screen (max 1600 × 1000).
+- **Checks:** `tools/size_sweep.py` renders all 10 pages at 8 sizes (1000×600 … 3840×2160) and fails on overlapping
+  chrome, clipped labels, squeezed or off-page buttons: **0 problems**. `tests/test_sizes.py` (7) runs it at 4 sizes and
+  tests density switching, dial growth and the scale factor.
+
+## 41. DualHealth: brand, opening titles, controller registration (owner, 2026-12-12)
+- **Name:** the app is shown as **DualHealth** (window title, wordmark, intro). Internal names (package
+  `dualsense_health`, data folder `DualSenseHealth`, settings keys) are unchanged so existing data stays put.
+- **Brand mark** (`ui/brand.py`): the owner-supplied DualSense outline icon (SVG Repo, `ui/assets/brand/`; licence to
+  confirm, CREDITS.md) tinted to the theme + "**Dual**Health" (medium + light), replacing the "DUALSENSE" text.
+- **Opening titles** (`ui/intro.py`, ~6 s, any key/click skips): a light point blooms → the outline settles in (fade +
+  6 % scale) → "DualHealth" fades up while its letter spacing gathers in → "developed by M" → everything fades and the
+  app blooms in underneath. Original, in the spirit of a console boot (nothing taken from Sony). Off with reduced
+  motion, or Settings → Intro. Music: `synth.intro()` (~6.5 s, retimed to the plain intro in §43): air + low D drone
+  swell, a rising D5–F♯5–A5–E6 motif with the outline, a Dmaj9 bloom under the name, sparkles with the credit; same key
+  and room as the ambient loop. Peak −21 dBFS. Skipping fades it out (0.55 s).
+- **Register your controller** (`ui/register.py`, `storage/registry.py`, §23): on the first connection of a controller
+  (after the intro), an optional sheet: model number (quick picks CFI-ZCT1W / CFI-ZCT2W, or typed; pre-filled from
+  firmware `hw_info 0x514` → CFI-ZCT1W; unknown codes kept as typed), name, purchase month (03/2025, 3/25, March 2025
+  …; 2020–now). Skip is remembered; Settings → Your controller → Edit reopens it. The name replaces the transport in
+  the top-left line (elided, full text in its tooltip). Stored in `controllers.json` (local).
+- Tests: `tests/test_brand_intro_register.py` (18). Previews: `<local media folder>/dsh-intro/`, `dsh-register/`.
+
+## 42. Checkup: one guided minute, one grade (owner, 2026-12-12)
+Overview → **Checkup** (primary; "Internals only" stays as the 4 s check). Six steps, each starts and ends by itself,
+one instruction at a time, progress dots, a live "what's left" line (e.g. "3 left: Mute, L3, D-pad left"):
+| # | Step | Hands | Uses | Items |
+|---|---|---|---|---|
+| 1 | Internals | off | `InternalCheckRunner` (§39); its 3 s of rest data also gives drift | Internals, Left/Right stick drift |
+| 2 | Vibration | off | rumble L then R, measured by the accelerometer (`analyse_actuator`) | Left/Right vibration motor |
+| 3 | Trigger motors | off | the 9-zone arm sweep (`analyse_motor`) | L2/R2 trigger motor |
+| 4 | Sticks | on | circle both; ends at 95 % coverage (15 s max) | Left/Right stick range |
+| 5 | Buttons | on | all 18 (PS excluded: it may open overlays on PCs); 35 s max | Buttons |
+| 6 | Triggers | on | full press + release (`analyse_trigger`); 12 s max | L2/R2 range |
+**Grade** (`diagnostics/checkup.py`): good 100 / watch 60 / bad 0, weighted (internals ×2, drift and buttons ×1.5);
+A ≥ 95, B ≥ 85, C ≥ 70, D ≥ 50, F; **any bad item caps the grade at C**; skipped or unjudgeable items are "not
+checked" and don't count. Result: the grade, a one-line headline, problems first with "Open <page>" straight to the
+fix, everything fine on one quiet line. Saved to History (event `checkup`): History shows the latest grade and
+flags a drop. Skip (hands-on steps), Stop and Esc-free unplug all end cleanly; outputs (rumble, triggers) are always
+restored, the mic is left as it was. Live (owner's controller, hands-off part ×3): grade A, ~6.5 s, outputs restored.
+Tests: `tests/test_checkup.py` (8): grades, fix links, buttons item, healthy → A/B, dead actuator caps and links to
+Haptics, skipping, Stop + unplug, History grade/drop. Tool: `tools/checkup_live.py [--hands-off] [runs]`.
+
+## 43. Visual walkthrough + code audit (owner, 2026-12-12: "the intro … I want it simple, no glow / white dot")
+**Walkthrough tool** `tools/walkthrough.py [out] [scene…]`: plays the real app on the simulator and films each
+animation as a contact sheet of timed frames (intro dark/light, opening bloom, page change, nav glide, registration,
+health note, offline veil, Checkup, theme). Temp data folder, silent. Before/after: `<local media folder>/dsh-walk/`.
+**Visual fixes**
+- ⛔ **Intro is plain** (owner's call): no light point, no halo, no scale or letter-spacing motion; only fades, one
+  scene at a time: outline 0.3 s → name 1.3 s → credit 2.5 s → titles out 4.2 s → the empty field lifts 4.8 s → done
+  5.6 s. Its clock starts with the first note of the music (rendered on the fly ~0.2 s late; waits ≤ 0.8 s, never if
+  silent), so the notes land on the pictures.
+- Nav: a name lights by how much of the gliding pill covers it (it used to light at the destination before the pill
+  arrived). Pages: the new page no longer flashes at full opacity for a frame; a second change mid-transition lands
+  the first cleanly. Hints/actions fade in with their page. Registration sheet fades out (was a cut).
+- Offline veil: waits 0.9 s after a drop (a quick reconnect never flashes "No controller found"); its Help pill fades
+  with it instead of popping in first.
+- Reduced motion: nothing slides or glides (pill and page rise off); fades stay.
+**Audit fixes** (two read-only reviews, every finding reproduced, then fixed; `tests/test_audit_traps.py`, 17)
+- Data files: `storage/jsonfile.py`: atomic writes for settings, controllers, calibration snapshots and log; a file
+  that isn't a JSON object is moved aside as `*.corrupt-<time>` (never silently overwritten); wrong shapes inside are
+  skipped. Before: `calibration_values.json` = `[]` stopped the app connecting at all.
+- Hub: a failed connect closes the handle it opened (was leaking one per retry); the calibration snapshot can't stop a
+  connection; a listener exception no longer kills the reader (looked like an unplug); a repeated error is said once.
+  Recording buffer capped (~2 min at 1 kHz).
+- Internal check: the LX+1 nudge is restored in `finally`, and only attempted with NVS `LOCKED`. Permanent save
+  re-locks NVS if it fails half-way. Checkup Stop mid-echo restores the mic.
+- Calibration: Keep/Undo hidden after an unplug (Keep would have saved the controller's own calibration); device
+  re-checked after the Yes/No dialog; Again disabled during the Keep verification; the verification finishes exactly
+  once (a late reconnect used to start a second one); a log write error never skips it; Undo connects once.
+- Tracker lock stores pid + start time: a reused pid after a crash no longer stops background tracking forever.
+- Registration sheet isn't reset by a reconnect while open.
+**Performance** (offscreen, simulator, 1440×900; whole process incl. ~5 % simulator)
+- Ambient stage: draws a frame only on its clock (≤ 30 fps) into a cached pixmap; the 60 Hz repaints caused by
+  see-through widgets above it just copy it. Haze layer at ¼ size, refreshed 5×/s. Idle wake-ups 1/s when minimised.
+  CPU per page before → after: Overview 48 → ~22 %, Buttons 71 → ~16 %, Touch & motion 61 → ~17 %, Sticks 52 → ~15 %.
+- Button glyph repaints only when something drawn changed (was 60×/s); Haptics view and the orbit have no timer at
+  rest / while hidden.
+- Ambient music cached on disk (`<data>/cache/ambient-<hash>.npy`, 25 MB, keyed by synth.py's source): later launches
+  0.05 s and ~60 MB instead of 2.7 s and ~720 MB peak.
+- History page skips its 30 s re-analysis when the database hasn't changed; the start-up and on-connect health-note
+  checks coalesce into one analysis.
+**Open (needs hardware or a decision)**: what the firmware does if the app quits between `calib_*_begin` and `_end`
+(a restart clears it); history roll-up of minute rows older than ~90 days (a year of 24/7 tracking ≈ 200 MB, "All"
+analysis ~5 s, off the UI thread); one owner for `begin_recording`.
+
+## 44. Background mode: minimised = nearly free (owner, 2026-12-12: "once minimised … it will be very light")
+`ui/activity.py` gives one app-wide answer: **FRONT** (visible, app active), **BEHIND** (visible, another app in
+front), **AWAY** (minimised, hidden, or fully covered: macOS reports an occluded window as not exposed). Changes settle
+for 250 ms before anything reacts. Everything that animates or polls follows it:
+| | FRONT | BEHIND | AWAY |
+|---|---|---|---|
+| Ambient stage | 30 fps | 8 fps | stopped |
+| Hub → UI (`state`) | 60 Hz | 30 Hz | 4 Hz (60 Hz while a measurement records) |
+| Orbit (Overview) | 30 fps | 30 fps | stopped |
+| Music | on | fades out | fades out; the audio stream stops once silent (restarts on the next sound) |
+| Intro | plays | plays | ends at once |
+Page timers (Buttons counts 5 Hz, Settings tracker line 0.5 Hz) run only while their page is shown. Reading every
+report and the health recorder are untouched in every level (own thread), so history, knocks and phantom inputs are
+still caught; reconnect retries are timed (0.5 s), not counted in ticks. **3D view (integration):** it already pauses
+on minimise/hide; when wiring it in, also `view.set_paused(level == AWAY)` and keep the ambient still while it shows.
+Measured (`tools/background_bench.py`, owner's controller on USB, offscreen, whole process, % of one core):
+front ~20 %, behind ~14 %, **away ~3 %** (offscreen still paints a few times a second; a real minimised or covered
+window doesn't, so less). Background tracker alone (app closed, `--tracker`): **1.5 %, 31 MB**.
+Tests: `tests/test_background.py` (7).

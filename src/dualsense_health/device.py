@@ -1,0 +1,263 @@
+"""HID access to a DualSense over USB or Bluetooth (hidapi; works on Windows and macOS)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import hid
+
+from .protocol import calibration as cal
+from .protocol.constants import (
+    FEATURE_CALIBRATION,
+    FEATURE_CALIBRATION_SIZE,
+    FEATURE_FIRMWARE,
+    FEATURE_FIRMWARE_SIZE,
+    FEATURE_PAIRING,
+    FEATURE_PAIRING_SIZE,
+    INPUT_BT_SIZE,
+    SONY_VID,
+    SUPPORTED_PIDS,
+    Transport,
+)
+from .protocol.feature import FirmwareInfo, MotionCalibration, parse_calibration, parse_firmware, parse_mac
+from .protocol.input_report import ControllerState, ReportError, parse_input_report
+from .protocol.output_report import PATH_HEADPHONES, OutputState, build_output_report
+
+HIDAPI_BUS_BLUETOOTH = 2
+
+
+class DeviceError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class DeviceInfo:
+    path: bytes
+    product_id: int
+    model: str
+    transport: Transport
+    product_string: str
+
+
+def discover() -> list[DeviceInfo]:
+    """All connected DualSense controllers (gamepad interface only)."""
+    found: list[DeviceInfo] = []
+    for info in hid.enumerate(SONY_VID):
+        pid = info["product_id"]
+        if pid not in SUPPORTED_PIDS:
+            continue
+        # Keep only the gamepad collection (usage page 1 / usage 5) when the OS reports it.
+        if info.get("usage_page") not in (0, 1) or info.get("usage") not in (0, 5):
+            continue
+        bus = info.get("bus_type", 1)
+        found.append(
+            DeviceInfo(
+                path=info["path"],
+                product_id=pid,
+                model=SUPPORTED_PIDS[pid],
+                transport=Transport.BLUETOOTH if bus == HIDAPI_BUS_BLUETOOTH else Transport.USB,
+                product_string=info.get("product_string") or "",
+            )
+        )
+    return found
+
+
+class DualSense:
+    """One open controller. Not thread-safe: a single reader thread should own it."""
+
+    def __init__(self, info: DeviceInfo) -> None:
+        self.info = info
+        self._dev = hid.device()
+        try:
+            self._dev.open_path(info.path)
+        except OSError as exc:
+            raise DeviceError(
+                "Could not open the controller. Another app (Steam, DS4Windows, a browser tab using WebHID) "
+                "may hold it exclusively."
+            ) from exc
+        self._dev.set_nonblocking(False)
+        self._out_seq = 0
+        self.output = OutputState()
+        self.calibration: MotionCalibration | None = None
+        try:  # kernel: rumble uses the v2 flags from firmware update_version 2.21
+            self._vibration_v2 = self.firmware().update_version >= 0x0215
+        except (OSError, ValueError):
+            self._vibration_v2 = True
+        # Reading 0x05 also switches a Bluetooth controller from the simple to the full 0x31 report.
+        try:
+            self.calibration = parse_calibration(self._feature(FEATURE_CALIBRATION, FEATURE_CALIBRATION_SIZE))
+        except (OSError, ValueError):
+            self.calibration = None
+
+    @classmethod
+    def open_first(cls) -> DualSense:
+        devices = discover()
+        if not devices:
+            raise DeviceError("No DualSense found. Connect it with USB-C or pair it over Bluetooth.")
+        return cls(devices[0])
+
+    @property
+    def transport(self) -> Transport:
+        return self.info.transport
+
+    def _feature(self, report_id: int, size: int) -> bytes:
+        size = size + 4 if self.transport is Transport.BLUETOOTH else size  # BT appends a CRC32
+        data = bytes(self._dev.get_feature_report(report_id, size))
+        if not data:
+            raise OSError(f"empty feature report 0x{report_id:02X}")
+        return data
+
+    # ---------- on-controller stick calibration (USB only until verified over BT, PROJECT_NOTES §22) ----------
+    def _calib_command(self, command: tuple[int, ...]) -> None:
+        if self.transport is not Transport.USB:
+            raise DeviceError("Stick calibration needs the USB cable for now (safer while saving).")
+        try:
+            self._dev.send_feature_report(cal.payload(cal.REPORT_CALIB, command))
+            reply = bytes(self._dev.get_feature_report(cal.REPORT_CALIB_REPLY, cal.SIZES[cal.REPORT_CALIB_REPLY] + 1))
+        except OSError as exc:
+            raise DeviceError("Calibration command failed") from exc
+        if not cal.ack_ok(command, reply):
+            raise DeviceError(f"Controller refused calibration step {command}: reply {reply[:4].hex()}")
+
+    def calib_center_begin(self) -> None:
+        self._calib_command(cal.CENTER_BEGIN)
+
+    def calib_center_sample(self) -> None:
+        self._calib_command(cal.CENTER_SAMPLE)
+
+    def calib_center_end(self) -> None:
+        """Stores the new centre TEMPORARILY (until unplug / power-off / reboot)."""
+        self._calib_command(cal.CENTER_END)
+
+    def calib_range_begin(self) -> None:
+        """While active, rotate both sticks around their full edge (4+ full circles each)."""
+        self._calib_command(cal.RANGE_BEGIN)
+
+    def calib_range_end(self) -> None:
+        """Stores the new range TEMPORARILY (until unplug / power-off / reboot)."""
+        self._calib_command(cal.RANGE_END)
+
+    def _cmd(self, data: tuple[int, ...], reply: bool = True) -> bytes:
+        self._dev.send_feature_report(cal.payload(cal.REPORT_CMD, data))
+        if not reply:
+            return b""
+        return bytes(self._dev.get_feature_report(cal.REPORT_CMD_REPLY, cal.SIZES[cal.REPORT_CMD_REPLY] + 1))
+
+    def read_calibration_values(self) -> dict[str, int] | None:
+        """The controller's current stick calibration (centres + range end-points). Read-only."""
+        import time
+
+        try:
+            self._dev.send_feature_report(cal.payload(cal.REPORT_CMD, cal.FINETUNE_READ))
+            time.sleep(0.1)
+            reply = bytes(self._dev.get_feature_report(cal.REPORT_CMD_REPLY, cal.SIZES[cal.REPORT_CMD_REPLY] + 1))
+        except OSError:
+            return None
+        return cal.parse_finetune(reply)
+
+    def write_calibration_values(self, values: dict[str, int]) -> None:
+        """Writes calibration values to the controller's working memory (TEMPORARY until saved permanently)."""
+        if self.transport is not Transport.USB:
+            raise DeviceError("Writing calibration needs the USB cable.")
+        try:
+            self._dev.send_feature_report(cal.payload(cal.REPORT_CMD, cal.finetune_payload(values)))
+        except OSError as exc:
+            raise DeviceError("Writing calibration values failed") from exc
+
+    def nvs_status(self) -> cal.NvsStatus:
+        try:
+            return cal.parse_nvs(self._cmd(cal.NVS_QUERY))
+        except OSError:
+            return cal.NvsStatus.UNKNOWN
+
+    def save_calibration_permanently(self) -> None:
+        """Makes the current (temporary) calibration permanent. Must stay plugged in during this call."""
+        if self.transport is not Transport.USB:
+            raise DeviceError("Saving calibration needs the USB cable.")
+        try:
+            self._cmd(cal.NVS_UNLOCK)
+            self._cmd(cal.NVS_LOCK)
+        except OSError as exc:
+            try:  # never leave the permanent memory open: a later temporary write would then stick
+                self._cmd(cal.NVS_LOCK)
+            except OSError:
+                pass
+            raise DeviceError("Saving the calibration failed. Keep the cable plugged in and try again.") from exc
+
+    def reboot(self) -> None:
+        """Restarts the controller: drops any unsaved (temporary) calibration. The device disconnects."""
+        try:
+            self._cmd(cal.REBOOT, reply=False)
+        except OSError:
+            pass
+
+    def mac_address(self) -> str:
+        return parse_mac(self._feature(FEATURE_PAIRING, FEATURE_PAIRING_SIZE))
+
+    def firmware(self) -> FirmwareInfo:
+        return parse_firmware(self._feature(FEATURE_FIRMWARE, FEATURE_FIRMWARE_SIZE))
+
+    def read_raw(self, timeout_ms: int = 500) -> bytes | None:
+        """One raw input report, or None on timeout. Raises DeviceError if the device went away."""
+        try:
+            data = self._dev.read(INPUT_BT_SIZE, timeout_ms)
+        except OSError as exc:
+            raise DeviceError("Controller disconnected") from exc
+        return bytes(data) if data else None
+
+    def read_state(self, timeout_ms: int = 500) -> ControllerState | None:
+        """Next parseable state, skipping simple/unknown reports. None on timeout."""
+        raw = self.read_raw(timeout_ms)
+        if raw is None:
+            return None
+        try:
+            return parse_input_report(raw)
+        except ReportError:
+            return None
+
+    def write(self, report: bytes) -> int:
+        return self._dev.write(report)
+
+    def send(self, state: OutputState) -> None:
+        """Apply a full output state (trigger effects, rumble, LEDs)."""
+        was_rumbling = bool(self.output.rumble_left or self.output.rumble_right)
+        if state.include_rumble is None and was_rumbling and not (state.rumble_left or state.rumble_right):
+            state = state.with_(include_rumble=True)  # send motors 0 once so the rumble actually stops
+        state = state.with_(vibration_v2=self._vibration_v2)
+        reports = [state]
+        if state.lightbar is not None and not getattr(self, "_lightbar_claimed", False):
+            # first colour on this connection: take the lightbar over from the firmware once, in its own report
+            # (Sony's dualsense_reset_leds), then the colour. Sent with every colour, the setup kept the strips dark.
+            reports.insert(0, state.with_(lightbar=None, lightbar_setup=True, include_rumble=False))
+            self._lightbar_claimed = True
+        if state.include_rumble and not (state.rumble_left or state.rumble_right):
+            # the stop report claims the motors (HAPTICS_SELECT); release them so HD haptics work again
+            reports.append(state.with_(include_rumble=False))
+        for st in reports:
+            report = build_output_report(st, self.transport, self._out_seq)
+            self._out_seq = (self._out_seq + 1) & 0x0F
+            try:
+                self._dev.write(report)
+            except (OSError, ValueError) as exc:  # ValueError: handle already closed
+                raise DeviceError("Could not write to the controller") from exc
+        self.output = state.with_(include_rumble=None)
+
+    def reset_outputs(self) -> None:
+        """Triggers off, rumble off. Always called on close so a game isn't left with stiff triggers."""
+        try:
+            o = self.output
+            if o.speaker_volume or o.audio_path:  # a speaker test was cut short: unroute the speaker first
+                self.send(OutputState(speaker_volume=0, speaker_preamp=0, audio_path=PATH_HEADPHONES))
+            self.send(OutputState())
+        except DeviceError:
+            pass
+
+    def close(self) -> None:
+        self.reset_outputs()
+        self._dev.close()
+
+    def __enter__(self) -> DualSense:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()

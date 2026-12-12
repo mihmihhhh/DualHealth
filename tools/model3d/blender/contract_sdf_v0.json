@@ -1,0 +1,1911 @@
+{
+ "source": "src/dualsense_health/ui/assets/model/dualsense.glb",
+ "units": "mm (glTF axes: +Y up, -Z forward, +X right)",
+ "root": "dualsense",
+ "nodes": [
+  {
+   "name": "dualsense",
+   "parent": null,
+   "has_mesh": false,
+   "materials": [],
+   "pivot_world_mm": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotation_local_xyzw": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "root",
+     "note": "optional live tilt (accel) + idle float"
+    },
+    "units": "metres",
+    "axes": "+Y up (face), -Z forward (trigger edge), +X right",
+    "source": "tools/model3d/build_model.py"
+   }
+  },
+  {
+   "name": "back_shell",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "shell_white_back"
+   ],
+   "pivot_world_mm": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotation_local_xyzw": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "extras": {}
+  },
+  {
+   "name": "body_shell_white",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "shell_white"
+   ],
+   "pivot_world_mm": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotation_local_xyzw": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "extras": {}
+  },
+  {
+   "name": "body_core_black",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "core_black"
+   ],
+   "pivot_world_mm": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotation_local_xyzw": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "extras": {}
+  },
+  {
+   "name": "touchpad",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "touchpad"
+   ],
+   "pivot_world_mm": [
+    0.0,
+    20.824,
+    -50.6
+   ],
+   "rotation_local_xyzw": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "rotate",
+     "axis": [
+      1,
+      0,
+      0
+     ],
+     "max_deg": 1.4,
+     "field": "buttons.touchpad",
+     "note": "rear-edge hinge; front edge drops ~0.8 mm"
+    }
+   }
+  },
+  {
+   "name": "lightbar_left",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "lightbar_left"
+   ],
+   "pivot_world_mm": [
+    -31.15,
+    24.33,
+    -35.0
+   ],
+   "rotation_local_xyzw": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "extras": {
+    "emissive": "lightbar [r,g,b]"
+   }
+  },
+  {
+   "name": "lightbar_right",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "lightbar_right"
+   ],
+   "pivot_world_mm": [
+    31.15,
+    24.33,
+    -35.0
+   ],
+   "rotation_local_xyzw": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "extras": {
+    "emissive": "lightbar [r,g,b]"
+   }
+  },
+  {
+   "name": "btn_triangle",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "face_button"
+   ],
+   "pivot_world_mm": [
+    49.45,
+    26.07,
+    -34.0
+   ],
+   "rotation_local_xyzw": [
+    -0.060066,
+    2e-06,
+    -3.9e-05,
+    0.998194
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     7.7e-05,
+     9e-06
+    ],
+    [
+     -7.8e-05,
+     0.992784,
+     0.119916
+    ],
+    [
+     -0.0,
+     -0.119916,
+     0.992784
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "translate",
+     "axis": [
+      0,
+      -1,
+      0
+     ],
+     "mm": 1.0,
+     "field": "buttons.triangle"
+    }
+   }
+  },
+  {
+   "name": "btn_square",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "face_button"
+   ],
+   "pivot_world_mm": [
+    37.75,
+    26.707,
+    -22.3
+   ],
+   "rotation_local_xyzw": [
+    0.007537,
+    -1e-06,
+    -0.000165,
+    0.999972
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.000331,
+     -5e-06
+    ],
+    [
+     -0.000331,
+     0.999886,
+     -0.015074
+    ],
+    [
+     0.0,
+     0.015074,
+     0.999886
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "translate",
+     "axis": [
+      0,
+      -1,
+      0
+     ],
+     "mm": 1.0,
+     "field": "buttons.square"
+    }
+   }
+  },
+  {
+   "name": "btn_circle",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "face_button"
+   ],
+   "pivot_world_mm": [
+    61.15,
+    26.704,
+    -22.3
+   ],
+   "rotation_local_xyzw": [
+    0.004461,
+    0.0,
+    0.0,
+    0.99999
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.99996,
+     -0.008921
+    ],
+    [
+     0.0,
+     0.008921,
+     0.99996
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "translate",
+     "axis": [
+      0,
+      -1,
+      0
+     ],
+     "mm": 1.0,
+     "field": "buttons.circle"
+    }
+   }
+  },
+  {
+   "name": "btn_cross",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "face_button"
+   ],
+   "pivot_world_mm": [
+    49.45,
+    26.471,
+    -10.6
+   ],
+   "rotation_local_xyzw": [
+    0.007323,
+    3.1e-05,
+    0.004231,
+    0.999964
+   ],
+   "world_axes_cols": [
+    [
+     0.999964,
+     -0.008461,
+     0.000124
+    ],
+    [
+     0.008462,
+     0.999857,
+     -0.014644
+    ],
+    [
+     -0.0,
+     0.014645,
+     0.999893
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "translate",
+     "axis": [
+      0,
+      -1,
+      0
+     ],
+     "mm": 1.0,
+     "field": "buttons.cross"
+    }
+   }
+  },
+  {
+   "name": "dpad_up",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "dpad"
+   ],
+   "pivot_world_mm": [
+    -49.5,
+    23.704,
+    -22.327
+   ],
+   "rotation_local_xyzw": [
+    0.004469,
+    0.0,
+    1.7e-05,
+    0.99999
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     -3.4e-05,
+     0.0
+    ],
+    [
+     3.4e-05,
+     0.99996,
+     -0.008938
+    ],
+    [
+     0.0,
+     0.008938,
+     0.99996
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "rocker",
+     "axis": [
+      -1,
+      0,
+      0
+     ],
+     "max_deg": 4.0,
+     "mm": 0.6,
+     "field": "buttons.dpad_up",
+     "note": "origin = rocker centre; rotate about axis + translate -Y"
+    }
+   }
+  },
+  {
+   "name": "dpad_down",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "dpad"
+   ],
+   "pivot_world_mm": [
+    -49.5,
+    23.704,
+    -22.327
+   ],
+   "rotation_local_xyzw": [
+    0.004469,
+    0.0,
+    1.7e-05,
+    0.99999
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     -3.4e-05,
+     0.0
+    ],
+    [
+     3.4e-05,
+     0.99996,
+     -0.008938
+    ],
+    [
+     0.0,
+     0.008938,
+     0.99996
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "rocker",
+     "axis": [
+      1,
+      0,
+      0
+     ],
+     "max_deg": 4.0,
+     "mm": 0.6,
+     "field": "buttons.dpad_down",
+     "note": "origin = rocker centre; rotate about axis + translate -Y"
+    }
+   }
+  },
+  {
+   "name": "dpad_left",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "dpad"
+   ],
+   "pivot_world_mm": [
+    -49.5,
+    23.704,
+    -22.327
+   ],
+   "rotation_local_xyzw": [
+    0.004469,
+    0.0,
+    1.7e-05,
+    0.99999
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     -3.4e-05,
+     0.0
+    ],
+    [
+     3.4e-05,
+     0.99996,
+     -0.008938
+    ],
+    [
+     0.0,
+     0.008938,
+     0.99996
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "rocker",
+     "axis": [
+      0,
+      0,
+      1
+     ],
+     "max_deg": 4.0,
+     "mm": 0.6,
+     "field": "buttons.dpad_left",
+     "note": "origin = rocker centre; rotate about axis + translate -Y"
+    }
+   }
+  },
+  {
+   "name": "dpad_right",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "dpad"
+   ],
+   "pivot_world_mm": [
+    -49.5,
+    23.704,
+    -22.327
+   ],
+   "rotation_local_xyzw": [
+    0.004469,
+    0.0,
+    1.7e-05,
+    0.99999
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     -3.4e-05,
+     0.0
+    ],
+    [
+     3.4e-05,
+     0.99996,
+     -0.008938
+    ],
+    [
+     0.0,
+     0.008938,
+     0.99996
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "rocker",
+     "axis": [
+      0,
+      0,
+      -1
+     ],
+     "max_deg": 4.0,
+     "mm": 0.6,
+     "field": "buttons.dpad_right",
+     "note": "origin = rocker centre; rotate about axis + translate -Y"
+    }
+   }
+  },
+  {
+   "name": "stick_left",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "stick_rubber"
+   ],
+   "pivot_world_mm": [
+    -25.45,
+    14.537,
+    -1.132
+   ],
+   "rotation_local_xyzw": [
+    0.027164,
+    0.0,
+    0.0,
+    0.999631
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.998524,
+     -0.054307
+    ],
+    [
+     0.0,
+     0.054307,
+     0.998524
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "stick",
+     "tilt_x_axis": [
+      0,
+      0,
+      -1
+     ],
+     "tilt_y_axis": [
+      1,
+      0,
+      0
+     ],
+     "max_deg": 20.0,
+     "press_mm": 1.5,
+     "fields": [
+      "left_x",
+      "left_y",
+      "buttons.l3"
+     ],
+     "note": "x>128 tilts toward +X, y>128 (stick pulled toward the player) toward +Z"
+    }
+   }
+  },
+  {
+   "name": "stick_right",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "stick_rubber"
+   ],
+   "pivot_world_mm": [
+    25.45,
+    14.537,
+    -1.132
+   ],
+   "rotation_local_xyzw": [
+    0.027164,
+    0.0,
+    0.0,
+    0.999631
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.998524,
+     -0.054307
+    ],
+    [
+     0.0,
+     0.054307,
+     0.998524
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "stick",
+     "tilt_x_axis": [
+      0,
+      0,
+      -1
+     ],
+     "tilt_y_axis": [
+      1,
+      0,
+      0
+     ],
+     "max_deg": 20.0,
+     "press_mm": 1.5,
+     "fields": [
+      "right_x",
+      "right_y",
+      "buttons.r3"
+     ],
+     "note": "x>128 tilts toward +X, y>128 (stick pulled toward the player) toward +Z"
+    }
+   }
+  },
+  {
+   "name": "btn_ps",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "ps_button"
+   ],
+   "pivot_world_mm": [
+    0.0,
+    24.408,
+    -2.0
+   ],
+   "rotation_local_xyzw": [
+    0.034606,
+    0.0,
+    0.0,
+    0.999401
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.997605,
+     -0.069171
+    ],
+    [
+     0.0,
+     0.069171,
+     0.997605
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "translate",
+     "axis": [
+      0,
+      -1,
+      0
+     ],
+     "mm": 0.8,
+     "field": "buttons.ps"
+    }
+   }
+  },
+  {
+   "name": "btn_create",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "small_button"
+   ],
+   "pivot_world_mm": [
+    -37.15,
+    24.915,
+    -39.7
+   ],
+   "rotation_local_xyzw": [
+    -0.121553,
+    0.086521,
+    -0.010772,
+    0.988748
+   ],
+   "world_axes_cols": [
+    [
+     0.984796,
+     0.000269,
+     0.173714
+    ],
+    [
+     -0.042336,
+     0.970217,
+     0.238507
+    ],
+    [
+     -0.168477,
+     -0.242235,
+     0.955478
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "translate",
+     "axis": [
+      0,
+      -1,
+      0
+     ],
+     "mm": 0.8,
+     "field": "buttons.create"
+    }
+   }
+  },
+  {
+   "name": "btn_options",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "small_button"
+   ],
+   "pivot_world_mm": [
+    37.15,
+    24.915,
+    -39.7
+   ],
+   "rotation_local_xyzw": [
+    -0.121553,
+    -0.086521,
+    0.010772,
+    0.988748
+   ],
+   "world_axes_cols": [
+    [
+     0.984796,
+     -0.000269,
+     -0.173714
+    ],
+    [
+     0.042336,
+     0.970217,
+     0.238507
+    ],
+    [
+     0.168477,
+     -0.242235,
+     0.955478
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "translate",
+     "axis": [
+      0,
+      -1,
+      0
+     ],
+     "mm": 0.8,
+     "field": "buttons.options"
+    }
+   }
+  },
+  {
+   "name": "btn_mute",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "mute_button"
+   ],
+   "pivot_world_mm": [
+    0.0,
+    23.957,
+    8.0
+   ],
+   "rotation_local_xyzw": [
+    0.020533,
+    0.0,
+    0.0,
+    0.999789
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.999157,
+     -0.041057
+    ],
+    [
+     0.0,
+     0.041057,
+     0.999157
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "translate",
+     "axis": [
+      0,
+      -1,
+      0
+     ],
+     "mm": 0.6,
+     "field": "buttons.mute"
+    }
+   }
+  },
+  {
+   "name": "mute_led",
+   "parent": "btn_mute",
+   "has_mesh": true,
+   "materials": [
+    "mute_led"
+   ],
+   "pivot_world_mm": [
+    0.0,
+    23.957,
+    8.0
+   ],
+   "rotation_local_xyzw": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.999157,
+     -0.041057
+    ],
+    [
+     0.0,
+     0.041057,
+     0.999157
+    ]
+   ],
+   "extras": {
+    "emissive": "mute_led: 0 off / 1 on / 2 pulse (orange)"
+   }
+  },
+  {
+   "name": "player_led_0",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "player_led_0"
+   ],
+   "pivot_world_mm": [
+    -6.0,
+    26.214,
+    -15.4
+   ],
+   "rotation_local_xyzw": [
+    0.074633,
+    0.0,
+    0.0,
+    0.997211
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.98886,
+     -0.14885
+    ],
+    [
+     0.0,
+     0.14885,
+     0.98886
+    ]
+   ],
+   "extras": {
+    "emissive": "player_leds bit 0 (white)"
+   }
+  },
+  {
+   "name": "player_led_1",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "player_led_1"
+   ],
+   "pivot_world_mm": [
+    -3.0,
+    26.214,
+    -15.4
+   ],
+   "rotation_local_xyzw": [
+    0.074633,
+    0.0,
+    0.0,
+    0.997211
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.98886,
+     -0.14885
+    ],
+    [
+     0.0,
+     0.14885,
+     0.98886
+    ]
+   ],
+   "extras": {
+    "emissive": "player_leds bit 1 (white)"
+   }
+  },
+  {
+   "name": "player_led_2",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "player_led_2"
+   ],
+   "pivot_world_mm": [
+    0.0,
+    26.214,
+    -15.4
+   ],
+   "rotation_local_xyzw": [
+    0.074633,
+    0.0,
+    0.0,
+    0.997211
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.98886,
+     -0.14885
+    ],
+    [
+     0.0,
+     0.14885,
+     0.98886
+    ]
+   ],
+   "extras": {
+    "emissive": "player_leds bit 2 (white)"
+   }
+  },
+  {
+   "name": "player_led_3",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "player_led_3"
+   ],
+   "pivot_world_mm": [
+    3.0,
+    26.214,
+    -15.4
+   ],
+   "rotation_local_xyzw": [
+    0.074633,
+    0.0,
+    0.0,
+    0.997211
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.98886,
+     -0.14885
+    ],
+    [
+     0.0,
+     0.14885,
+     0.98886
+    ]
+   ],
+   "extras": {
+    "emissive": "player_leds bit 3 (white)"
+   }
+  },
+  {
+   "name": "player_led_4",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "player_led_4"
+   ],
+   "pivot_world_mm": [
+    6.0,
+    26.214,
+    -15.4
+   ],
+   "rotation_local_xyzw": [
+    0.074633,
+    0.0,
+    0.0,
+    0.997211
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.98886,
+     -0.14885
+    ],
+    [
+     0.0,
+     0.14885,
+     0.98886
+    ]
+   ],
+   "extras": {
+    "emissive": "player_leds bit 4 (white)"
+   }
+  },
+  {
+   "name": "trigger_l2",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "trigger_black"
+   ],
+   "pivot_world_mm": [
+    -49.4,
+    4.0,
+    -36.5
+   ],
+   "rotation_local_xyzw": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "rotate",
+     "axis": [
+      -1,
+      0,
+      0
+     ],
+     "max_deg": 20.0,
+     "field": "l2",
+     "range": [
+      0,
+      255
+     ],
+     "note": "angle = -(value/255)*20 deg about local +X (tip moves toward +Z)"
+    }
+   }
+  },
+  {
+   "name": "btn_l1",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "trigger_black"
+   ],
+   "pivot_world_mm": [
+    -49.4,
+    17.0,
+    -41.0
+   ],
+   "rotation_local_xyzw": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "rotate",
+     "axis": [
+      -1,
+      0,
+      0
+     ],
+     "max_deg": 6.0,
+     "field": "buttons.l1",
+     "note": "front-edge hinge; rear face drops ~1 mm"
+    }
+   }
+  },
+  {
+   "name": "trigger_r2",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "trigger_black"
+   ],
+   "pivot_world_mm": [
+    49.4,
+    4.0,
+    -36.5
+   ],
+   "rotation_local_xyzw": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "rotate",
+     "axis": [
+      -1,
+      0,
+      0
+     ],
+     "max_deg": 20.0,
+     "field": "r2",
+     "range": [
+      0,
+      255
+     ],
+     "note": "angle = -(value/255)*20 deg about local +X (tip moves toward +Z)"
+    }
+   }
+  },
+  {
+   "name": "btn_r1",
+   "parent": "dualsense",
+   "has_mesh": true,
+   "materials": [
+    "trigger_black"
+   ],
+   "pivot_world_mm": [
+    49.4,
+    17.0,
+    -41.0
+   ],
+   "rotation_local_xyzw": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "extras": {
+    "motion": {
+     "type": "rotate",
+     "axis": [
+      -1,
+      0,
+      0
+     ],
+     "max_deg": 6.0,
+     "field": "buttons.r1",
+     "note": "front-edge hinge; rear face drops ~1 mm"
+    }
+   }
+  },
+  {
+   "name": "actuator_left",
+   "parent": "dualsense",
+   "has_mesh": false,
+   "materials": [],
+   "pivot_world_mm": [
+    -60.0,
+    -5.0,
+    25.0
+   ],
+   "rotation_local_xyzw": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "extras": {
+    "emitter": "rumble.left (0-255)"
+   }
+  },
+  {
+   "name": "actuator_right",
+   "parent": "dualsense",
+   "has_mesh": false,
+   "materials": [],
+   "pivot_world_mm": [
+    60.0,
+    -5.0,
+    25.0
+   ],
+   "rotation_local_xyzw": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "extras": {
+    "emitter": "rumble.right (0-255)"
+   }
+  },
+  {
+   "name": "touch_point_0",
+   "parent": "touchpad",
+   "has_mesh": false,
+   "materials": [],
+   "pivot_world_mm": [
+    0.0,
+    26.13,
+    -34.0
+   ],
+   "rotation_local_xyzw": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "extras": {
+    "touch": "touch[0]",
+    "map": {
+     "x_mm": [
+      -31.8,
+      31.8
+     ],
+     "z_mm": [
+      2.4,
+      35.8
+     ],
+     "surface_y_mm_by_z": [
+      [
+       -50.6,
+       22.62
+      ],
+      [
+       -47.3,
+       23.09
+      ],
+      [
+       -44.0,
+       23.82
+      ],
+      [
+       -40.7,
+       24.66
+      ],
+      [
+       -37.4,
+       25.46
+      ],
+      [
+       -34.1,
+       26.07
+      ],
+      [
+       -30.8,
+       26.42
+      ],
+      [
+       -27.5,
+       26.64
+      ],
+      [
+       -24.2,
+       26.73
+      ],
+      [
+       -20.9,
+       26.67
+      ],
+      [
+       -17.6,
+       26.49
+      ]
+     ],
+     "note": "touch x 0..1919 -> x_mm, y 0..1079 -> z_mm (model mm, rear->front); raycast onto the touchpad mesh for the exact height"
+    }
+   }
+  },
+  {
+   "name": "touch_point_1",
+   "parent": "touchpad",
+   "has_mesh": false,
+   "materials": [],
+   "pivot_world_mm": [
+    0.0,
+    26.13,
+    -34.0
+   ],
+   "rotation_local_xyzw": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "world_axes_cols": [
+    [
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "extras": {
+    "touch": "touch[1]",
+    "map": {
+     "x_mm": [
+      -31.8,
+      31.8
+     ],
+     "z_mm": [
+      2.4,
+      35.8
+     ],
+     "surface_y_mm_by_z": [
+      [
+       -50.6,
+       22.62
+      ],
+      [
+       -47.3,
+       23.09
+      ],
+      [
+       -44.0,
+       23.82
+      ],
+      [
+       -40.7,
+       24.66
+      ],
+      [
+       -37.4,
+       25.46
+      ],
+      [
+       -34.1,
+       26.07
+      ],
+      [
+       -30.8,
+       26.42
+      ],
+      [
+       -27.5,
+       26.64
+      ],
+      [
+       -24.2,
+       26.73
+      ],
+      [
+       -20.9,
+       26.67
+      ],
+      [
+       -17.6,
+       26.49
+      ]
+     ],
+     "note": "touch x 0..1919 -> x_mm, y 0..1079 -> z_mm (model mm, rear->front); raycast onto the touchpad mesh for the exact height"
+    }
+   }
+  }
+ ],
+ "materials": [
+  {
+   "name": "shell_white",
+   "extras": {
+    "finish": "matte, faint sheen; grip micro-texture TBD"
+   },
+   "emissiveFactor": null,
+   "extensions": {}
+  },
+  {
+   "name": "shell_white_back",
+   "extras": {
+    "finish": "matte; △○✕□ micro-pattern on grips TBD"
+   },
+   "emissiveFactor": null,
+   "extensions": {}
+  },
+  {
+   "name": "core_black",
+   "extras": {
+    "finish": "satin"
+   },
+   "emissiveFactor": null,
+   "extensions": {}
+  },
+  {
+   "name": "touchpad",
+   "extras": {
+    "finish": "fine matte"
+   },
+   "emissiveFactor": null,
+   "extensions": {}
+  },
+  {
+   "name": "face_button",
+   "extras": {
+    "finish": "glossy, slightly translucent; engraved symbols"
+   },
+   "emissiveFactor": null,
+   "extensions": {}
+  },
+  {
+   "name": "dpad",
+   "extras": {
+    "finish": "glossy clear"
+   },
+   "emissiveFactor": null,
+   "extensions": {}
+  },
+  {
+   "name": "small_button",
+   "extras": {},
+   "emissiveFactor": null,
+   "extensions": {}
+  },
+  {
+   "name": "ps_button",
+   "extras": {
+    "finish": "glossy black, plain disc (no logo)"
+   },
+   "emissiveFactor": null,
+   "extensions": {}
+  },
+  {
+   "name": "mute_button",
+   "extras": {},
+   "emissiveFactor": null,
+   "extensions": {}
+  },
+  {
+   "name": "stick_rubber",
+   "extras": {
+    "finish": "soft rubber; knurl normal map TBD"
+   },
+   "emissiveFactor": null,
+   "extensions": {}
+  },
+  {
+   "name": "trigger_black",
+   "extras": {},
+   "emissiveFactor": null,
+   "extensions": {}
+  },
+  {
+   "name": "lightbar_left",
+   "extras": {},
+   "emissiveFactor": [
+    0.1,
+    0.25,
+    1.0
+   ],
+   "extensions": {
+    "KHR_materials_emissive_strength": {
+     "emissiveStrength": 3.0
+    }
+   }
+  },
+  {
+   "name": "lightbar_right",
+   "extras": {},
+   "emissiveFactor": [
+    0.1,
+    0.25,
+    1.0
+   ],
+   "extensions": {
+    "KHR_materials_emissive_strength": {
+     "emissiveStrength": 3.0
+    }
+   }
+  },
+  {
+   "name": "mute_led",
+   "extras": {
+    "emissive_on": [
+     1.0,
+     0.42,
+     0.08
+    ],
+    "emissive_strength": 3.0
+   },
+   "emissiveFactor": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "extensions": {}
+  },
+  {
+   "name": "player_led_0",
+   "extras": {
+    "emissive_on": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "emissive_strength": 3.0
+   },
+   "emissiveFactor": [
+    0,
+    0,
+    0
+   ],
+   "extensions": {}
+  },
+  {
+   "name": "player_led_1",
+   "extras": {
+    "emissive_on": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "emissive_strength": 3.0
+   },
+   "emissiveFactor": [
+    0,
+    0,
+    0
+   ],
+   "extensions": {}
+  },
+  {
+   "name": "player_led_2",
+   "extras": {
+    "emissive_on": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "emissive_strength": 3.0
+   },
+   "emissiveFactor": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "extensions": {
+    "KHR_materials_emissive_strength": {
+     "emissiveStrength": 3.0
+    }
+   }
+  },
+  {
+   "name": "player_led_3",
+   "extras": {
+    "emissive_on": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "emissive_strength": 3.0
+   },
+   "emissiveFactor": [
+    0,
+    0,
+    0
+   ],
+   "extensions": {}
+  },
+  {
+   "name": "player_led_4",
+   "extras": {
+    "emissive_on": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "emissive_strength": 3.0
+   },
+   "emissiveFactor": [
+    0,
+    0,
+    0
+   ],
+   "extensions": {}
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_emissive_strength"
+ ]
+}

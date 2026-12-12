@@ -1,0 +1,74 @@
+"""The "no controller" state (UX audit P1-2): a flat veil over the live pages so a missing controller never looks like
+a perfectly healthy one at rest (128 · 128, 0 %). One calm sentence, one way forward (Help). Clicks don't reach the
+dimmed page underneath."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QRect, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QPainter
+from PySide6.QtWidgets import QGraphicsOpacityEffect, QVBoxLayout, QWidget
+
+from . import theme
+from .design import Pill, eased, run
+
+OFFLINE_GRACE_MS = 2500  # at start, give the controller this long to appear before saying it isn't there
+VEIL_WAIT_MS = 900  # after a drop: a reconnect within this never shows the veil at all
+
+
+class OfflineVeil(QWidget):
+    def __init__(self, parent: QWidget, on_help) -> None:
+        super().__init__(parent)
+        self._alpha = 0.0
+        self._target = 0.0
+        self._fade = eased(self, self._set_alpha, theme.DURATION_SLOW)
+        lay = QVBoxLayout(self)
+        lay.addStretch(5)
+        self.help = Pill("Won't connect? Open Help")
+        self.help.setObjectName("secondary")
+        self.help.clicked.connect(on_help)
+        lay.addWidget(self.help, 0, Qt.AlignmentFlag.AlignHCenter)
+        self._help_fx = QGraphicsOpacityEffect(self.help)  # the button fades with the veil, never pops in ahead of it
+        self._help_fx.setOpacity(0.0)
+        self.help.setGraphicsEffect(self._help_fx)
+        lay.addStretch(4)
+        self.hide()
+
+    def _set_alpha(self, v: float) -> None:
+        self._alpha = v
+        self._help_fx.setOpacity(v)
+        if v <= 0.001 and self._target == 0.0:
+            self.hide()
+        self.update()
+
+    def set_shown(self, shown: bool, rect: QRect) -> None:
+        self.setGeometry(rect)
+        self._target = 1.0 if shown else 0.0
+        if shown:
+            if not self.isVisible():
+                self.show()
+            self.raise_()
+            run(self._fade, self._alpha, 1.0)
+        elif self.isVisible():
+            run(self._fade, self._alpha, 0.0)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        bg = QColor(theme.BG)
+        bg.setAlphaF(0.9 * self._alpha)
+        p.fillRect(self.rect(), bg)
+        r = QRectF(self.rect())
+        title = QColor(theme.TEXT)
+        title.setAlphaF(self._alpha)
+        p.setPen(title)
+        p.setFont(theme.ui_font(22, QFont.Weight.Light))
+        p.drawText(QRectF(0, r.height() * 0.36, r.width(), 32), Qt.AlignmentFlag.AlignCenter, "No controller found")
+        sub = QColor(theme.MUTED)
+        sub.setAlphaF(self._alpha)
+        p.setPen(sub)
+        p.setFont(theme.ui_font(14))
+        p.drawText(QRectF(0, r.height() * 0.36 + 40, r.width(), 22), Qt.AlignmentFlag.AlignCenter,
+                   "Plug in the USB cable, or press the PS button to connect over Bluetooth.")
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        e.accept()  # the dimmed page underneath isn't usable without a controller

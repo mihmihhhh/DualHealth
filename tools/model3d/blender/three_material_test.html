@@ -1,0 +1,130 @@
+<!doctype html>
+<!--
+  three.js material test for the Blender DualSense GLB (BLENDER_PLAN §8): does KHR_materials_transmission on the
+  face buttons look good and stay cheap in three.js? Also checks clearcoat, emissive_strength and that each light
+  node can be recoloured on its own.
+
+  Serve the repo root (or WORK_DIR) over http and open:
+    cd ~/side-projects/dualsense-3d-src/work && python3 -m http.server 8765
+    http://127.0.0.1:8765/three_material_test.html?glb=dualsense_blender_v1.glb
+  (copy this file next to the GLB; three.js is loaded from a CDN import map: needs network.)
+  Scripted: URL params tx/cc/lb/pl/mute/cam, or window.dsTest.set({...}) / await dsTest.bench(ms) / dsTest.info().
+  Keys: T = toggle transmission on the face buttons/D-pad, C = toggle clearcoat, L = cycle lightbar colour,
+        P = cycle player LEDs, M = mute LED on/off, 1-4 = camera (front / macro buttons / back label / side).
+  The HUD shows fps (averaged), draw calls and the active state; compare fps with transmission on vs off.
+  Pass criteria: symbols crisp at macro zoom, no black/opaque buttons, fps drop < 10 % on the M4, no sorting
+  artefacts against the shell. If it fails: ship clearcoat + low roughness only (build_config use_transmission=false).
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<title>DualSense GLB material test</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #07080b; color: #cfd3da; font: 12px/1.4 "IBM Plex Mono", monospace; }
+  #hud { position: fixed; left: 10px; top: 10px; white-space: pre; pointer-events: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="hud">loading…</div>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+
+const Q = new URLSearchParams(location.search);
+const url = Q.get("glb") || "dualsense_blender_v1.glb";
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;          // = Blender "Khronos PBR Neutral"
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const cam = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.002, 10);
+cam.position.set(0, 0.22, 0.30);
+const ctl = new OrbitControls(cam, renderer.domElement);
+ctl.enableDamping = true;
+
+const GLOSS = ["btn_cross", "btn_circle", "btn_square", "btn_triangle", "dpad_up", "dpad_down", "dpad_left", "dpad_right"];
+const LIGHTS = ["lightbar_left", "lightbar_right", "mute_led", "player_led_0", "player_led_1", "player_led_2", "player_led_3", "player_led_4"];
+// URL params (scripted runs): tx=0|1 cc=0|1 lb=0..3 pl=0..31 mute=0|1 cam=1..4
+let model, tx = Q.get("tx") === "1", cc = Q.get("cc") !== "0", lb = +(Q.get("lb") || 0), pl = +(Q.get("pl") ?? 4),
+    mute = Q.get("mute") === "1";
+const LB = [[0.06, 0.18, 1.0], [1, 0.1, 0.1], [0.1, 1, 0.2], [1, 1, 1]];
+const glossMats = new Map();
+
+new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(url, (g) => {
+  model = g.scene;
+  scene.add(model);
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    const node = o.parent && GLOSS.includes(o.parent.name) ? o.parent.name : o.name;
+    if (GLOSS.includes(node) || GLOSS.includes(o.name)) glossMats.set(o.material.uuid, { m: o.material, t: o.material.transmission ?? 0, c: o.material.clearcoat ?? 0 });
+  });
+  // per-light material uniqueness check
+  const seen = new Map();
+  for (const n of LIGHTS) {
+    const o = model.getObjectByName(n);
+    if (!o) { console.warn("missing light node", n); continue; }
+    o.traverse((m) => { if (m.isMesh) seen.set(m.material.uuid, (seen.get(m.material.uuid) || []).concat(n)); });
+  }
+  const shared = [...seen.values()].filter((v) => v.length > 1);
+  console.log(shared.length ? ["SHARED light materials:", shared] : "light materials: all unique");
+  apply();
+  if (CAMS[Q.get("cam")]) { cam.position.set(...CAMS[Q.get("cam")][0]); ctl.target.set(...CAMS[Q.get("cam")][1]); }
+  window.dsReady = true;
+}, undefined, (e) => { document.getElementById("hud").textContent = "load failed: " + e; });
+
+// scripted API (agent-browser eval): dsTest.set({tx:true, cam:2, ...}); await dsTest.bench(3000) -> fps
+window.dsTest = {
+  set(o) { if ("tx" in o) tx = o.tx; if ("cc" in o) cc = o.cc; if ("lb" in o) lb = o.lb; if ("pl" in o) pl = o.pl;
+           if ("mute" in o) mute = o.mute; if (CAMS[o.cam]) { cam.position.set(...CAMS[o.cam][0]); ctl.target.set(...CAMS[o.cam][1]); }
+           apply(); return { tx, cc, lb, pl, mute }; },
+  view(pos, target) { cam.position.set(...pos); ctl.target.set(...target); ctl.update(); return "ok"; },
+  bench(ms = 3000) { return new Promise((res) => { let n = 0; const t0 = performance.now();
+    const step = () => { n++; const t = performance.now(); if (t - t0 < ms) requestAnimationFrame(step);
+      else res({ fps: +(n * 1000 / (t - t0)).toFixed(1), calls: renderer.info.render.calls, tris: renderer.info.render.triangles }); };
+    requestAnimationFrame(step); }); },
+  info() { const mats = new Set(); model.traverse((o) => { if (o.isMesh) mats.add(o.material); });
+    return [...mats].map((m) => ({ name: m.name, type: m.type, transparent: m.transparent, alphaTest: m.alphaTest,
+      clearcoat: m.clearcoat ?? null, transmission: m.transmission ?? null, emissiveIntensity: m.emissiveIntensity })); },
+};
+
+function lightMat(name) { const o = model && model.getObjectByName(name); let m = null; o && o.traverse((x) => { if (x.isMesh && !m) m = x.material; }); return m; }
+function apply() {
+  for (const { m, t, c } of glossMats.values()) { m.transmission = tx ? Math.max(t, 0.35) : 0; m.clearcoat = cc ? Math.max(c, 1) : 0; m.needsUpdate = true; }
+  for (const n of ["lightbar_left", "lightbar_right"]) { const m = lightMat(n); m && m.emissive.setRGB(...LB[lb]); }
+  for (let i = 0; i < 5; i++) { const m = lightMat("player_led_" + i); m && m.emissive.setRGB(...((pl >> i) & 1 ? [1, 1, 1] : [0, 0, 0])); }
+  const mm = lightMat("mute_led"); mm && mm.emissive.setRGB(...(mute ? [1, 0.42, 0.08] : [0, 0, 0]));
+}
+const CAMS = { 1: [[0, 0.22, 0.30], [0, 0, 0]], 2: [[0.07, 0.09, 0.05], [0.049, 0.024, -0.022]],
+               3: [[0, -0.12, 0.03], [0, -0.02, -0.005]], 4: [[-0.30, 0.04, 0], [0, 0, 0]] };
+addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  if (k === "t") tx = !tx; if (k === "c") cc = !cc; if (k === "l") lb = (lb + 1) % LB.length;
+  if (k === "p") pl = (pl + 1) % 32; if (k === "m") mute = !mute;
+  if (CAMS[k]) { cam.position.set(...CAMS[k][0]); ctl.target.set(...CAMS[k][1]); }
+  apply();
+});
+addEventListener("resize", () => { cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+let frames = 0, t0 = performance.now(), fps = 0;
+renderer.setAnimationLoop(() => {
+  ctl.update();
+  renderer.render(scene, cam);
+  frames++;
+  const t = performance.now();
+  if (t - t0 > 1000) { fps = frames * 1000 / (t - t0); frames = 0; t0 = t; }
+  document.getElementById("hud").textContent =
+    `${url}\nfps ${fps.toFixed(1)}  draw calls ${renderer.info.render.calls}  tris ${renderer.info.render.triangles}\n` +
+    `transmission ${tx ? "ON" : "off"} (T)  clearcoat ${cc ? "ON" : "off"} (C)  lightbar (L)  player LEDs ${pl.toString(2).padStart(5, "0")} (P)  mute (M)\ncams 1-4`;
+});
+</script>
+</body>
+</html>

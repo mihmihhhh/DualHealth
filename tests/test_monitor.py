@@ -1,0 +1,178 @@
+"""Background tracker: settings, the app lease, and the lean report parser (no controller needed)."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+import pytest
+
+from dualsense_health.protocol.encode import RawInput, encode_usb
+
+
+@pytest.fixture(autouse=True)
+def data(tmp_path, monkeypatch):
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    return tmp_path
+
+
+def test_settings_default_off_and_roundtrip(data):
+    from dualsense_health.monitor import settings
+
+    assert settings.load()["background_tracking"] is False  # off until the user turns it on
+    settings.save("background_tracking", True)
+    assert settings.load()["background_tracking"] is True
+    assert settings.load()["reduced_motion"] is False  # other keys keep defaults
+    assert not list(data.glob("*.tmp"))
+
+
+def test_settings_corrupt_file_falls_back(data):
+    from dualsense_health.monitor import settings
+
+    (data / "settings.json").write_text("{not json")
+    assert settings.load() == settings.DEFAULTS
+
+
+def test_lease_live_dead_and_release(data):
+    from dualsense_health.monitor import lease
+
+    assert not lease.app_is_open()
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        (data / "app.lock").write_text(str(child.pid))
+        assert lease.app_is_open()  # another live process holds it
+    finally:
+        child.kill()
+        child.wait()
+    assert not lease.app_is_open()  # stale lock from a crashed app doesn't block tracking
+    lease.app_claims()
+    assert not lease.app_is_open()  # our own claim never blocks ourselves
+    lease.app_releases()
+    assert not (data / "app.lock").exists()
+
+
+def _feed(tracker, values: list[RawInput], start_seq: int = 0, skip: set[int] = frozenset(), t0: float = 1000.0):
+    """Feed reports 4 ms apart in device time and wall time, like a USB controller at 250 Hz."""
+    for i, v in enumerate(values):
+        if i in skip:
+            continue
+        rep = encode_usb(v, (start_seq + i) % 256, int(i * 0.004 * 3e6))
+        tracker._feed(rep, 1, now=t0 + i * 0.004)
+
+
+def _tracker(data):
+    from dualsense_health.monitor.tracker import Tracker
+    from dualsense_health.storage.history import HistoryStore
+
+    t = Tracker(HistoryStore(data / "history.sqlite"))
+    t.cid, t.product_id = "AA:BB:CC:DD:EE:FF", 0x0CE6
+    return t
+
+
+def test_tracker_records_presses_drops_and_rest_into_history(data):
+    t = _tracker(data)
+    idle = RawInput(left=(128, 131), right=(127, 129), battery_level=7, charging=2)
+    press = RawInput(left=(128, 131), right=(127, 129), buttons={"cross", "r1"}, battery_level=7, charging=2)
+    seq = [idle] * 400 + [press] * 10 + [idle] * 40 + [press] * 5 + [idle] * 400
+    _feed(t, seq, start_seq=250, skip={470, 471})  # wraps past 255 and drops two reports
+    t._close()
+    mins = t.store.minutes(t.cid)
+    assert len(mins) == 1
+    d = mins[0][1]
+    assert d["reports"] == len(seq) - 2 and d["dropped"] == 2
+    assert d["presses"] == {"cross": 2, "r1": 2}
+    assert (d["rest"][0]["x"], d["rest"][0]["y"]) == (128, 131) and (d["rest"][1]["x"], d["rest"][1]["y"]) == (127, 129)
+    assert d["battery"] == 7 and d["charging"] == 2 and d["transport"] == "usb"
+    assert t.store.controllers()[0]["id"] == t.cid
+
+
+def test_tracker_dpad_is_not_a_press_storm(data):
+    t = _tracker(data)
+    _feed(t, [RawInput(buttons={"dpad_up"})] * 5 + [RawInput()] * 5)
+    assert sum(t.recorder.m.presses.values()) <= 1
+
+
+def test_tracker_close_without_reports_writes_nothing(data):
+    t = _tracker(data)
+    t._close()
+    assert t.store.minutes(t.cid) == [] and t.store.controllers() == []
+
+
+def test_tracker_handover_keeps_the_battery_run_open(data):
+    """App opens → the tracker steps aside with handover=True, so the app can continue the same battery run."""
+    t = _tracker(data)
+    _feed(t, [RawInput(battery_level=6, charging=0)] * 300)
+    t._close(handover=True)
+    assert t.recorder is None
+    assert t.store.open_run(t.cid) is not None
+
+
+def test_tracker_exits_when_switched_off(data):
+    """With the setting off the process must quit at once, never touching the controller."""
+    env = {**os.environ, "DSH_DATA_DIR": str(data)}
+    r = subprocess.run([sys.executable, "-m", "dualsense_health.monitor"], env=env, timeout=10)
+    assert r.returncode == 0
+
+
+def test_autostart_enable_disable_roundtrip(data, tmp_path, monkeypatch):
+    """The Settings switch also registers/removes a login start (macOS plist / Linux .desktop here)."""
+    import plistlib
+    import sys
+
+    from dualsense_health.monitor import autostart
+
+    if sys.platform == "win32":
+        pytest.skip("registry path is exercised on the Windows run")
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.delenv("DSH_SIMULATED", raising=False)
+    assert not autostart.is_enabled()
+    assert autostart.enable() and autostart.is_enabled()
+    if sys.platform == "darwin":
+        pl = plistlib.loads(autostart._plist_path().read_bytes())
+        assert pl["ProgramArguments"][1:] == ["-m", "dualsense_health.monitor"] and pl["RunAtLoad"] is True
+        assert pl["EnvironmentVariables"] == {"DSH_DATA_DIR": str(data)}  # same settings + history at login
+        assert str(autostart._plist_path()).startswith(str(home))
+    autostart.disable()
+    assert not autostart.is_enabled()
+    autostart.disable()  # idempotent
+
+
+def test_autostart_never_registers_the_simulator(data, tmp_path, monkeypatch):
+    from dualsense_health.monitor import autostart
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
+    monkeypatch.setenv("DSH_SIMULATED", "1")
+    assert autostart.enable() is False and not autostart.is_enabled()
+
+
+def test_second_tracker_exits_while_one_runs(data):
+    """A login start and an app start must never both hold the controller."""
+    from dualsense_health.monitor import control, settings
+
+    settings.save("background_tracking", True)
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        # pretend `child` is a running tracker
+        control.pidfile().write_text(str(child.pid))
+        import psutil
+
+        orig = psutil.Process.cmdline
+        psutil.Process.cmdline = lambda self: ["python", "-m", "dualsense_health.monitor"]
+        try:
+            from dualsense_health.monitor.tracker import claim_single_instance
+
+            assert claim_single_instance() is False
+        finally:
+            psutil.Process.cmdline = orig
+    finally:
+        child.kill()
+        child.wait()
+    from dualsense_health.monitor.tracker import claim_single_instance
+
+    assert claim_single_instance() is True  # stale pid: this one takes over
+    assert control.pidfile().read_text() == str(os.getpid())

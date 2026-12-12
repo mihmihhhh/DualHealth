@@ -1,0 +1,616 @@
+"""Design components v3 (spatial suite): black stage, outline/solid pills, text navigation, crossfades, status text.
+
+Custom-painted so every state change can ease (Qt stylesheets can't animate).
+Rule: clickable = solid or outlined pill; information = plain text with a dot. Nothing else gets a box.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import (
+    Property,
+    QEasingCurve,
+    QPoint,
+    QPointF,
+    QPropertyAnimation,
+    QRectF,
+    QSize,
+    Qt,
+    QVariantAnimation,
+    Signal,
+)
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtWidgets import (
+    QGraphicsOpacityEffect,
+    QLabel,
+    QPushButton,
+    QSizePolicy,
+    QStackedWidget,
+    QWidget,
+)
+
+from . import theme
+
+EASE = QEasingCurve.Type.OutCubic  # soft attack, unhurried settle: the motion twin of the sounds (§38)
+
+
+def mix(a: str | QColor, b: str | QColor, t: float) -> QColor:
+    ca, cb = QColor(a), QColor(b)
+    t = max(0.0, min(1.0, t))
+    return QColor.fromRgbF(ca.redF() + (cb.redF() - ca.redF()) * t, ca.greenF() + (cb.greenF() - ca.greenF()) * t,
+                           ca.blueF() + (cb.blueF() - ca.blueF()) * t, ca.alphaF() + (cb.alphaF() - ca.alphaF()) * t)
+
+
+def eased(owner: QWidget, setter, duration: int = theme.DURATION_FAST) -> QVariantAnimation:
+    a = QVariantAnimation(owner, duration=duration, easingCurve=EASE)
+    a.valueChanged.connect(lambda v: setter(float(v)))
+    return a
+
+
+def run(anim: QVariantAnimation, start: float, end: float) -> None:
+    anim.stop()
+    anim.setStartValue(start)
+    anim.setEndValue(end)
+    anim.start()
+
+
+class _Echo:
+    """The visual reverb tail (§38): a press leaves a soft afterglow that decays over theme.ECHO ms."""
+
+    def __init__(self, owner: QWidget) -> None:
+        self.value = 0.0
+        self._owner = owner
+        self._anim = QVariantAnimation(owner, duration=theme.ECHO, easingCurve=QEasingCurve.Type.OutCubic,
+                                       startValue=1.0, endValue=0.0)
+        self._anim.valueChanged.connect(self._set)
+
+    def _set(self, v) -> None:
+        self.value = float(v)
+        self._owner.update()
+
+    def ring(self) -> None:
+        self._anim.stop()
+        self._anim.start()
+
+
+KEYBOARD_REASONS = (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason,
+                    Qt.FocusReason.ShortcutFocusReason)
+
+
+def note_focus(widget: QWidget, e) -> None:
+    """Remember whether focus arrived from the keyboard; only then is the ring drawn."""
+    widget._kbd_focus = e.reason() in KEYBOARD_REASONS
+    widget.update()
+
+
+def focus_ring(p: QPainter, rect: QRectF, radius: float, widget: QWidget) -> None:
+    """Keyboard focus, drawn flat: the outline turns accent. Only when focus came from the keyboard, so mouse use and
+    the window's initial focus stay calm."""
+    if widget.hasFocus() and getattr(widget, "_kbd_focus", False):
+        p.setPen(QPen(QColor(theme.ACCENT), 1.6))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(rect.adjusted(0.8, 0.8, -0.8, -0.8), radius, radius)
+
+
+class Stage(QWidget):
+    """Pitch black (or pure white): the empty space the 3D controller will float in."""
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        QPainter(self).fillRect(self.rect(), QColor(theme.BG))
+
+
+def glow(p: QPainter, centre: QPointF, radius: float, colour: str | QColor, strength: float = 0.35) -> None:
+    """Soft light point (used for live dots and the orbit core)."""
+    c = QColor(colour)
+    g = QRadialGradient(centre, radius)
+    c.setAlphaF(strength)
+    g.setColorAt(0.0, c)
+    c2 = QColor(c)
+    c2.setAlphaF(0.0)
+    g.setColorAt(1.0, c2)
+    p.save()
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(g)
+    p.drawEllipse(centre, radius, radius)
+    p.restore()
+
+
+def _sound(name: str) -> None:
+    from ..sound import play
+
+    play(name)
+
+
+def glass(p: QPainter, rect: QRectF, strength: float = 1.0) -> None:
+    """A flat, see-through pill: one even translucent tint, no sheen, no edge, no shadow (the flat PS5 language).
+    The stage's light and dust show through it."""
+    dark = theme.MODE == "dark"
+    radius = rect.height() / 2
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(255, 255, 255, round(16 * strength)) if dark else QColor(0, 0, 0, round(10 * strength)))
+    p.drawRoundedRect(rect, radius, radius)
+
+
+def contact_shadow(p: QPainter, centre: QPointF, width: float, height: float, strength: float = 1.0) -> None:
+    """Kept for older widgets; in the black stage a 'shadow' is a faint floor line of light."""
+    c = QColor(theme.HAIRLINE)
+    p.save()
+    p.setPen(QPen(c, 1))
+    p.drawLine(QPointF(centre.x() - width * 0.35, centre.y()), QPointF(centre.x() + width * 0.35, centre.y()))
+    p.restore()
+
+
+# ---------------------------------------------------------------------------------------------- pill
+class Pill(QPushButton):
+    """objectName '' → primary (solid ink); 'secondary' / 'ghost' → hairline outline. Hover and press ease."""
+
+    def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self.clicked.connect(lambda: _sound('select'))
+        self._hover = 0.0
+        self._press = 0.0
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFont(theme.ui_font(13, QFont.Weight.Medium))
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self._ha = eased(self, self._set_hover, theme.DURATION)
+        self._pa = eased(self, self._set_press, 140)
+        self._echo = _Echo(self)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+
+    def _set_hover(self, v: float) -> None:
+        self._hover = v
+        self.update()
+
+    def _set_press(self, v: float) -> None:
+        self._press = v
+        self.update()
+
+    def enterEvent(self, e) -> None:  # noqa: N802
+        run(self._ha, self._hover, 1.0)
+        super().enterEvent(e)
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        run(self._ha, self._hover, 0.0)
+        super().leaveEvent(e)
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        run(self._pa, self._press, 1.0)
+        super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        run(self._pa, self._press, 0.0)
+        if self.rect().contains(e.position().toPoint()):
+            self._echo.ring()
+        super().mouseReleaseEvent(e)
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.isEnabled():
+            self._echo.ring()
+            self.click()  # Enter works like Space for keyboard users
+            return
+        if e.key() == Qt.Key.Key_Space:
+            self._echo.ring()
+        super().keyPressEvent(e)
+
+    def focusInEvent(self, e) -> None:  # noqa: N802
+        super().focusInEvent(e)
+        note_focus(self, e)
+
+    def focusOutEvent(self, e) -> None:  # noqa: N802
+        super().focusOutEvent(e)
+        self.update()
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 48, 40)  # 40 px: a comfortable target
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return self.sizeHint()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        s = 1.0 - 0.03 * self._press  # 0.97 at the bottom of a press: felt, not seen
+        p.translate(r.center())
+        p.scale(s, s)
+        p.translate(-r.center())
+        alpha = 1.0 if self.isEnabled() else 0.35
+        echo = self._echo.value
+        if self.objectName() in ("secondary", "ghost"):
+            fill = mix(theme.HOVER_FILL, theme.OUTLINE, 0.6 * echo)
+            fill.setAlphaF(max(self._hover, echo) * alpha)
+            pen = mix(mix(theme.OUTLINE, theme.OUTLINE_HOVER, self._hover), theme.TEXT, 0.5 * echo)
+            pen.setAlphaF(alpha)
+            p.setPen(QPen(pen, 1))
+            p.setBrush(fill)
+            fg = QColor(theme.TEXT)
+        else:
+            bg = mix(theme.PRIMARY_BG, theme.PRIMARY_HOVER, max(self._hover, echo))
+            bg.setAlphaF(alpha)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(bg)
+            fg = QColor(theme.PRIMARY_FG)
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        focus_ring(p, r, r.height() / 2, self)
+        fg.setAlphaF(alpha)
+        p.setPen(fg)
+        p.setFont(self.font())
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, self.text())
+
+
+class RoundButton(QPushButton):
+    """Hairline circle with a small drawn icon (top-right controls)."""
+
+    def __init__(self, icon: str, tooltip: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.clicked.connect(lambda: _sound('select'))
+        self.icon_name = icon
+        self.setToolTip(tooltip)
+        self.setAccessibleName(tooltip)
+        self.setFixedSize(40, 40)  # a comfortable target, same height as the navigation beside it
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self._hover = 0.0
+        self._ha = eased(self, lambda v: (setattr(self, "_hover", v), self.update()), theme.DURATION)
+        self._echo = _Echo(self)
+        self.clicked.connect(self._echo.ring)
+
+    def focusInEvent(self, e) -> None:  # noqa: N802
+        super().focusInEvent(e)
+        note_focus(self, e)
+
+    def enterEvent(self, e) -> None:  # noqa: N802
+        run(self._ha, self._hover, 1.0)
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        run(self._ha, self._hover, 0.0)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        on = self.isChecked()  # the page this button opens is showing: outline in ink, like the lit nav item
+        p.setPen(QPen(QColor(theme.TEXT) if on else mix(theme.OUTLINE, theme.OUTLINE_HOVER, self._hover), 1))
+        fill = mix(theme.HOVER_FILL, theme.OUTLINE, 0.6 * self._echo.value)
+        fill.setAlphaF(max(self._hover, self._echo.value, 0.6 if on else 0.0))
+        p.setBrush(fill)
+        p.drawEllipse(r)
+        if self.hasFocus() and getattr(self, "_kbd_focus", False):
+            p.setPen(QPen(QColor(theme.ACCENT), 1.6))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(r.adjusted(0.8, 0.8, -0.8, -0.8))
+        c = r.center()
+        p.setPen(QPen(QColor(theme.TEXT), 1.2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        if self.icon_name == "theme":  # half moon: dark/light
+            p.drawEllipse(c, 6.5, 6.5)
+            path = QPainterPath()
+            path.moveTo(c.x(), c.y() - 6.5)
+            path.arcTo(QRectF(c.x() - 6.5, c.y() - 6.5, 13, 13), 90, 180)
+            path.closeSubpath()
+            p.setBrush(QColor(theme.TEXT))
+            p.drawPath(path)
+        elif self.icon_name == "help":  # question mark
+            f = theme.ui_font(15, QFont.Weight.Medium)
+            p.setFont(f)
+            p.setPen(QColor(theme.TEXT))
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, "?")
+        elif self.icon_name == "settings":  # two sliders
+            for dy, kx in ((-3.5, -2.5), (3.5, 2.5)):
+                y = c.y() + dy
+                p.drawLine(QPointF(c.x() - 7, y), QPointF(c.x() + 7, y))
+                p.setBrush(QColor(theme.BG))
+                p.drawEllipse(QPointF(c.x() + kx, y), 2.4, 2.4)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+
+
+# ------------------------------------------------------------------------------------- text nav
+class TextNav(QWidget):
+    """Section names on a flat see-through pill. The active one sits in a slightly stronger flat tint that glides
+    between names; a name is lit by how much of the tint is under it, so the ink travels with the pill instead of
+    jumping ahead of it. An index past the items (a corner-button page) lights nothing."""
+
+    changed = Signal(int)
+    GAP = 8  # between the inner pills
+    PAD = 4  # glass edge → inner pill
+    INNER_X = 14  # inner pill padding around a name
+    HEIGHT = 40  # same as the round buttons beside it; a comfortable target
+
+    def __init__(self, items: list[str], parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.items = items
+        self.index = 0
+        self._hover = -1
+        self.full_items = list(items)
+        self.density = -1
+        self.setMouseTracking(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)  # arrows move between sections once focused
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.set_density(0)
+        self._x = self._left(0)
+        self._w = float(self._widths[0])
+        self._ind = 1.0  # inner pill visibility
+        self._ind_from = 1.0
+        self._from = (self._x, self._w)
+        self._to = (self._x, self._w)
+        self._anim = QPropertyAnimation(self, b"marker", self, duration=theme.DURATION_SLOW, easingCurve=EASE)
+        self._fade = QVariantAnimation(self, duration=theme.DURATION, easingCurve=EASE, startValue=0.0, endValue=1.0)
+        self._fade.valueChanged.connect(self._fade_step)
+
+    # density: 0 roomy, 1 tighter, 2 narrow window (shorter names). The window picks it from its width.
+    DENSITY = ((11, 14, 8), (10.5, 11, 4), (10, 9, 2))  # label size, inner padding, gap
+    SHORT = {"Sound & light": "Sound", "Touch & motion": "Motion"}
+
+    def width_for(self, level: int) -> int:
+        size, inner, gap = self.DENSITY[level]
+        fm = QFontMetrics(theme.label_font(size))
+        names = [self.SHORT.get(t, t) if level >= 2 else t for t in self.full_items]
+        return sum(fm.horizontalAdvance(t.upper()) + 2 * inner for t in names) + gap * (len(names) - 1) + 2 * self.PAD
+
+    def set_density(self, level: int) -> None:
+        if level == self.density:
+            return
+        self.density = level
+        size, self.INNER_X, self.GAP = self.DENSITY[level]
+        self.items = [self.SHORT.get(t, t) if level >= 2 else t for t in self.full_items]
+        self.font_ = theme.label_font(size)
+        self.setFont(self.font_)
+        fm = QFontMetrics(self.font_)
+        self._widths = [fm.horizontalAdvance(t.upper()) + 2 * self.INNER_X for t in self.items]
+        self.setFixedSize(sum(self._widths) + self.GAP * (len(self.items) - 1) + 2 * self.PAD, self.HEIGHT)
+        if hasattr(self, "_anim") and self.index < len(self.items):  # snap the lit pill to its new slot
+            self._anim.stop()
+            self._x, self._w = self._left(self.index), float(self._widths[self.index])
+            self._from = self._to = (self._x, self._w)
+        self.update()
+
+    def _left(self, i: int) -> float:
+        return self.PAD + sum(self._widths[:i]) + self.GAP * i
+
+    # marker = 0..1 progress of the inner pill from its old slot to the new one (position AND width)
+    def get_marker(self) -> float:
+        return 0.0
+
+    def set_marker(self, t: float) -> None:
+        (x0, w0), (x1, w1) = self._from, self._to
+        self._x, self._w = x0 + (x1 - x0) * t, w0 + (w1 - w0) * t
+        self.update()
+
+    marker = Property(float, get_marker, set_marker)
+
+    def _fade_step(self, v) -> None:
+        target = 1.0 if self.index < len(self.items) else 0.0
+        self._ind = self._ind_from + (target - self._ind_from) * float(v)
+        self.update()
+
+    def _lit(self, i: int) -> float:
+        """0..1: how much of name i the active tint covers (times the tint's own visibility)."""
+        left, width = self._left(i), self._widths[i]
+        overlap = min(left + width, self._x + self._w) - max(left, self._x)
+        return max(0.0, min(1.0, overlap / width)) * self._ind
+
+    def select(self, i: int, emit: bool = True, quiet: bool = False) -> None:
+        """quiet: no move sound (the caller already made one, e.g. a button that navigates)."""
+        if i == self.index and emit:
+            return
+        self.index = i
+        if i < len(self.items):
+            self._anim.stop()
+            if self._ind < 0.05:  # coming back from a corner page: appear in place, don't glide from the old slot
+                self._x, self._w = self._left(i), float(self._widths[i])
+            self._from = (self._x, self._w)
+            self._to = (self._left(i), float(self._widths[i]))
+            if theme.REDUCED_MOTION:  # no glide: the tint fades out here and in there
+                self._x, self._w = self._to
+                self._from = self._to
+            self._anim.setStartValue(0.0)
+            self._anim.setEndValue(1.0)
+            self._anim.start()
+        self._fade.stop()
+        self._ind_from = self._ind
+        self._fade.start()
+        if emit:
+            if not quiet:
+                _sound("move")
+            self.changed.emit(i)
+
+    def _hit(self, x: float) -> int:
+        for i in range(len(self.items)):
+            if self._left(i) - self.GAP / 2 <= x <= self._left(i) + self._widths[i] + self.GAP / 2:
+                return i
+        return -1
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        h = self._hit(e.position().x())
+        if h != self._hover:
+            self._hover = h
+            self.update()
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        self._hover = -1
+        self.update()
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        h = self._hit(e.position().x())
+        if h >= 0:
+            self.select(h)
+
+    def focusInEvent(self, e) -> None:  # noqa: N802
+        super().focusInEvent(e)
+        note_focus(self, e)
+
+    def focusOutEvent(self, e) -> None:  # noqa: N802
+        super().focusOutEvent(e)
+        self.update()
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        last = len(self.items) - 1
+        if e.key() == Qt.Key.Key_Right:
+            self.select(min(self.index + 1, last))
+        elif e.key() == Qt.Key.Key_Left:
+            self.select(max(min(self.index, last + 1) - 1, 0))
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect())
+        glass(p, r)
+        focus_ring(p, r, r.height() / 2, self)
+        dark = theme.MODE == "dark"
+        inner_h = r.height() - 2 * self.PAD
+        if self._ind > 0.01:  # the active section: the same flat tint, a step stronger; no edge, no lift
+            pill = QRectF(self._x, self.PAD, self._w, inner_h)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, round(24 * self._ind)) if dark else QColor(0, 0, 0, round(14 * self._ind)))
+            p.drawRoundedRect(pill, inner_h / 2, inner_h / 2)
+        p.setFont(self.font_)
+        for i, t in enumerate(self.items):
+            lit = max(self._lit(i), 0.45 if i == self._hover else 0.0)
+            p.setPen(mix(theme.SUBTLE, theme.TEXT, lit))  # inactive names stay readable (≥ 4.5:1)
+            p.drawText(QRectF(self._left(i), 0, self._widths[i], r.height()), Qt.AlignmentFlag.AlignCenter, t.upper())
+
+
+# ---------------------------------------------------------------------------------------- crossfade
+class FadeStack(QStackedWidget):
+    """Pages crossfade: the old page's snapshot fades out while the new one fades in and settles 10 px upward.
+    A new change while one is still running first lands the running one (fast arrow-key presses never grab a
+    half-faded, half-moved page or stack snapshots)."""
+
+    _settle = None  # lands the transition in flight
+
+    def setCurrentIndex(self, index: int) -> None:  # noqa: N802
+        if index == self.currentIndex():
+            return
+        if self._settle is not None:
+            self._settle()
+        old = self.currentWidget()
+        if old is None or not self.isVisible():
+            super().setCurrentIndex(index)
+            return
+        snap = QLabel(self)
+        snap.setPixmap(old.grab())
+        snap.setGeometry(old.geometry())
+        snap.show()
+        super().setCurrentIndex(index)
+        new = self.currentWidget()
+        snap.raise_()
+        eff_old = QGraphicsOpacityEffect(snap)
+        snap.setGraphicsEffect(eff_old)
+        eff_new = QGraphicsOpacityEffect(new)
+        eff_new.setOpacity(0.0)  # an effect starts at 1: without this the new page flashes in for one frame
+        new.setGraphicsEffect(eff_new)
+        geo = new.geometry()
+        rise = 0 if theme.REDUCED_MOTION else 10  # reduced motion: a plain dissolve
+        a = QVariantAnimation(self, duration=theme.DURATION_SLOW, easingCurve=EASE, startValue=0.0, endValue=1.0)
+
+        def step(v) -> None:
+            v = float(v)
+            eff_new.setOpacity(v)
+            eff_old.setOpacity(1.0 - min(1.0, v * 1.6))
+            new.move(geo.x(), geo.y() + int(rise * (1 - v)))
+
+        def settle() -> None:
+            self._settle = None
+            a.stop()
+            new.setGraphicsEffect(None)
+            new.move(geo.topLeft())
+            snap.deleteLater()
+            a.deleteLater()
+
+        self._settle = settle
+        a.valueChanged.connect(step)
+        a.finished.connect(settle)
+        a.start()
+
+
+def fade_in(widget: QWidget, duration: int = theme.DURATION) -> None:
+    eff = QGraphicsOpacityEffect(widget)
+    eff.setOpacity(0.0)  # never one full-opacity frame before the animation's first tick
+    widget.setGraphicsEffect(eff)
+    anim = QPropertyAnimation(eff, b"opacity", widget, duration=duration, startValue=0.0, endValue=1.0,
+                              easingCurve=EASE)
+    anim.finished.connect(lambda: widget.setGraphicsEffect(None))
+    anim.start()
+
+
+def fade_out(widget: QWidget, duration: int = theme.DURATION, then=None) -> None:
+    """The mirror of fade_in: fade to nothing, hide, then call `then` (if given)."""
+    eff = QGraphicsOpacityEffect(widget)
+    widget.setGraphicsEffect(eff)
+    anim = QPropertyAnimation(eff, b"opacity", widget, duration=duration, startValue=1.0, endValue=0.0,
+                              easingCurve=EASE)
+
+    def done() -> None:
+        widget.hide()
+        widget.setGraphicsEffect(None)
+        if then is not None:
+            then()
+
+    anim.finished.connect(done)
+    anim.start()
+
+
+# ------------------------------------------------------------------------------------------- status
+class Chip(QLabel):
+    """Status, not a control: a small light point + text, straight on the stage."""
+
+    def __init__(self, text: str = "", verdict: str = "", parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.verdict = verdict
+        self.setFont(theme.ui_font(12))
+        self.set(text, verdict)
+
+    def set(self, text: str, verdict: str = "") -> None:
+        self.verdict = verdict
+        self.setText(text)
+        self.setVisible(bool(text))
+        self.setFixedSize(self.fontMetrics().horizontalAdvance(text) + (20 if verdict else 4), 22)
+        fade_in(self, theme.DURATION)
+        self.update()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect())
+        x = 2.0
+        if self.verdict == "todo":  # a check not done yet: hollow point, so it reads as a to-do, not a result
+            p.setPen(QPen(QColor(theme.MUTED), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(QPointF(6, r.center().y()), 2.8, 2.8)
+            x = 17.0
+        elif self.verdict:
+            col = theme.VERDICT_COLOURS.get(self.verdict, theme.MUTED)
+            glow(p, QPointF(6, r.center().y()), 7, col, 0.35)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(col))
+            p.drawEllipse(QPointF(6, r.center().y()), 2.6, 2.6)
+            x = 17.0
+        p.setPen(QColor(theme.TEXT if self.verdict not in ("", "todo") else theme.MUTED))
+        p.setFont(self.font())
+        p.drawText(QRectF(x, 0, r.width() - x, r.height()), Qt.AlignmentFlag.AlignVCenter, self.text())
+
+
+class StepDots(QWidget):
+    def __init__(self, count: int = 4, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.count, self.current = count, 0
+        self.setFixedSize(count * 14, 8)
+
+    def set(self, current: int, count: int | None = None) -> None:
+        if count is not None:
+            self.count = count
+            self.setFixedSize(count * 14, 8)
+        self.current = current
+        self.update()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        for i in range(self.count):
+            p.setBrush(QColor(theme.INK if i <= self.current else theme.FAINT))
+            p.drawEllipse(QPointF(4 + i * 14, 4), 2.5, 2.5)
+
+
+__all__ = ["Chip", "FadeStack", "Pill", "QPoint", "RoundButton", "Stage", "StepDots", "TextNav", "glass",
+           "contact_shadow", "eased", "fade_in", "glow", "mix", "run"]

@@ -1,0 +1,529 @@
+"""Main window: one empty stage, chrome in the four corners (as in the inspiration video), pages fade in the middle.
+
+┌───────────────────────────────────────────────────────────┐
+│ DualSense                                          (◐)    │
+│ Wireless Controller · USB · 90–100%                      │
+│                                                           │
+│                  [ page hero, centred ]                   │
+│                                                           │
+│ hint                ◯ ◯ ◯ ◯ ◯ ◯          [page actions]   │
+│                        Sticks                             │
+└───────────────────────────────────────────────────────────┘
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import time
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QShortcut
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QScrollArea,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..storage import registry
+from . import theme
+from .ambient import AmbientStage
+from .brand import APP_NAME, BrandMark
+from .design import FadeStack, RoundButton, TextNav, fade_in
+from .hub import ControllerHub
+from .notice import NoticeBar, NoticeWatcher
+from .offline import OFFLINE_GRACE_MS, VEIL_WAIT_MS, OfflineVeil
+from .pages.audio_lights import AudioLightsPage
+from .pages.buttons import ButtonsPage
+from .pages.dashboard import DashboardPage
+from .pages.haptics import HapticsPage
+from .pages.history import HistoryPage
+from .pages.sensors import SensorsPage
+from .pages.settings_page import SettingsPage
+from .pages.sticks import SticksPage
+from .pages.triggers import TriggersPage
+from .pages.troubleshoot import TroubleshootPage
+from .register import RegisterSheet
+
+PAGES = ("Overview", "Sticks", "Buttons", "Triggers", "Haptics", "Sound & light", "Touch & motion", "History", "Help",
+         "Settings")
+CORNER = ("Help", "Settings")  # opened from the round buttons top right, not the section names
+NOTICE_ROW = 46  # the health note's own row under the navigation
+MIN_HEIGHT = 600
+# window chrome per density (§40): 0 = roomy (≥ 1240 px wide), 1 = tighter, 2 = narrow (shorter nav names)
+DENSITY = ({"margin": 44, "top": 34, "bottom": 28, "side": 180},
+           {"margin": 32, "top": 26, "bottom": 22, "side": 150},
+           {"margin": 20, "top": 20, "bottom": 16, "side": 140})
+SIDE_W = 180  # brand (left) and round buttons (right) frame the centred nav; the window never squeezes below them
+
+
+class _MoreBelow(QWidget):
+    """A soft fade at the bottom edge of a page that scrolls: there is more below (no hard cut-off)."""
+
+    def __init__(self, area: QScrollArea) -> None:
+        super().__init__(area)
+        self.area = area
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        bar = area.verticalScrollBar()
+        bar.valueChanged.connect(lambda _v: self.sync())
+        bar.rangeChanged.connect(lambda _a, _b: self.sync())
+
+    def sync(self) -> None:
+        bar = self.area.verticalScrollBar()
+        vp = self.area.viewport().geometry()
+        self.setGeometry(vp.left(), vp.bottom() - 40, vp.width(), 41)
+        self.setVisible(bar.maximum() > 0 and bar.value() < bar.maximum())
+        self.raise_()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        from PySide6.QtGui import QLinearGradient, QPainter
+
+        p = QPainter(self)
+        g = QLinearGradient(0, 0, 0, self.height())
+        edge = QColor(theme.BG)
+        edge.setAlphaF(0.0)
+        g.setColorAt(0.0, edge)
+        g.setColorAt(1.0, QColor(theme.BG))
+        p.fillRect(self.rect(), g)
+
+
+class _FitArea(QScrollArea):
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.more.sync()
+
+
+def fit(page: QWidget) -> QScrollArea:
+    """A page in a frameless, transparent scroll area: it fills the space normally and scrolls only when the window
+    is too short for it (never squashed or clipped), with a soft fade where more is below."""
+    area = _FitArea()
+    area.setWidgetResizable(True)
+    area.setFrameShape(QFrame.Shape.NoFrame)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    area.setWidget(page)
+    area.viewport().setAutoFillBackground(False)
+    area.setStyleSheet("QScrollArea { background: transparent; }")
+    area.more = _MoreBelow(area)
+    return area
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, simulate: str | None = None) -> None:
+        super().__init__()
+        self.setWindowTitle(APP_NAME + (f"  ·  simulated: {simulate}" if simulate else ""))
+        if simulate is None:
+            from ..monitor import lease
+
+            lease.app_claims()  # the background tracker (if on) releases the controller for us
+            from ..monitor import control, settings
+
+            if settings.load()["background_tracking"] and not control.running_pid():
+                control.start()  # waits quietly while this window is open, takes over when it closes
+        self.hub = ControllerHub(self, simulate=simulate)
+
+        stage = AmbientStage()
+        self.stage = stage
+        theme.REDUCED_MOTION = stage.reduced_motion
+        root = QVBoxLayout(stage)
+        root.setContentsMargins(44, 34, 44, 28)
+        root.setSpacing(0)
+        self.root = root
+
+        # top-left: name + live status line; top-right: round buttons
+        top = QHBoxLayout()
+        brand_w = QWidget()
+        brand_w.setFixedWidth(SIDE_W)
+        brand = QVBoxLayout(brand_w)
+        brand.setContentsMargins(0, 0, 0, 0)
+        brand.setSpacing(4)
+        self.title = BrandMark()  # the DualSense outline + "DualHealth" (§41)
+        self.subtitle = QLabel("Looking for a controller…")
+        self.subtitle.setObjectName("subtitle")
+        brand.addWidget(self.title)
+        brand.addWidget(self.subtitle)
+        self.brand_w = brand_w
+        top.addWidget(brand_w, 0, Qt.AlignmentFlag.AlignTop)
+        top.addStretch(1)
+        self.nav = TextNav([p for p in PAGES if p not in CORNER])
+        self.nav.changed.connect(self.show_page)
+        top.addWidget(self.nav, 0, Qt.AlignmentFlag.AlignTop)
+        top.addStretch(1)
+        self.theme_btn = RoundButton("theme", "Light / dark")
+        self.theme_btn.clicked.connect(self.toggle_theme)
+        self.corner_btns = {}
+        right = QHBoxLayout()
+        right.setContentsMargins(0, 0, 0, 0)  # the round buttons line up with the glass nav
+        right.setSpacing(10)
+        right.addStretch(1)
+        for name, icon in (("Help", "help"), ("Settings", "settings")):
+            b = RoundButton(icon, name)
+            b.setCheckable(True)
+            b.clicked.connect(lambda _c=False, n=name: self.go(n))
+            self.corner_btns[name] = b
+            right.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
+        right.addWidget(self.theme_btn, 0, Qt.AlignmentFlag.AlignTop)
+        right_w = QWidget()
+        right_w.setLayout(right)
+        right_w.setFixedWidth(SIDE_W)
+        self.right_w = right_w
+        top.addWidget(right_w, 0, Qt.AlignmentFlag.AlignTop)
+        root.addLayout(top)
+        # the health note has its own row under the navigation (never on top of a page's text; the page doesn't
+        # move when a note appears)
+        self.notice_slot = QWidget()
+        self.notice_slot.setFixedHeight(NOTICE_ROW)
+        root.addWidget(self.notice_slot)
+
+        # pages
+        self.stack = FadeStack()
+        self.pages = [DashboardPage(self.hub), SticksPage(self.hub), ButtonsPage(self.hub), TriggersPage(self.hub),
+                      HapticsPage(self.hub), AudioLightsPage(self.hub), SensorsPage(self.hub), HistoryPage(self.hub),
+                      TroubleshootPage(self.hub, self.go),
+                      SettingsPage(self.hub, self.set_theme, self.set_reduced_motion)]
+        for page in self.pages:
+            self.stack.addWidget(fit(page))  # a page that can't fit a short window scrolls instead of squashing
+        root.addWidget(self.stack, 1)
+        self.bottom_gap = QWidget()
+        self.bottom_gap.setFixedHeight(14)
+        root.addWidget(self.bottom_gap)
+
+        # bottom: hint (left) · swatch nav (centre) · page actions (right)
+        bottom = QHBoxLayout()
+        self.hints = QStackedWidget()
+        self.actions = QStackedWidget()
+        for page in self.pages:
+            hint = getattr(page, "hint", None) or QLabel("")
+            hint.setObjectName("faint")
+            hint.setWordWrap(True)
+            self.hints.addWidget(hint)
+            self.actions.addWidget(getattr(page, "actions", None) or QWidget())
+        # the hint takes what's left (up to 360 px); the actions always get the room their pills need
+        self.hints.setMaximumWidth(360)
+        self.hints.setMinimumWidth(180)
+        self.actions.setMinimumWidth(max(self.actions.widget(i).sizeHint().width()
+                                         for i in range(self.actions.count())))
+        bottom.addWidget(self.hints, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft)
+        bottom.addStretch(1)
+        bottom.addWidget(self.actions, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignRight)
+        root.addLayout(bottom)
+        self.setCentralWidget(stage)
+
+        for i in range(min(len(PAGES), 9)):
+            QShortcut(f"Ctrl+{i + 1}", self, activated=lambda i=i: self.nav.select(i))
+        QShortcut("Ctrl+,", self, activated=lambda: self.go("Settings"))
+        QShortcut("Ctrl+M", self, activated=self.toggle_all_sound)
+        QShortcut("Esc", self, activated=lambda: self.notice.close_by_user())
+
+        # one quiet line under the navigation when the health history shows something new (health/notices.py)
+        stage.notice_anchor = self._notice_anchor
+        self.notice = NoticeBar(stage)
+        self.notice.view.connect(lambda: self.go("History"))
+        self.notices = NoticeWatcher(self.hub, self)
+        self.notices.found.connect(self.notice.show_notices)
+        self.pages[PAGES.index("Settings")].notes.toggled.connect(
+            lambda on: None if on else self.notice.dismiss(acknowledge=False))
+        self.hub.connected.connect(lambda _info: QTimer.singleShot(3000, self.notices.check))
+
+        self.hub.connected.connect(self._on_connected)
+        self.hub.disconnected.connect(lambda r: self.subtitle.setText("Not connected"))
+        self.offline = OfflineVeil(stage, lambda: self.go("Help"))
+        self.register = RegisterSheet(stage)  # first connection of a controller: optional registration (§23, §41)
+        self.register.done.connect(self._after_register)
+        self.hub.connected.connect(lambda _i: self._set_offline(False))
+        self.hub.disconnected.connect(lambda _r: self._set_offline(True))
+        QTimer.singleShot(OFFLINE_GRACE_MS, lambda: self._set_offline(self.hub.ds is None, wait=False))
+        self.hub.error.connect(self.subtitle.setText)
+        self.hub.state.connect(self._on_state)
+        self._transport = ""
+        self.setMinimumSize(*self.minimum_for())
+        self.resize(*initial_size(self.minimumSize().toTuple()))
+        self.hub.start()
+
+        from ..monitor import settings as app_settings
+        from ..sound import player
+
+        cfg = app_settings.load()
+        self.sound = player()
+        self._bloom_targets = [brand_w, self.nav, right_w, self.stack, self.hints, self.actions]
+        self._intro_due = (cfg.get("intro", True) and not self.stage.reduced_motion
+                           and (simulate is None or os.environ.get("DSH_INTRO") == "1"))
+        # the opening titles bring their own music; without them, a soft bloom as the app opens
+        self.sound.start(cfg["sounds"], cfg["music"], intro="intro" if self._intro_due else True)
+        from .activity import activity
+
+        activity().watch(self)  # §44: one answer to "is anyone looking?" for everything that animates or plays
+        activity().changed.connect(self._on_activity)
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        if not getattr(self, "_bloomed", False):
+            self._bloomed = True
+            if self._intro_due:
+                from .intro import IntroOverlay
+
+                self.intro = IntroOverlay(self.stage)
+                self._hide_chrome()  # under the titles; it blooms in as they leave
+                self.intro.revealing.connect(lambda: self._bloom(delay_ms=0))
+                self.intro.finished.connect(lambda: setattr(self, "intro", None))
+                self.intro.start()
+            else:
+                self._bloom()
+
+    def _on_activity(self, level: str) -> None:
+        from .activity import FRONT
+
+        self.sound.set_active(level == FRONT)
+
+    def _hide_chrome(self) -> None:
+        from PySide6.QtWidgets import QGraphicsOpacityEffect
+
+        for w in self._bloom_targets:
+            eff = QGraphicsOpacityEffect(w)
+            eff.setOpacity(0.0)
+            w.setGraphicsEffect(eff)
+
+    def _bloom(self, delay_ms: int = 350) -> None:
+        """The app opening, in step with the opening sound: the space fades up, then the brand, the navigation,
+        the corner buttons, the page and its actions arrive one after another (soft, ~100 ms apart). Nothing
+        moves with reduced motion on."""
+        if self.stage.reduced_motion:
+            for w in self._bloom_targets:
+                w.setGraphicsEffect(None)
+            return
+        from PySide6.QtCore import QEasingCurve, QPropertyAnimation
+        from PySide6.QtWidgets import QGraphicsOpacityEffect
+
+        for k, w in enumerate(self._bloom_targets):
+            eff = QGraphicsOpacityEffect(w)
+            eff.setOpacity(0.0)
+            w.setGraphicsEffect(eff)
+            anim = QPropertyAnimation(eff, b"opacity", w, duration=int(theme.BLOOM * 0.6), startValue=0.0,
+                                      endValue=1.0, easingCurve=QEasingCurve.Type.OutCubic)
+            anim.finished.connect(lambda w=w: w.setGraphicsEffect(None))
+            QTimer.singleShot(delay_ms + 110 * k, anim.start)
+
+    def toggle_all_sound(self) -> None:
+        """Ctrl+M: everything quiet in one go (or back on); the Settings switches follow."""
+        page = self.pages[PAGES.index("Settings")]
+        on = not (page.sounds.on or page.music.on)
+        for switch in (page.sounds, page.music):
+            if switch.on != on:
+                switch.set_on(on, emit=True)
+
+    def _notice_anchor(self) -> tuple[float, float]:
+        slot = self.notice_slot.mapTo(self.stage, self.notice_slot.rect().topLeft())
+        return self.stage.width() / 2, slot.y() + (NOTICE_ROW - self.notice.height()) / 2
+
+    # ------------------------------------------------------------------------------------------ sizing
+    def _needs(self, level: int) -> int:
+        """Width the top row needs at a density: brand · gap · nav · gap · round buttons, plus the margins."""
+        m = DENSITY[level]
+        return self.nav.width_for(level) + 2 * m["side"] + 2 * m["margin"] + 2 * 16
+
+    def minimum_for(self) -> tuple[int, int]:
+        """The smallest window where nothing overlaps: the narrow layout's chrome, and a page area that still shows
+        a whole hero (pages scroll below that)."""
+        return self._needs(len(DENSITY) - 1), MIN_HEIGHT
+
+    def apply_density(self, width: int, height: int) -> None:
+        """Roomy on big windows, tighter on small ones (§40). Chosen by width; short windows also trim vertical
+        margins."""
+        level = next((k for k in range(len(DENSITY)) if self._needs(k) <= width), len(DENSITY) - 1)
+        m = DENSITY[level]
+        short = height < 720
+        top, bottom = (16, 14) if short else (m["top"], m["bottom"])
+        self.root.setContentsMargins(m["margin"], top, m["margin"], bottom)
+        self.brand_w.setFixedWidth(m["side"])
+        self.right_w.setFixedWidth(m["side"])
+        self.notice_slot.setFixedHeight(NOTICE_ROW - 8 if short else NOTICE_ROW)
+        self.bottom_gap.setFixedHeight(8 if short else 14)
+        self.nav.set_density(level)
+        self.density = level
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        self.apply_density(e.size().width(), e.size().height())
+        super().resizeEvent(e)
+        if self.notice.isVisible():
+            self.notice._reposition()
+        self._update_veil()
+
+    def go(self, name: str) -> None:
+        i = PAGES.index(name)
+        if self.nav.index == i:
+            self.show_page(i)  # already there: just undo the button's own check toggle
+        else:
+            self.nav.select(i, quiet=True)  # the button that sent us here already made its sound
+
+    def _set_offline(self, offline: bool, wait: bool = True) -> None:
+        """No controller: live pages are veiled with one calm sentence, instead of showing a perfectly 'healthy'
+        controller at rest (UX audit P1-2). Help, History and Settings stay fully usable. A drop waits VEIL_WAIT_MS
+        before veiling, so a quick reconnect (a cable wiggle, the app restarting the controller) never flashes
+        "No controller found"; coming back lifts it at once."""
+        self._offline = offline
+        self._offline_since = time.monotonic() - (0 if wait else VEIL_WAIT_MS / 1000)
+        if offline and wait:
+            QTimer.singleShot(VEIL_WAIT_MS + 20, self._update_veil)
+        self._update_veil()
+
+    def _update_veil(self) -> None:
+        if not hasattr(self, "offline"):
+            return
+        if hasattr(self, "register") and self.register.isVisible():
+            self.register.setGeometry(self._veil_rect())
+        live = PAGES[self.stack.currentIndex()] not in ("History", "Help", "Settings")
+        settled = time.monotonic() - getattr(self, "_offline_since", 0.0) >= VEIL_WAIT_MS / 1000
+        self.offline.set_shown(getattr(self, "_offline", False) and live and settled, self._veil_rect())
+
+    def _veil_rect(self):
+        top = self.notice_slot.geometry().bottom() + 1
+        return self.stage.rect().adjusted(0, top, 0, 0)
+
+    def show_page(self, i: int) -> None:
+        for name, b in self.corner_btns.items():
+            b.setChecked(PAGES.index(name) == i)
+        if PAGES[i] == "History" and self.notice.isVisible():
+            self.notice.dismiss()  # seen: the History screen has the detail
+        changed = self.stack.currentIndex() != i
+        self.stack.setCurrentIndex(i)
+        self.hints.setCurrentIndex(i)
+        QTimer.singleShot(0, self._update_veil)
+        self.actions.setCurrentIndex(i)
+        if changed and not self.stage.reduced_motion and self.actions.graphicsEffect() is None:
+            for w in (self.hints.currentWidget(), self.actions.currentWidget()):  # they arrive with the page
+                fade_in(w, theme.DURATION_SLOW)
+
+    def _on_connected(self, info) -> None:
+        self._transport = info.transport_name
+        self._controller_name = registry.display_name(info.mac, "")
+        if registry.needs_asking(info.mac) and (self.hub.simulate is None or os.environ.get("DSH_REGISTER") == "1"):
+            QTimer.singleShot(400, self.ask_registration)
+
+    def ask_registration(self, force: bool = False) -> None:
+        """Show the sheet once the intro is over; never on top of another flow."""
+        info = self.hub.info
+        if info is None:
+            return
+        if getattr(self, "intro", None) is not None and self.intro.isVisible():
+            if not getattr(self, "_ask_after_intro", False):  # several reconnects during the intro: one ask
+                self._ask_after_intro = True
+                self.intro.finished.connect(lambda: QTimer.singleShot(900, self.ask_registration))
+            return
+        if self.register.isVisible() and self.register.mac == info.mac:
+            return  # already open (a reconnect): keep what's been typed
+        if force or registry.needs_asking(info.mac):
+            self.register.open_for(info.mac, info.firmware.hw_info if info.firmware else None, self._veil_rect())
+
+    def _after_register(self) -> None:
+        info = self.hub.info
+        if info is not None:
+            self._controller_name = registry.display_name(info.mac, "")
+        self.subtitle.setText(f"{info.transport_name}")
+
+    def _on_state(self, s) -> None:
+        cal = self.hub.info.calibration if self.hub.info else None
+        if cal is not None:
+            ax, _ay, az = cal.accel_g(s.accel_raw)
+            self.stage.set_tilt(ax, az)
+        pressed = bool(s.buttons.pressed())
+        if pressed and not getattr(self, "_was_pressed", False):
+            self.stage.pulse()
+        self._was_pressed = pressed
+        if self._transport:
+            charge = {"CHARGING": "  ·  charging", "FULL": "  ·  full"}.get(s.charging.name, "")
+            name = getattr(self, "_controller_name", "")
+            # with a name, the name replaces the transport (still in the tooltip); elide rather than clip
+            full = f"{name or self._transport}  ·  {s.battery_label}{charge}"
+            fm = self.subtitle.fontMetrics()
+            text = fm.elidedText(full, Qt.TextElideMode.ElideRight, max(60, self.brand_w.width() - 4))
+            if self.subtitle.text() != text:
+                self.subtitle.setText(text)
+                self.subtitle.setToolTip(f"{name + '  ·  ' if name else ''}{self._transport}  ·  "
+                                         f"{s.battery_label}{charge}")
+
+    def set_reduced_motion(self, on: bool) -> None:
+        self.stage.set_reduced_motion(on)
+        theme.REDUCED_MOTION = on
+
+    def set_theme(self, mode: str) -> None:
+        if mode != theme.MODE:
+            self.toggle_theme()
+
+    def toggle_theme(self) -> None:
+        mode = "dark" if theme.MODE == "light" else "light"
+        theme.save_mode(mode)
+        theme.apply(QApplication.instance(), mode)
+        for w in self.findChildren(QWidget):
+            w.update()
+        self.update()
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self.sound.shutdown()
+        for page in self.pages:  # a test still running (tone, lights) puts the controller back first
+            stop = getattr(page, "shutdown", None)
+            if callable(stop):
+                try:
+                    stop()
+                except Exception:  # noqa: BLE001 - closing must never raise
+                    pass
+        self.hub.shutdown()
+        if self.hub.simulate is None:
+            from ..monitor import lease
+
+            lease.app_releases()  # background tracking (if on) takes over again
+        super().closeEvent(event)
+
+
+def parse_simulate(argv: list[str]) -> str | None:
+    """`--simulate SCENARIO` (or env DSH_SIMULATE) runs the app on a simulated controller."""
+    import os
+
+    if "--simulate" in argv:
+        i = argv.index("--simulate")
+        return argv[i + 1] if i + 1 < len(argv) else "healthy"
+    return os.environ.get("DSH_SIMULATE") or None
+
+
+def initial_size(minimum: tuple[int, int]) -> tuple[int, int]:
+    """Open at a comfortable size for the screen: about three quarters of it, never smaller than the minimum and
+    never larger than the screen (a 1366×768 laptop gets nearly all of it, a 4K screen a calm 1600×1000)."""
+    screen = QApplication.primaryScreen()
+    if screen is None:
+        return 1280, 820
+    g = screen.availableGeometry()
+    w = min(g.width(), max(minimum[0], min(1600, round(g.width() * 0.78))))
+    h = min(g.height(), max(minimum[1], min(1000, round(g.height() * 0.85))))
+    return w, h
+
+
+def auto_scale_factor(app: QApplication) -> float:
+    """A 4K screen at 100 % OS scaling gives 3840 logical pixels: everything would be tiny. Scale the whole UI up
+    so it looks like the 1440p layout (§40). Normal screens, and screens the OS already scales, stay at 1."""
+    screen = app.primaryScreen()
+    if screen is None:
+        return 1.0
+    g = screen.availableGeometry()
+    ratio = min(g.width() / 1920, g.height() / 1080)
+    return 1.0 if ratio < 1.6 else 1.5 if ratio < 2.4 else 2.0
+
+
+def main() -> None:
+    import os
+
+    app = QApplication(sys.argv)
+    if "QT_SCALE_FACTOR" not in os.environ and os.environ.get("DSH_NO_AUTOSCALE") != "1":
+        factor = auto_scale_factor(app)
+        if factor > 1.0:  # Qt reads the factor once at start: restart ourselves with it (no window shown yet)
+            os.environ["QT_SCALE_FACTOR"] = f"{factor:g}"
+            os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
+    app.setApplicationName(APP_NAME)
+    theme.apply(app)
+    app.setFont(theme.ui_font(13, QFont.Weight.Normal))
+    w = MainWindow(simulate=parse_simulate(sys.argv))
+    w.show()
+    sys.exit(app.exec())

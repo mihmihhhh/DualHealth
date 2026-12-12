@@ -1,0 +1,180 @@
+"""Design tokens v3 — "spatial suite" (PROJECT_NOTES §28.2).
+
+Dark (default) = pitch black, like space: the future 3D DualSense floats in it. Light = pure white, same restraint.
+Type: the PlayStation site's font is Sony's proprietary SST. If SST is installed on this computer the app uses it
+automatically; otherwise **Hind** (OFL, bundled), the closest open match in a side-by-side comparison
+(PROJECT_NOTES §28.5). Labels: Hind Medium, uppercase, tracked — like the PlayStation site's navigation.
+Controls: primary = solid ink pill; secondary = hairline outline pill. Information is never boxed.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QSettings
+from PySide6.QtGui import QFont, QFontDatabase
+
+# One "key" (§38): pitch black / pure white, greys cooled a touch toward the blue accent so every neutral belongs to the
+# same family, and verdict colours softened to sit at the same gentle intensity (nothing shouts). Contrast (WCAG):
+# TEXT/MUTED/SUBTLE are ≥ 4.5:1 for text; FAINT is decoration only (lines, unlit dots), never text.
+PALETTES = {
+    "dark": {
+        "BG": "#000000", "INK": "#F3F4F6", "TEXT": "#F3F4F6", "MUTED": "#8D94A1", "SUBTLE": "#7A818E",
+        "FAINT": "#3B404A", "HAIRLINE": "#23272E", "OUTLINE": "#363B44", "OUTLINE_HOVER": "#646B77",
+        "HOVER_FILL": "#101216", "PRIMARY_BG": "#F3F4F6", "PRIMARY_FG": "#000000", "PRIMARY_HOVER": "#FFFFFF",
+        "GLYPH": "#7E8693", "GLYPH_LIT": "#FFFFFF", "MENU_BG": "#111318",
+        "ACCENT": "#5B95FF", "GOOD": "#6CD4A1", "WATCH": "#F2C46D", "BAD": "#FF8286",
+    },
+    "light": {
+        "BG": "#FFFFFF", "INK": "#0B0B0C", "TEXT": "#0B0B0C", "MUTED": "#5F6672", "SUBTLE": "#6B7280",
+        "FAINT": "#C3C8D0", "HAIRLINE": "#ECEEF1", "OUTLINE": "#D2D6DC", "OUTLINE_HOVER": "#8C929C",
+        "HOVER_FILL": "#F4F5F7", "PRIMARY_BG": "#0B0B0C", "PRIMARY_FG": "#FFFFFF", "PRIMARY_HOVER": "#2A2C30",
+        "GLYPH": "#868C96", "GLYPH_LIT": "#0B0B0C", "MENU_BG": "#FFFFFF",
+        "ACCENT": "#2F6FE8", "GOOD": "#1E9E68", "WATCH": "#B7791A", "BAD": "#D9474F",
+    },
+}
+
+ACCENT = GOOD = WATCH = BAD = SUBTLE = ""  # set per mode below
+VERDICT_COLOURS: dict[str, str] = {}
+
+SANS = "Hind"
+MONO = "Hind"  # no monospace voice any more (the PlayStation look has none); kept as a name for older call sites
+FAMILIES = ["SST", "Playstation SST", "SST Pro", "Hind"]  # SST only if the user has it installed
+
+MODE = "dark"
+BG = INK = TEXT = MUTED = FAINT = HAIRLINE = OUTLINE = OUTLINE_HOVER = HOVER_FILL = ""
+PRIMARY_BG = PRIMARY_FG = PRIMARY_HOVER = GLYPH = GLYPH_LIT = MENU_BG = ""
+# legacy names some widgets still read
+SURFACE = SURFACE_HOVER = SURFACE_ALT = SHADOW = STAGE_CENTRE = STAGE_EDGE = CARD = BORDER = PLOT_BG = ""
+GRID = TRACK = SIDEBAR = HOVER = SHELL = SHELL_EDGE = CORE = CORE_PART = PLOT_RING = ""
+
+# Motion, tuned to the sounds (§38): soft attack (OutCubic, never a snap), unhurried settle, and an "echo": a gentle
+# afterglow that decays like the reverb tail after a press.
+DURATION_FAST = 180
+DURATION = 320
+DURATION_SLOW = 520
+ECHO = 700  # afterglow of a press
+BLOOM = 1400  # the app opening
+REDUCED_MOTION = False  # Settings ▸ Reduce motion: nothing slides or glides; fades stay (MainWindow keeps it)
+
+_ASSETS = Path(__file__).parent / "assets"
+_FONTS_LOADED = False
+
+
+def _set_constants(mode: str) -> None:
+    global MODE, SURFACE, SURFACE_HOVER, SURFACE_ALT, SHADOW, STAGE_CENTRE, STAGE_EDGE, CARD, BORDER, PLOT_BG
+    global GRID, TRACK, SIDEBAR, HOVER, SHELL, SHELL_EDGE, CORE, CORE_PART, PLOT_RING
+    MODE = mode
+    p = PALETTES[mode]
+    globals().update(p)
+    VERDICT_COLOURS.clear()
+    VERDICT_COLOURS.update({"good": p["GOOD"], "watch": p["WATCH"], "bad": p["BAD"]})
+    SURFACE = SURFACE_ALT = p["HOVER_FILL"]
+    SURFACE_HOVER = p["HOVER_FILL"]
+    SHADOW = STAGE_CENTRE = STAGE_EDGE = CARD = p["BG"]
+    BORDER = GRID = TRACK = PLOT_RING = p["HAIRLINE"]
+    PLOT_BG = "transparent"
+    SIDEBAR = HOVER = p["HOVER_FILL"]
+    SHELL, SHELL_EDGE, CORE, CORE_PART = p["INK"], p["OUTLINE"], p["BG"], p["FAINT"]
+
+
+_set_constants("dark")
+
+
+def load_fonts() -> None:
+    global _FONTS_LOADED
+    if _FONTS_LOADED:
+        return
+    for ttf in sorted((_ASSETS / "fonts").glob("*.ttf")):
+        QFontDatabase.addApplicationFont(str(ttf))
+    # keep only families that exist: asking Qt for a missing one ("SST") costs a slow alias scan
+    installed = set(QFontDatabase.families())
+    FAMILIES[:] = [f for f in FAMILIES if f in installed] or [SANS]
+    _FONTS_LOADED = True
+
+
+def saved_mode() -> str:
+    return str(QSettings("DualSenseHealth", "DualSenseHealth").value("theme_v3", "dark"))
+
+
+def save_mode(mode: str) -> None:
+    QSettings("DualSenseHealth", "DualSenseHealth").setValue("theme_v3", mode)
+
+
+def ui_font(size: float = 13, weight: QFont.Weight = QFont.Weight.Normal, tracking: float = 0.0) -> QFont:
+    """Pixel-sized fonts (same on macOS 72 dpi and Windows 96 dpi). tracking = extra letter spacing in px."""
+    f = QFont()
+    f.setFamilies(FAMILIES)
+    f.setPixelSize(round(size))
+    if weight in (QFont.Weight.Thin, QFont.Weight.ExtraLight):
+        weight = QFont.Weight.Light  # Hind's lightest cut
+    f.setWeight(weight)
+    try:  # tabular figures: live numbers don't jiggle sideways as digits change
+        f.setFeature(QFont.Tag("tnum"), 1)
+    except (AttributeError, TypeError):
+        pass
+    if tracking:
+        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, tracking)
+    f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    return f
+
+
+def label_font(size: float = 11) -> QFont:
+    """Tracked uppercase label, like the PlayStation site's navigation."""
+    return ui_font(size + 1, QFont.Weight.Medium, tracking=1.4)
+
+
+def stylesheet() -> str:
+    chevron = (_ASSETS / f"chevron_{'dark' if MODE == 'dark' else 'light'}.svg").as_posix()
+    families = ", ".join(f"'{f}'" for f in FAMILIES)
+    return f"""
+* {{ outline: none; }}
+QWidget {{ color: {TEXT}; font-family: {families}; font-size: 14px; background: transparent; }}
+QMainWindow {{ background: {BG}; }}
+QToolTip {{ background: {MENU_BG}; color: {TEXT}; border: 1px solid {HAIRLINE}; border-radius: 8px; padding: 6px 10px;
+    font-family: '{SANS}'; }}
+QScrollArea, QScrollArea > QWidget, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
+QScrollBar:vertical {{ width: 4px; background: transparent; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: {FAINT}; border-radius: 2px; min-height: 30px; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
+#card {{ background: transparent; border: none; }}
+#title {{ font-size: 13px; font-weight: 500; letter-spacing: 3px; }}
+#subtitle {{ color: {MUTED}; font-size: 12px; }}
+#muted {{ color: {MUTED}; }}
+#faint {{ color: {SUBTLE}; font-size: 12px; }}
+#big {{ font-size: 56px; font-weight: 300; }}
+#value {{ font-size: 15px; }}
+#eyebrow {{ color: {MUTED}; font-size: 12px; font-weight: 500; letter-spacing: 2px; }}
+#instruction {{ font-size: 22px; font-weight: 300; }}
+QLineEdit {{ background: transparent; border: 1px solid {OUTLINE}; border-radius: 20px; padding: 9px 18px;
+    min-height: 20px; selection-background-color: {ACCENT}; selection-color: #FFFFFF; }}
+QLineEdit:hover {{ border-color: {OUTLINE_HOVER}; }}
+QLineEdit:focus {{ border-color: {ACCENT}; }}
+QComboBox {{ background: transparent; border: 1px solid {OUTLINE}; border-radius: 17px; padding: 7px 16px;
+    min-height: 18px; }}
+QComboBox:hover {{ border-color: {OUTLINE_HOVER}; }}
+QComboBox:focus {{ border-color: {ACCENT}; }}
+QComboBox::drop-down {{ border: none; width: 26px; }}
+QComboBox::down-arrow {{ image: url({chevron}); width: 10px; height: 6px; margin-right: 12px; }}
+QComboBox QAbstractItemView {{ background: {MENU_BG}; border: 1px solid {HAIRLINE}; border-radius: 14px; padding: 6px;
+    selection-background-color: {HOVER_FILL}; selection-color: {TEXT}; outline: none; }}
+QProgressBar {{ border: none; background: {HAIRLINE}; max-height: 2px; min-height: 2px; color: transparent; }}
+QProgressBar::chunk {{ background: {INK}; }}
+QSlider::groove:horizontal {{ height: 2px; background: {HAIRLINE}; }}
+QSlider::sub-page:horizontal {{ background: {INK}; }}
+QSlider::handle:horizontal {{ background: {BG}; border: 1px solid {INK}; width: 14px; height: 14px;
+    margin: -7px 0; border-radius: 7px; }}
+QMenu {{ background: {MENU_BG}; border: 1px solid {HAIRLINE}; border-radius: 16px; padding: 6px; }}
+QMenu::item {{ padding: 9px 20px; border-radius: 10px; min-height: 22px; }}
+QMenu::item:disabled {{ color: {SUBTLE}; }}
+QMenu::item:selected {{ background: {HOVER_FILL}; }}
+QMenu::separator {{ height: 1px; background: {HAIRLINE}; margin: 6px 10px; }}
+QMessageBox {{ background: {MENU_BG}; }}
+"""
+
+
+def apply(app, mode: str | None = None) -> None:
+    load_fonts()
+    _set_constants(mode or saved_mode())
+    app.setFont(ui_font(13))
+    app.setStyleSheet(stylesheet())

@@ -1,0 +1,191 @@
+{
+ "name": "anniversary_30th",
+ "label": "PlayStation 30th Anniversary",
+ "_doc": "Colourway preset (PROJECT_NOTES 32.5). groups: color = sRGB, multiplies the albedo texture ('texture': 'model') or is the colour ('none'); 'texture' may also name an overlay PNG in this folder; roughness/metalness/clearcoat are the material factors (they multiply the model's metallicRoughness texture where it has one); null or a missing group = as modelled. symbol_tint (optional) colours face_symbols + dpad_symbols. This file restates the shipped model's own values for every group: copy it and change only what a colourway changes.",
+ "symbol_tint": null,
+ "groups": {
+  "shell_front": {
+   "color": "#D2D1CE",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1,
+   "_target": "#BEBDBA"
+  },
+  "shell_back": {
+   "color": "#D2D1CE",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1,
+   "_target": "#BEBDBA"
+  },
+  "core": {
+   "color": "#85868B",
+   "texture": "none",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "core_wells": {
+   "color": "#45464A",
+   "texture": "none",
+   "roughness": 0.6,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "touchpad": {
+   "color": "#D7D6D3",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1,
+   "_target": "#C3C2BF"
+  },
+  "sticks": {
+   "color": "#78797E",
+   "texture": "none",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "triggers": {
+   "color": "#9D9EA5",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1,
+   "_target": "#7C7D82"
+  },
+  "bumpers": {
+   "color": "#9D9EA5",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1,
+   "_target": "#7C7D82"
+  },
+  "face_buttons": {
+   "color": "#9B9CA2",
+   "texture": "model",
+   "roughness": 0.06,
+   "metalness": 0,
+   "clearcoat": 1,
+   "clearcoat_roughness": 0,
+   "opacity": 1,
+   "_target": "#8C8D92"
+  },
+  "face_symbols": {
+   "color": "#8C8D92",
+   "texture": "model",
+   "roughness": 0.38,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1,
+   "ink": "#D0D2D6",
+   "ink_by_node": {
+    "btn_triangle": "#35D29E",
+    "btn_circle": "#FF3D4C",
+    "btn_cross": "#7FA0FF",
+    "btn_square": "#FF9BD8"
+   }
+  },
+  "face_caps": {
+   "color": "#A4A5AA",
+   "texture": "none",
+   "roughness": 0.04,
+   "metalness": 0,
+   "clearcoat": 1,
+   "clearcoat_roughness": 0.02,
+   "opacity": 0.1
+  },
+  "dpad": {
+   "color": "#9B9CA2",
+   "texture": "model",
+   "roughness": 0.07,
+   "metalness": 0,
+   "clearcoat": 1,
+   "clearcoat_roughness": 0.04,
+   "opacity": 1,
+   "_target": "#8C8D92"
+  },
+  "dpad_symbols": {
+   "color": "#8C8D92",
+   "texture": "model",
+   "roughness": 0.38,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0.04,
+   "opacity": 1,
+   "ink": "#5A5B60"
+  },
+  "dpad_caps": {
+   "color": "#A4A5AA",
+   "texture": "none",
+   "roughness": 0.04,
+   "metalness": 0,
+   "clearcoat": 1,
+   "clearcoat_roughness": 0.02,
+   "opacity": 0.1
+  },
+  "small_buttons": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": null,
+   "metalness": null,
+   "clearcoat": 0.8,
+   "clearcoat_roughness": 0.05,
+   "opacity": 1,
+   "logo": [
+    "#E5202E",
+    "#F5B800",
+    "#14A55A",
+    "#1E6FD0"
+   ]
+  },
+  "mute_button": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "lightbar_diffuser": {
+   "color": "#9EA3AD",
+   "texture": "none",
+   "roughness": 0.35,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "back_label": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 0.5,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  }
+ }
+}

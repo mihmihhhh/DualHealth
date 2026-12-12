@@ -1,0 +1,464 @@
+"""Guided on-controller stick centre calibration (the actual FIX for a resting offset).
+
+Flow: measure the current rest → begin → for each corner: user pushes both sticks there and lets go → sample →
+store (temporary) → measure again → before/after → keep permanently, or undo (restart controller).
+"""
+
+from __future__ import annotations
+
+import time
+from collections import deque
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMessageBox
+
+from ...device import DeviceError
+from ...diagnostics.sticks import analyse_rest
+from ...protocol.calibration import CENTER_STEPS
+from ...protocol.constants import Transport
+from ...storage import calibration_log, calibration_values
+from ..design import Pill
+from ..hub import ControllerHub
+from .common import Card, clear_badge, verdict_badge
+from .fine_centre import FineCentreRunner
+from .persist import PersistCheck
+
+MEASURE_MS = 3000
+CENTRED_OK_PCT = 1.6  # a calibrated stick should rest within ~2 counts of 128
+SETTLE_REPORTS = 100  # 0.4 s at 250 Hz
+SETTLE_SPAN = 2  # max change per axis while "settled" (allows the normal ±1 flicker)
+SETTLE_NEAR = 20  # counts from 128: the stick has returned to the middle
+SETTLE_TIMEOUT_S = 4.0
+
+
+class CalibrateCard(Card):
+    def __init__(self, hub: ControllerHub) -> None:
+        super().__init__("")
+        self.hub = hub
+        intro = QLabel(
+            "Teaches the controller where 'centre' really is. The new centre is stored in the controller, so it "
+            "fixes the offset everywhere: PC games, Steam and the PS5. It starts as a temporary change (gone when "
+            "you unplug or restart the controller); you decide afterwards whether to keep it permanently."
+        )
+        intro.setObjectName("muted")
+        intro.setWordWrap(True)
+        self.setToolTip(intro.text())
+        self.lay.setSpacing(14)
+        self.step = QLabel("")
+        self.step.setWordWrap(True)
+        self.step.setObjectName("instruction")
+        self.step.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lay.addWidget(self.step)
+        self.result = QLabel("")
+        self.result.setObjectName("muted")
+        self.result.setWordWrap(True)
+        self.result.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lay.addWidget(self.result)
+        row = QHBoxLayout()
+        self.go = Pill("Start")
+        self.fine = Pill("Fine-tune centre automatically (~10 s, hands off)")
+        self.fine.setObjectName("secondary")
+        self.fine.setToolTip("Adjusts the controller's stored centre values until both sticks rest at exactly 128. "
+                             "Use it after a calibration, or any time a stick rests slightly off.")
+        self.keep = Pill("Keep")
+        self.undo = Pill("Undo")
+        self.undo.setObjectName("secondary")
+        self.badge = QLabel("")
+        row.addStretch(1)
+        self.fine.hide()
+        for w in (self.undo, self.go, self.keep):
+            row.addWidget(w)
+        row.addWidget(self.badge)
+        row.addStretch(1)
+        self.lay.addLayout(row)
+        self.keep.hide()
+        self.undo.hide()
+        self.go.clicked.connect(self.advance)
+        self.fine.clicked.connect(self.start_fine)
+        self._fine = FineCentreRunner(hub)
+        self._fine.status.connect(self.step.setText)
+        self._fine.finished.connect(self._fine_done)
+        self.keep.clicked.connect(self.make_permanent)
+        self.undo.clicked.connect(self.revert)
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._measured)
+        self._stage = "idle"
+        self._persisting = False
+        self._undoing = False
+        hub.disconnected.connect(self._on_disconnected)
+        self._index = 0
+        self._before = None
+        # every report (reader thread) → recent stick values, to sample only once both sticks have settled
+        self._recent: deque[tuple[int, int, int, int]] = deque(maxlen=SETTLE_REPORTS)
+        self._paused = False
+        self._resume: list = []
+        hub.add_listener(lambda st, _t: None if self._paused else
+                         self._recent.append((st.left_x, st.left_y, st.right_x, st.right_y)))
+        self._settle = QTimer(self)
+        self._settle.timeout.connect(self._check_settled)
+        # smart flow: notice the flick to the corner, then sample by itself once the sticks settle
+        self._flicked = False
+        self._watch = QTimer(self)
+        self._watch.timeout.connect(self._watch_flick)
+
+    # --------------------------------------------------------------------------------------------- pause
+    def busy(self) -> bool:
+        return self._stage not in ("idle", "done") or self._fine._active
+
+    def hideEvent(self, e) -> None:  # noqa: N802
+        """Leaving the page pauses the flow: nothing is sampled while the thumbs are busy elsewhere (UX audit P1-1).
+        Measurements restart on return; the corner steps simply continue."""
+        super().hideEvent(e)
+        if not self.busy() or self._paused or self._persisting:
+            return
+        self._paused = True
+        self._resume = [t for t in (self._settle, self._watch) if t.isActive()]
+        for t in (self._timer, self._settle, self._watch):
+            t.stop()
+        self._remeasure = self._stage in ("measure_before", "measure_after", "restore")
+        if self._remeasure:
+            self.hub.end_recording()
+        self._fine.pause()
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        if not self._paused:
+            return
+        self._paused = False
+        self._recent.clear()
+        self._fine.resume()
+        if self._remeasure:
+            self.step.setText("Measuring again… thumbs off.")
+            self.hub.begin_recording()
+            if self._stage == "restore":
+                QTimer.singleShot(MEASURE_MS, self._restore_measured)
+            else:
+                self._timer.start(MEASURE_MS)
+        for t in self._resume:
+            t.start()
+        self._resume = []
+
+    # --------------------------------------------------------------------------------------------- flow
+    def advance(self) -> None:
+        ds = self.hub.ds
+        if ds is None:
+            self.step.setText("Connect the controller first.")
+            return
+        if ds.transport is not Transport.USB:
+            self.step.setText("Plug in the USB cable to calibrate.")
+            return
+        try:
+            if self._stage in ("idle", "done"):
+                self._stage = "measure_before"
+                self.go.setEnabled(False)
+                self.keep.hide()
+                self.undo.hide()
+                self.badge.setText("")
+                self.badge.setStyleSheet("")
+                self.result.setText("")
+                self.step.setText("Thumbs off. Measuring the centre…")
+                self.hub.begin_recording()
+                self._timer.start(MEASURE_MS)
+            elif self._stage == "corners":
+                # don't sample yet: wait until both sticks are back in the middle and holding still
+                self._stage = "settling"
+                self.go.setEnabled(False)
+                self._settle_t0 = time.monotonic()
+                self.step.setText("Let go. Sampling when they're still…")
+                self._settle.start(50)
+        except DeviceError as exc:
+            self._fail(str(exc))
+
+    def _settled(self) -> bool:
+        vals = list(self._recent)
+        if len(vals) < SETTLE_REPORTS:
+            return False
+        for axis in range(4):
+            col = [v[axis] for v in vals]
+            if max(col) - min(col) > SETTLE_SPAN or abs(sum(col) / len(col) - 128) > SETTLE_NEAR:
+                return False
+        return True
+
+    def _check_settled(self) -> None:
+        if not self._settled():
+            if time.monotonic() - self._settle_t0 > SETTLE_TIMEOUT_S:
+                self.step.setText("Let go of both sticks completely. "
+                                  "It samples by itself as soon as they're still.")
+            return
+        self._settle.stop()
+        ds = self.hub.ds
+        try:
+            ds.calib_center_sample()
+            self._index += 1
+            if self._index < len(CENTER_STEPS):
+                self._stage = "corners"
+                self._show_corner()
+            else:
+                ds.calib_center_end()
+                self._stage = "measure_after"
+                self.step.setText("Checking the new centre… thumbs off.")
+                self.hub.begin_recording()
+                self._timer.start(MEASURE_MS)
+        except (DeviceError, AttributeError) as exc:
+            self._fail(str(exc))
+
+    def _watch_flick(self) -> None:
+        if self._stage != "corners":
+            self._watch.stop()
+            return
+        vals = list(self._recent)[-25:]
+        if not vals:
+            return
+        if any(max(abs(v[0] - 128), abs(v[1] - 128), abs(v[2] - 128), abs(v[3] - 128)) > 80 for v in vals):
+            self._flicked = True
+        elif self._flicked and self._settled():
+            self._watch.stop()
+            self._flicked = False
+            self.advance()  # same path as pressing Continue
+
+    def _show_corner(self) -> None:
+        corner = CENTER_STEPS[self._index]
+        n = f"{self._index + 1} / {len(CENTER_STEPS)}"
+        self.step.setText(f"Flick both sticks to the {corner} and let go.   {n}")
+        self._flicked = False
+        self._watch.start(50)
+        self.go.setText("Sample now")
+        self.go.setObjectName("secondary")  # a fallback: it samples by itself after the flick
+        self.go.setEnabled(True)
+
+    def _measured(self) -> None:
+        samples = self.hub.end_recording()
+        if not samples:
+            self._fail("No data from the controller.")
+            return
+        left = analyse_rest([(s.left_x, s.left_y) for s in samples])
+        right = analyse_rest([(s.right_x, s.right_y) for s in samples])
+        if self._stage == "measure_before":
+            self._before = (left, right)
+            try:
+                self.hub.ds.calib_center_begin()
+            except (DeviceError, AttributeError) as exc:
+                self._fail(str(exc))
+                return
+            self._stage = "corners"
+            self._index = 0
+            self._show_corner()
+            return
+        # after
+        bl, br = self._before
+        self._stage = "done"
+        self.go.setText("Again")
+        self.go.setObjectName("secondary")
+        self.go.setEnabled(True)
+        improved = left.offset_pct <= CENTRED_OK_PCT and right.offset_pct <= CENTRED_OK_PCT
+        off = [f"{n} stick is still {r.offset_pct:.1f}% off" for n, r in (("Left", left), ("Right", right))
+               if r.offset_pct > CENTRED_OK_PCT]
+        self.step.setText("Both sticks centred. Keep it?"
+                          if improved else f"Not centred yet: {' and '.join(off).lower()}. Try again.")
+        def line(name, b, a):
+            return f"{name}   {b.offset_pct:.1f}% off → now {a.offset_pct:.1f}%"
+
+        self._log_before = {"left": round(bl.offset_pct, 1), "right": round(br.offset_pct, 1)}
+        self._log_after = {"left": round(left.offset_pct, 1), "right": round(right.offset_pct, 1)}
+        self.result.setText(
+            f"{line('Left stick', bl, left)}\n{line('Right stick', br, right)}\n"
+            ""
+        )
+        verdict_badge(self.badge, "good" if improved else "watch", "Temporary: lost on unplug" if improved
+                      else "Not centred yet")
+        self.keep.show()
+        self.undo.show()
+
+    # ------------------------------------------------------------------------------------ fine centre
+    def start_fine(self) -> None:
+        ds = self.hub.ds
+        if ds is None or ds.transport is not Transport.USB:
+            self.step.setText("Plug in the USB cable first.")
+            return
+        self.go.setEnabled(False)
+        self.fine.setEnabled(False)
+        self.keep.hide()
+        self.undo.hide()
+        clear_badge(self.badge)
+        self.result.setText("")
+        self._fine.start()
+
+    def _fine_done(self, ok: bool, before: dict, after: dict, original: dict) -> None:
+        self.go.setEnabled(True)
+        self.fine.setEnabled(True)
+        if not before:
+            return
+
+        def pct(r, side):
+            p = "L" if side == "left" else "R"
+            return ((r[p + "X"] - 128) ** 2 + (r[p + "Y"] - 128) ** 2) ** 0.5 / 127.5 * 100
+
+        self._log_before = {s: round(pct(before, s), 1) for s in ("left", "right")}
+        self._log_after = {s: round(pct(after, s), 1) for s in ("left", "right")}
+        self.result.setText(
+            f"Left   {before['LX']:.0f}/{before['LY']:.0f} → now {after['LX']:.0f}/{after['LY']:.0f}\n"
+            f"Right   {before['RX']:.0f}/{before['RY']:.0f} → now {after['RX']:.0f}/{after['RY']:.0f}"
+            ""
+        )
+        self.step.setText("Both sticks rest at the centre. Keep it?" if ok else
+                          "Closer, not exact. Thumbs off and run it again.")
+        verdict_badge(self.badge, "good" if ok else "watch", "Temporary: lost on unplug" if ok else "Run again")
+        self.keep.show()
+        self.undo.show()
+
+    # ------------------------------------------------------------------------------------ restore
+    def start_restore(self, snapshot: dict) -> None:
+        """Write an earlier snapshot of the calibration values back (temporary), check the centre, then Keep/Undo."""
+        ds = self.hub.ds
+        if ds is None or ds.transport is not Transport.USB:
+            self.step.setText("Plug in the USB cable first.")
+            return
+        try:
+            current = ds.read_calibration_values()
+            if current and self.hub.info:  # so this restore can itself be undone later
+                calibration_values.remember(self.hub.info.mac, current, "before a restore")
+            ds.write_calibration_values(snapshot["values"])
+        except (DeviceError, ValueError, KeyError) as exc:
+            self._fail(str(exc))
+            return
+        self._stage = "restore"
+        self.go.setEnabled(False)
+        self.keep.hide()
+        self.undo.hide()
+        clear_badge(self.badge)
+        self.result.setText("")
+        self.step.setText("Restored. Thumbs off, checking the centre…")
+        QTimer.singleShot(600, self._restore_measure)
+
+    def _restore_measure(self) -> None:
+        if self._stage != "restore":
+            return  # unplugged meanwhile
+        self.hub.begin_recording()
+        QTimer.singleShot(MEASURE_MS, self._restore_measured)
+
+    def _restore_measured(self) -> None:
+        if self._stage != "restore":
+            return
+        samples = self.hub.end_recording()
+        self._stage = "done"
+        self.go.setEnabled(True)
+        if not samples:
+            self._fail("no data from the controller")
+            return
+        left = analyse_rest([(s.left_x, s.left_y) for s in samples])
+        right = analyse_rest([(s.right_x, s.right_y) for s in samples])
+        ok = left.offset_pct <= CENTRED_OK_PCT and right.offset_pct <= CENTRED_OK_PCT
+        self._log_before = {}
+        self._log_after = {"left": round(left.offset_pct, 1), "right": round(right.offset_pct, 1)}
+        self.result.setText(f"Left stick   {left.offset_pct:.1f}% off\nRight stick   {right.offset_pct:.1f}% off")
+        self.step.setText("The earlier calibration is back. Keep it?" if ok else
+                          "The earlier calibration is back, but the sticks rest off centre with it. Undo, or keep it "
+                          "and fine-tune.")
+        verdict_badge(self.badge, "good" if ok else "watch", "Temporary: lost on unplug")
+        self.keep.show()
+        self.undo.show()
+
+    def _back_after_undo(self, _info) -> None:
+        if not self._undoing:
+            return
+        self._undoing = False
+        self.hub.connected.disconnect(self._back_after_undo)
+        self.step.setText("Back to the saved calibration. Nothing was changed.")
+        QTimer.singleShot(4000, lambda: self.step.setText("") if self._stage == "idle" else None)
+
+    def _on_disconnected(self, _reason: str) -> None:
+        """Unplugged mid-flow: a temporary calibration is gone with the power, so nothing changed. The restart
+        that the 'did it stick?' check causes on purpose is ignored."""
+        if self._persisting:
+            return
+        if self.keep.isVisible():  # a result waiting for Keep: it's gone with the power, Keep would save the wrong one
+            self.keep.hide()
+            self.undo.hide()
+            clear_badge(self.badge)
+            self.result.setText("")
+            self.step.setText("The controller restarted, so the temporary calibration is gone. Nothing was changed.")
+            return
+        if self._stage in ("idle", "done"):
+            return
+        for t in [x for x in (getattr(self, n, None) for n in ("_timer", "timer", "_settle", "_watch"))
+                  if x is not None]:
+            t.stop()
+        self.hub.end_recording()
+        self._fail("the controller disconnected")
+
+    def _fail(self, message: str) -> None:
+        self._stage = "idle"
+        self.go.setText("Start")
+        self.go.setObjectName("")
+        self.go.setEnabled(True)
+        self.step.setText(f"Stopped: {message}. Nothing was changed.")
+
+    # ---------------------------------------------------------------------------------------- outcomes
+    def make_permanent(self) -> None:
+        ds = self.hub.ds
+        if ds is None:
+            return
+        answer = QMessageBox.question(
+            self, "Keep this calibration permanently?",
+            "This writes the new centre into the controller's memory.\n\n"
+            "• Keep the USB cable plugged in and don't touch it for a few seconds.\n"
+            "• The save takes a split second; unplugging exactly then is the only real risk.\n"
+            "• Afterwards the app restarts the controller (like unplugging it) and checks the calibration survived.\n"
+            "• You can always calibrate again later to overwrite it.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,  # writing to permanent memory needs a deliberate Yes
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        if self.hub.ds is not ds or not self.keep.isVisible():  # unplugged while the question was open
+            self.step.setText("The controller disconnected, so nothing was saved.")
+            return
+        try:
+            ds.save_calibration_permanently()
+        except (DeviceError, OSError, ValueError) as exc:
+            self.step.setText(str(exc) or "Saving failed. Nothing was changed.")
+            return
+        self.keep.hide()
+        self.undo.hide()
+        self._persisting = True
+        self.go.setEnabled(False)  # "Again" mid-verification would corrupt the measurement
+        self._log_permanent()
+        self._check = PersistCheck(self.hub, "centre")
+        self._check.status.connect(self.step.setText)
+        self._check.finished.connect(self._persist_done)
+        self._check.start()
+
+    def _log_permanent(self) -> None:
+        if self.hub.info:
+            calibration_log.append_quietly(self.hub.info.mac, calibration_log.CalibrationEntry(
+                kind="centre", before=getattr(self, "_log_before", {}), after=getattr(self, "_log_after", {}),
+                permanent=True))
+
+    def _persist_done(self, ok: bool, msg: str, data: dict) -> None:
+        self._persisting = False
+        self.go.setEnabled(True)
+        self.step.setText(msg)
+        verdict_badge(self.badge, "good" if ok else "watch", "Saved + verified" if ok else "Check again")
+        if self.hub.info:
+            try:
+                calibration_log.update_last(self.hub.info.mac, verified_after_restart=ok, rest_after=data)
+            except OSError:
+                pass
+
+    def revert(self) -> None:
+        ds = self.hub.ds
+        if ds is None:
+            return
+        ds.reboot()  # the controller drops off USB and comes back with its saved calibration
+        self.step.setText("Restarting the controller…")
+        self.result.setText("")  # those numbers were the undone calibration: never leave them on screen
+        clear_badge(self.badge)
+        if not self._undoing:  # pressed twice before the controller is back: still one handler
+            self._undoing = True
+            self.hub.connected.connect(self._back_after_undo)
+        self.keep.hide()
+        self.undo.hide()
+        self._stage = "idle"
+        self.go.setText("Start")
+        self.go.setObjectName("")

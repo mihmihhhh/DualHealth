@@ -1,0 +1,179 @@
+{
+ "name": "midnight_black",
+ "label": "Midnight Black",
+ "_doc": "Colourway preset (PROJECT_NOTES 32.5). groups: color = sRGB, multiplies the albedo texture ('texture': 'model') or is the colour ('none'); 'texture' may also name an overlay PNG in this folder; roughness/metalness/clearcoat are the material factors (they multiply the model's metallicRoughness texture where it has one); null or a missing group = as modelled. symbol_tint (optional) colours face_symbols + dpad_symbols. This file restates the shipped model's own values for every group: copy it and change only what a colourway changes.",
+ "symbol_tint": null,
+ "groups": {
+  "shell_front": {
+   "color": "#1B1C20",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1,
+   "_target": "#17181C"
+  },
+  "shell_back": {
+   "color": "#1B1C20",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1,
+   "_target": "#17181C"
+  },
+  "core": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "core_wells": {
+   "color": "#292A30",
+   "texture": "none",
+   "roughness": 0.6,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "touchpad": {
+   "color": "#1E1F23",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1,
+   "_target": "#1A1B1F"
+  },
+  "sticks": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "triggers": {
+   "color": "#292A2F",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1,
+   "_target": "#1E1F23"
+  },
+  "bumpers": {
+   "color": "#292A2F",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1,
+   "_target": "#1E1F23"
+  },
+  "face_buttons": {
+   "color": "#222329",
+   "texture": "model",
+   "roughness": 0.06,
+   "metalness": 0,
+   "clearcoat": 1,
+   "clearcoat_roughness": 0,
+   "opacity": 1,
+   "_target": "#1E1F24"
+  },
+  "face_symbols": {
+   "color": "#1E1F24",
+   "texture": "model",
+   "roughness": 0.38,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1,
+   "ink": "#B4B8C1"
+  },
+  "face_caps": {
+   "color": "#2C2E35",
+   "texture": "none",
+   "roughness": 0.04,
+   "metalness": 0,
+   "clearcoat": 1,
+   "clearcoat_roughness": 0.02,
+   "opacity": 0.14
+  },
+  "dpad": {
+   "color": "#222329",
+   "texture": "model",
+   "roughness": 0.07,
+   "metalness": 0,
+   "clearcoat": 1,
+   "clearcoat_roughness": 0.04,
+   "opacity": 1,
+   "_target": "#1E1F24"
+  },
+  "dpad_symbols": {
+   "color": "#1E1F24",
+   "texture": "model",
+   "roughness": 0.38,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0.04,
+   "opacity": 1,
+   "ink": "#B4B8C1"
+  },
+  "dpad_caps": {
+   "color": "#2C2E35",
+   "texture": "none",
+   "roughness": 0.04,
+   "metalness": 0,
+   "clearcoat": 1,
+   "clearcoat_roughness": 0.02,
+   "opacity": 0.14
+  },
+  "small_buttons": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": null,
+   "metalness": null,
+   "clearcoat": 0.8,
+   "clearcoat_roughness": 0.05,
+   "opacity": 1
+  },
+  "mute_button": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "lightbar_diffuser": {
+   "color": "#7C808A",
+   "texture": "none",
+   "roughness": 0.35,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "back_label": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 0.5,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  }
+ }
+}

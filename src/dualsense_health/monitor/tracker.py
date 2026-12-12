@@ -1,0 +1,157 @@
+"""The background tracker loop (`python -m dualsense_health.monitor`).
+
+Light by design: no UI, reads the controller in batches every 100 ms (the OS buffers the 250 Hz reports, none are
+lost) and hands each report to the shared HealthRecorder, which aggregates in memory and writes the history database
+once a minute (plus rare events and battery level changes). The app window feeds the same recorder, so history keeps
+building whichever process holds the controller. Steps aside whenever the app window is open (lease.py) and when
+background tracking is switched off in Settings.
+"""
+
+from __future__ import annotations
+
+import signal
+import time
+
+import hid
+
+from ..health.recorder import HealthRecorder
+from ..protocol.constants import (
+    FEATURE_PAIRING,
+    FEATURE_PAIRING_SIZE,
+    INPUT_BT_FULL,
+    INPUT_USB,
+    SONY_VID,
+    SUPPORTED_PIDS,
+)
+from ..protocol.feature import parse_mac
+from ..storage.history import HistoryStore
+from . import lease, settings
+
+IDLE_POLL_S = 3.0
+CHECK_S = 1.0  # how often to re-read the on/off setting and the app lease
+
+
+class Tracker:
+    def __init__(self, store: HistoryStore | None = None) -> None:
+        self.store = store or HistoryStore()
+        self.dev = None
+        self.recorder: HealthRecorder | None = None
+        self.cid = "unknown"
+        self.product_id = 0
+        self._running = True
+
+    def stop(self, *_a) -> None:
+        self._running = False
+
+    # ---------------------------------------------------------------------------------------- device
+    def _open(self) -> bool:
+        for info in hid.enumerate(SONY_VID):
+            if info["product_id"] in SUPPORTED_PIDS and info.get("usage") in (0, 5):
+                try:
+                    d = hid.device()
+                    d.open_path(info["path"])
+                except OSError:
+                    return False
+                self.dev = d
+                self.product_id = info["product_id"]
+                self.cid = self._identify(d, info)
+                return True
+        return False
+
+    @staticmethod
+    def _identify(d, info: dict) -> str:
+        """The controller's MAC (feature 0x09) keys its history; same value over USB and Bluetooth."""
+        for size in (FEATURE_PAIRING_SIZE, FEATURE_PAIRING_SIZE + 4):  # BT appends a CRC32
+            try:
+                data = bytes(d.get_feature_report(FEATURE_PAIRING, size))
+                if len(data) >= 7:
+                    return parse_mac(data)
+            except (OSError, ValueError):
+                continue
+        return (info.get("serial_number") or "").upper().replace("-", ":") or "unknown"
+
+    def _close(self, handover: bool = False) -> None:
+        if self.recorder is not None:
+            self.recorder.close(handover=handover)
+            self.recorder = None
+        if self.dev is not None:
+            try:
+                self.dev.close()
+            except (OSError, ValueError):
+                pass
+        self.dev = None
+
+    # ---------------------------------------------------------------------------------------- loop
+    def _drain(self, until: float) -> None:
+        """Blocking reads until `until`: the process sleeps in the HID driver and wakes per report. Sleep-polling
+        dropped 8–27 % of reports when launchd started us (background timers get stretched past the ~30-report
+        hidapi buffer); blocking reads plus the Interactive login-agent priority
+        (autostart.py) lose none, and cost about the same CPU."""
+        while self.dev is not None:
+            left = until - time.monotonic()
+            if left <= 0:
+                return
+            try:
+                r = self.dev.read(78, max(1, int(left * 1000)))
+            except (OSError, ValueError):
+                self._close()  # unplugged / switched off: ends the battery run unless it comes back soon
+                return
+            if not r:
+                continue
+            off = 1 if r[0] == INPUT_USB else 2 if r[0] == INPUT_BT_FULL else None
+            if off is None or len(r) < off + 54:
+                continue
+            self._feed(r, off)
+
+    def _feed(self, r, off: int, now: float | None = None) -> None:
+        if self.recorder is None:
+            transport = "usb" if off == 1 else "bt"
+            self.recorder = HealthRecorder(self.store, self.cid, self.product_id, transport, "tracker", now=now)
+        self.recorder.feed(r, off, now=now)
+
+    def run(self) -> None:
+        signal.signal(signal.SIGTERM, self.stop)
+        signal.signal(signal.SIGINT, self.stop)
+        check_at = 0.0
+        while self._running:
+            now = time.monotonic()
+            if now >= check_at:  # file checks once a second, not every batch
+                check_at = now + CHECK_S
+                if not settings.load()["background_tracking"]:
+                    break  # switched off: exit completely
+                if lease.app_is_open():
+                    self._close(handover=True)  # the app window has the controller and continues the record
+                    check_at = 0.0
+                    time.sleep(IDLE_POLL_S)
+                    continue
+            if self.dev is None and not self._open():
+                time.sleep(IDLE_POLL_S)  # no controller: sleep, poll rarely
+                continue
+            self._drain(time.monotonic() + CHECK_S)
+        self._close()
+        self.store.close()
+
+
+def claim_single_instance() -> bool:
+    """One tracker at a time: a login start and an app start must not both hold the controller."""
+    import os
+
+    from . import control
+
+    pid = control.running_pid()
+    if pid and pid != os.getpid():
+        return False
+    control.pidfile().write_text(str(os.getpid()))
+    return True
+
+
+def main(argv: list[str] | None = None) -> None:
+    import os
+    import sys
+
+    args = sys.argv[1:] if argv is None else argv
+    if "--data-dir" in args:  # Windows Run entries can't carry environment variables
+        os.environ["DSH_DATA_DIR"] = args[args.index("--data-dir") + 1]
+    if not settings.load()["background_tracking"] or not claim_single_instance():
+        return
+    Tracker().run()

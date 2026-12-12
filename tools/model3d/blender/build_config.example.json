@@ -1,0 +1,27 @@
+{
+  "_comment": "Copy to build_config.json after running inventory.py (BLENDER_PLAN step 3) and replace every PLACEHOLDER. Units: glTF mm for volumes; Blender degrees for axis_fix. Keys are optional; anything missing falls back to common.py.",
+  "glb": "~/side-projects/dualsense-3d-src/sketchfab_878c1f/PLACEHOLDER.glb",
+  "axis_fix_euler_deg": [0.0, 0.0, 0.0],
+  "scale_override": null,
+  "split": {
+    "btn_cross": ["object:PLACEHOLDER_regex", "island_ids:PLACEHOLDER_object:12,13"],
+    "dpad_up": ["island_ids:PLACEHOLDER_object:40"],
+    "stick_left": ["object:PLACEHOLDER_regex"]
+  },
+  "volumes": {
+    "btn_cross": ["cyl", [49.45, -10.6], 5.6, 18.0, 30.0]
+  },
+  "pivots": {
+    "trigger_l2": "hinge_top",
+    "stick_left": "sphere_fit"
+  },
+  "stick_dome_below_top_mm": 10.0,
+  "body": {
+    "core_material_regex": "PLACEHOLDER (black core material name from inventory.json)",
+    "seam_offset_mm": 0.0
+  },
+  "use_transmission": false,
+  "label_route": "texture",
+  "label_texture": "~/side-projects/dualsense-3d-src/work/back_label_alpha_4096.png",
+  "sony_logo_ink_linear": null
+}

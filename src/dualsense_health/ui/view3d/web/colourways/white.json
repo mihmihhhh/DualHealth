@@ -1,0 +1,170 @@
+{
+ "name": "white",
+ "label": "Glacier White (the shipped DualSense; the model's own values)",
+ "_doc": "Colourway preset (PROJECT_NOTES 32.5). groups: color = sRGB, multiplies the albedo texture ('texture': 'model') or is the colour ('none'); 'texture' may also name an overlay PNG in this folder; roughness/metalness/clearcoat are the material factors (they multiply the model's metallicRoughness texture where it has one); null or a missing group = as modelled. symbol_tint (optional) colours face_symbols + dpad_symbols. This file restates the shipped model's own values for every group: copy it and change only what a colourway changes.",
+ "symbol_tint": null,
+ "groups": {
+  "shell_front": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "shell_back": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "core": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "core_wells": {
+   "color": "#292A30",
+   "texture": "none",
+   "roughness": 0.6,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "touchpad": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "sticks": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "triggers": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "bumpers": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "face_buttons": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 0.06,
+   "metalness": 0,
+   "clearcoat": 1,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "face_symbols": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 0.42,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "face_caps": {
+   "color": "#F7F8FA",
+   "texture": "none",
+   "roughness": 0.04,
+   "metalness": 0,
+   "clearcoat": 1,
+   "clearcoat_roughness": 0.02,
+   "opacity": 0.1
+  },
+  "dpad": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 0.07,
+   "metalness": 0,
+   "clearcoat": 1,
+   "clearcoat_roughness": 0.04,
+   "opacity": 1
+  },
+  "dpad_symbols": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 0.42,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0.04,
+   "opacity": 1
+  },
+  "dpad_caps": {
+   "color": "#F7F8FA",
+   "texture": "none",
+   "roughness": 0.04,
+   "metalness": 0,
+   "clearcoat": 1,
+   "clearcoat_roughness": 0.02,
+   "opacity": 0.1
+  },
+  "small_buttons": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": null,
+   "metalness": null,
+   "clearcoat": 0.8,
+   "clearcoat_roughness": 0.05,
+   "opacity": 1
+  },
+  "mute_button": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 1,
+   "metalness": 1,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "lightbar_diffuser": {
+   "color": "#9EA3AD",
+   "texture": "none",
+   "roughness": 0.35,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  },
+  "back_label": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": 0.5,
+   "metalness": 0,
+   "clearcoat": 0,
+   "clearcoat_roughness": 0,
+   "opacity": 1
+  }
+ }
+}

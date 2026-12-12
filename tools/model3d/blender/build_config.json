@@ -1,0 +1,221 @@
+{
+  "_comment": "Per-model decisions for the Sketchfab base 878c1f (BLENDER_PLAN step 3), from work/inventory.json + island highlight renders (docs/3d/PROGRESS.md, Blender build). Island ids = bmesh flood-fill order on the untouched base meshes (same as inventory.py). Units: glTF mm.",
+  "glb": "~/side-projects/dualsense-3d-src/sketchfab_878c1f/scene.gltf",
+  "axis_fix_matrix": [
+    [
+      -1,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      1
+    ],
+    [
+      0,
+      1,
+      0
+    ]
+  ],
+  "_axis_fix": "import gives X width, +Y up (face), +Z toward the triggers -> Rz(180)*Rx(90): face up = +Z, triggers = +Y, face buttons on +X (rotation, no mirror)",
+  "scale_override": null,
+  "split": {
+    "btn_cross": [
+      "isl:1011:0",
+      "isl:1001:31,32"
+    ],
+    "btn_square": [
+      "isl:1011:2",
+      "isl:1001:29,30"
+    ],
+    "btn_circle": [
+      "isl:1011:4",
+      "isl:1001:33,34"
+    ],
+    "btn_triangle": [
+      "isl:1011:5",
+      "isl:1001:27,28"
+    ],
+    "dpad_up": [
+      "isl:1011:8",
+      "isl:1001:35,36,37,38,39,40,41,42"
+    ],
+    "dpad_right": [
+      "isl:1011:11",
+      "isl:1001:43,44,45,46,47,48,49,50"
+    ],
+    "dpad_down": [
+      "isl:1011:10",
+      "isl:1001:51,52,53,54,55,56,57,58"
+    ],
+    "dpad_left": [
+      "isl:1011:9",
+      "isl:1001:59,60,61,62,63,64,65,66"
+    ],
+    "stick_left": [
+      "isl:1001:71,72,73,74"
+    ],
+    "stick_right": [
+      "isl:1001:67,68,69,70"
+    ],
+    "touchpad": [
+      "isl:1011:25,26,28"
+    ],
+    "btn_ps": [
+      "isl:1011:17",
+      "isl:1001:20,21,22,23"
+    ],
+    "btn_mute": [
+      "isl:1011:16",
+      "isl:1001:24"
+    ],
+    "btn_create": [
+      "isl:1011:7",
+      "isl:1001:26"
+    ],
+    "btn_options": [
+      "isl:1011:3",
+      "isl:1001:25"
+    ],
+    "btn_l1": [
+      "isl:1001:14"
+    ],
+    "btn_r1": [
+      "isl:1001:19"
+    ],
+    "trigger_l2": [
+      "isl:1001:15,16"
+    ],
+    "trigger_r2": [
+      "isl:1001:17,18"
+    ],
+    "lightbar_left": [
+      "emissive:1011:27:-1"
+    ],
+    "lightbar_right": [
+      "emissive:1011:27:1"
+    ]
+  },
+  "_static_notes": "stick well rings 1001:0/83 + walls 1011:29/30, touchpad lightbar guide 1011:27 (non-emissive part), rear strip 1001:75, L1/L2 separator 1001:77/82, trigger housings 1002:1/4 and the ports stay in the static shells",
+  "body": {
+    "wing_min_faces": 3000
+  },
+  "material_names": {
+    "1011": "base_core_1011",
+    "1001": "base_parts_1001",
+    "1002": "base_back_1002"
+  },
+  "stick_dome_below_top_mm": 6.9,
+  "l1_hinge_past_cap_mm": 3.5,
+  "trigger_hinge_gl_mm": null,
+  "player_led": {
+    "z_after_pad_mm": 1.0,
+    "size_mm": [
+      2.2,
+      0.55
+    ],
+    "pitch_mm": 3.0,
+    "offset_mm": 0.05
+  },
+  "use_transmission": false,
+  "label_route": "texture",
+  "label_centre_plan_XZ": [
+    0.0,
+    45.6
+  ],
+  "label_offset_mm": 0.04,
+  "label_texture": "~/side-projects/dualsense-3d-src/work/back_label_ink_2048.png",
+  "sony_logo_ink_srgb": "#8D8D8D",
+  "sony_logo_ink_linear": [
+    0.266,
+    0.266,
+    0.266
+  ],
+  "texture_sizes": {
+    "1002_normal.png": 4096,
+    "1001_baseColor.png": 4096,
+    "1002_baseColor.jpeg": 1024,
+    "1002_metallicRoughness.png": 1024,
+    "1011_metallicRoughness.png": 1024
+  },
+  "_label_position": "plan Z 47.7 (prep estimate) -> 45.6: SONY(R) aligned to spin frame 1019 with the fitted camera (compare_spin.py --q 1.0: model SONY was 31 px = 2.1 mm toward the player; x already within 0.1 mm)",
+  "_use_transmission": "three.js test: clearcoat-only and transmission both hold 60 fps (vsync) on the M4, but transmission doubles draw calls (61 -> 114) and rendered tris (134k -> 253k) for a barely visible difference -> clearcoat only",
+  "polish": {
+    "_comment": "v2 polish pass (session 7, PROJECT_NOTES §32.4). Textures: prep_textures.py (white balance + symbol re-ink, --no-polish = v1).",
+    "clear_glass": true,
+    "ps_logo_height_mm": null,
+    "glow": {
+      "offset_mm": 0.25,
+      "lightbar_in_mm": 1.8,
+      "lightbar_out_mm": 2.0,
+      "lightbar_sigma_in_mm": 0.9,
+      "lightbar_sigma_out_mm": 0.8,
+      "lightbar_end_ext_mm": 2.5,
+      "led_size_mm": [
+        9.0,
+        2.4
+      ],
+      "led_sigma_x_mm": 1.6,
+      "led_sigma_z_mm": 0.6,
+      "mute_margin_mm": 3.6,
+      "mute_sigma_mm": 1.3,
+      "mute_inner": 0.9,
+      "max_depth_jump_mm": 0.9
+    },
+    "arms": {
+      "arm_len_mm": 13.0,
+      "tip_gap_mm": 0.35,
+      "lever_w_mm": 1.6,
+      "lever_thick_mm": 3.4,
+      "pad_r_mm": 0.9,
+      "gear_r_mm": 4.2,
+      "gear_tip_mm": 4.8,
+      "_arm_len_v4": "13 mm (was 7.5): with the 36 deg trigger travel the inner end's chord is ~11 mm; a 7.5 mm lever followed it to 1.7 mm (zone 0 = 99 deg). 13 mm -> see build_info arms tip_err"
+    },
+    "face_raise": {
+      "_comment": "v3 (owner addendum 2, PROGRESS session 9, PROJECT_NOTES §32.6): face-button caps raised along the press axis; glass wall stretched down to its old foot, symbol core raised rigidly with its outer band inset so it clears the glass wall. 0 = v2 geometry.",
+      "raise_mm": 0.45,
+      "glass_foot_keep_mm": 0.08,
+      "core_inset_mm": 0.25,
+      "core_inset_band_mm": 0.8,
+      "angle_bins": 72,
+      "_inset": "core wall must sit > the QA z-fight eps (0.2 mm) inside the glass wall: 0.08 mm was flagged (384 coplanar pairs per button); 0.25 mm ~ the D-pad's own glass-to-core offset. Band 0.8 mm keeps the symbols (r < 3.6 mm) untouched.",
+      "protrusion_after_mm": {
+        "face_median": 1.664,
+        "face_v2_median": 1.214,
+        "dpad_outer_end_mean": 1.892,
+        "dpad_outer_end_max": 2.586,
+        "measured_by": "measure_protrusion.py on work/dualsense_blender_v2/v3.blend (2026-12-12, session 9)"
+      }
+    },
+    "_comment_v4": "v4 owner feedback (PROGRESS session 10, PROJECT_NOTES §32.7): PS logo at the base (v1) height (null = no compression), face-button core lifted under the glass + rounded rim (face_gloss), cavity liner behind the triggers (liner), softer/wider mute halo.",
+    "face_gloss": {
+      "enabled": true,
+      "gap_mm": 0.38,
+      "fillet_mm": 0.42,
+      "taper_mm": 1.0,
+      "angle_bins": 72,
+      "_why": "D-pad = thin glass film over a white core with a rounded rim; face buttons had the core's square rim 1.0-1.3 mm under the glass (dark ring). Lift the core to a 0.38 mm gap (>= QA eps 0.2) and round its rim (r 0.42 ~ the glass fillet), symbols ride along",
+      "max_extra_lift_mm": 0.15,
+      "min_clear_mm": 0.25
+    },
+    "liner": {
+      "enabled": true,
+      "liner_gap_mm": 0.3,
+      "side_mm": 0.8,
+      "behind_hinge_mm": 1.5,
+      "front_margin_mm": 0.6,
+      "nx": 14,
+      "ny": 22,
+      "min_l1_clear_mm": 0.2,
+      "thick_mm": 0.15
+    }
+  },
+  "texture_jpeg": {
+    "1001_normal.png": 95,
+    "1011_normal.png": 95
+  },
+  "label_texture_px": 2048,
+  "_texture_budget_v4": "v4 audit (PROJECT_NOTES §32.7): near-uniform maps (1002 baseColor, 1002/1011 metallicRoughness: 0.03-0.09 MB PNGs at 2K) -> 1K; 1001/1011 normals PNG -> JPEG q95 4:4:4 like 1002_normal; back-label ink 4096 -> 2048 px wide. Kept: 1001_baseColor 4K (symbols), 1002_normal 4K (grip glyphs)."
+}

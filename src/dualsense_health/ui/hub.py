@@ -1,0 +1,272 @@
+"""ControllerHub: owns connect/reconnect and the reader thread; publishes Qt signals at UI rate."""
+
+from __future__ import annotations
+
+import os
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from PySide6.QtCore import QObject, QTimer, Signal
+
+from ..device import DeviceError, DualSense, discover
+from ..diagnostics.buttons import ButtonTracker
+from ..protocol.constants import Transport
+from ..protocol.feature import FirmwareInfo, MotionCalibration
+from ..protocol.input_report import ControllerState
+from ..protocol.output_report import OutputState
+from ..reader import LinkStats, Reader
+
+UI_HZ = 60
+BEHIND_HZ = 30  # visible behind another app: still live, at half the rate
+AWAY_HZ = 4  # nobody looking: the UI only needs to notice connect/disconnect and keep labels roughly current
+
+
+@dataclass(frozen=True, slots=True)
+class ControllerInfo:
+    model: str
+    transport: Transport
+    mac: str
+    firmware: FirmwareInfo
+    calibration: MotionCalibration | None
+
+    @property
+    def transport_name(self) -> str:
+        return "USB" if self.transport is Transport.USB else "Bluetooth"
+
+    @property
+    def short_id(self) -> str:
+        return "••:••:••:" + self.mac[-8:]
+
+
+MAX_RECORDED = 120_000  # ~2 min of reports at 1 kHz: a flow left running can't grow without limit
+
+
+class ControllerHub(QObject):
+    connected = Signal(object)  # ControllerInfo
+    disconnected = Signal(str)
+    state = Signal(object)  # ControllerState, throttled to UI_HZ
+    stats = Signal(object)  # LinkStats, 4 Hz
+    error = Signal(str)
+
+    def __init__(self, parent: QObject | None = None, simulate: str | None = None) -> None:
+        super().__init__(parent)
+        self.simulate = simulate  # scenario name → use the simulated controller (sim/device.py)
+        if simulate is not None and "DSH_DATA_DIR" not in os.environ:
+            # never mix simulated history/calibrations into the real controller's data
+            from ..storage.paths import data_dir
+
+            os.environ["DSH_DATA_DIR"] = str(data_dir() / "simulated")
+        if simulate is not None:
+            os.environ["DSH_SIMULATED"] = "1"  # never register a login item for the simulator
+        self.ds: DualSense | None = None
+        self.reader: Reader | None = None
+        self.info: ControllerInfo | None = None
+        self._last_seq_emitted: int | None = None
+        self._ticks = 0
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._tick)
+        self._samples: list[ControllerState] = []
+        self._recording = False
+        self.buttons = ButtonTracker()  # always on, every report
+        self.recorder = None  # HealthRecorder: history keeps building while the window holds the controller
+        self.cal_at_connect: dict | None = None  # stick calibration read at connect (internal check, §39)
+        self.cal_previous: dict | None = None  # the snapshot from before this connection
+        self._store = None
+        self._listeners: list[Callable[[ControllerState, float], None]] = [self.buttons.feed]
+        self._listener_errors = 0
+        self._level = "front"
+        self._last_try = self._last_stats = 0.0
+        self._last_error = ""
+
+    def start(self) -> None:
+        self._timer.start(1000 // UI_HZ)
+        from .activity import activity
+
+        activity().changed.connect(self.set_background_level)
+
+    def set_background_level(self, level: str) -> None:
+        """§44: nobody looking (minimised, covered) → the UI hears from the controller AWAY_HZ times a second instead of
+        60 (BEHIND_HZ when it's visible behind another app). Reading and health recording are untouched (their own
+        thread). A running measurement (recording) keeps the full rate."""
+        self._level = level
+        self._retime()
+
+    def _retime(self) -> None:
+        from .activity import AWAY, BEHIND
+
+        hz = UI_HZ if self._recording else {AWAY: AWAY_HZ, BEHIND: BEHIND_HZ}.get(self._level, UI_HZ)
+        if self._timer.isActive() and self._timer.interval() != 1000 // hz:
+            self._timer.setInterval(1000 // hz)
+
+    # --- recording every report (for tests that need full rate, e.g. trigger gaps) ---
+    def begin_recording(self) -> None:
+        self._samples = []
+        self._recording = True
+        self._retime()
+
+    def end_recording(self) -> list[ControllerState]:
+        self._recording = False
+        out, self._samples = self._samples, []
+        self._retime()
+        return out
+
+    def add_listener(self, fn: Callable[[ControllerState, float], None]) -> None:
+        """fn(state, monotonic_time) is called for EVERY report, on the reader thread. Keep it fast."""
+        self._listeners.append(fn)
+
+    def _on_report(self, s: ControllerState) -> None:  # reader thread
+        t = time.monotonic()
+        if self._recording and len(self._samples) < MAX_RECORDED:
+            self._samples.append(s)  # list.append is atomic under the GIL
+        for fn in self._listeners:
+            try:
+                fn(s, t)
+            except Exception:  # noqa: BLE001 - one bad listener must never look like an unplug (it'd kill the reader)
+                self._listener_errors += 1
+
+    def send(self, state: OutputState) -> bool:
+        """Apply trigger effects / rumble / LEDs. False when no controller is connected."""
+        if self.ds is None:
+            return False
+        try:
+            self.ds.send(state)
+        except DeviceError as exc:
+            self.error.emit(str(exc))
+            return False
+        return True
+
+    @property
+    def output(self) -> OutputState:
+        return self.ds.output if self.ds else OutputState()
+
+    def latest(self) -> ControllerState | None:
+        return self.reader.latest if self.reader else None
+
+    def _try_connect(self) -> None:
+        if self.simulate is None and not discover():
+            return
+        ds = None
+        try:
+            if self.simulate is not None:
+                from ..sim.device import SimDualSense
+
+                ds = SimDualSense(self.simulate)
+            else:
+                ds = DualSense.open_first()
+            fw = ds.firmware()
+            mac = ds.mac_address()
+        except (DeviceError, OSError, ValueError) as exc:
+            if ds is not None:  # opened but couldn't be read: never leak the handle (the next retry reopens)
+                try:
+                    ds.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            self._report_error(str(exc))
+            return
+        self.ds = ds
+        self.info = ControllerInfo(ds.info.model, ds.transport, mac, fw, ds.calibration)
+        self._snapshot_calibration(ds, mac)
+        self._start_recorder(ds, mac)
+        self.reader = Reader(ds, on_state=self._on_report, on_raw=self._on_raw)
+        self.reader.start()
+        self._last_error = ""
+        self.connected.emit(self.info)
+
+    # --- health history (same recorder as the background tracker, so the record is continuous) ---
+    def _start_recorder(self, ds, mac: str) -> None:
+        from ..health.recorder import HealthRecorder
+        from ..storage.history import HistoryStore
+
+        try:
+            if self._store is None:
+                self._store = HistoryStore()
+            transport = "usb" if ds.transport is Transport.USB else "bt"
+            self.recorder = HealthRecorder(self._store, mac, ds.info.product_id, transport, "app")
+        except Exception as exc:  # noqa: BLE001 - history must never stop the app from working
+            self.recorder = None
+            self.error.emit(f"History is unavailable: {exc}")
+
+    def _on_raw(self, raw: bytes, off: int) -> None:  # reader thread
+        rec = self.recorder
+        if rec is not None:
+            try:
+                rec.feed(raw, off)
+            except Exception:  # noqa: BLE001 - a recorder bug must not kill the reader thread
+                self.recorder = None
+
+    def _stop_recorder(self, handover: bool) -> None:
+        rec, self.recorder = self.recorder, None
+        if rec is not None:
+            try:
+                rec.close(handover=handover)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _snapshot_calibration(self, ds, mac: str) -> None:
+        """Remember the controller's calibration values whenever they change, so any calibration can be restored.
+        Also keeps what it was at this connection and the last time we saw it, for the internal check (§39)."""
+        from ..storage import calibration_values
+
+        self.cal_at_connect = self.cal_previous = None
+        try:
+            values = ds.read_calibration_values()
+        except (OSError, ValueError, AttributeError):
+            values = None
+        if values:
+            self.cal_at_connect = values
+            try:  # the snapshot is a safety net, never a reason not to connect (full disk, odd file)
+                before = calibration_values.snapshots(mac)
+                self.cal_previous = before[-1] if before else None
+                calibration_values.remember(mac, values, "seen on connect")
+            except Exception as exc:  # noqa: BLE001
+                self._report_error(f"Couldn't save a calibration snapshot: {exc}")
+
+    def _report_error(self, text: str) -> None:
+        """The same error every half second (controller held by another app) is said once, not 2× a second."""
+        if text != self._last_error:
+            self._last_error = text
+            self.error.emit(text)
+
+    def _drop(self, reason: str) -> None:
+        if self.reader:
+            self.reader.stop(0.5)
+        self._stop_recorder(handover=False)
+        if self.ds:
+            self.ds.close()
+        self.reader = self.ds = self.info = None
+        self.disconnected.emit(reason)
+
+    def _tick(self) -> None:
+        self._ticks += 1
+        now = time.monotonic()
+        if self.reader is None:
+            if now - self._last_try >= 0.5:  # retry twice a second, whatever the tick rate
+                self._last_try = now
+                self._try_connect()
+            return
+        if not self.reader._thread.is_alive():
+            self._drop("Controller disconnected")
+            return
+        s = self.reader.latest
+        if s is not None and s.seq != self._last_seq_emitted:
+            self._last_seq_emitted = s.seq
+            self.state.emit(s)
+        if now - self._last_stats >= 0.25:
+            self._last_stats = now
+            self.stats.emit(self.reader.stats())
+
+    def shutdown(self) -> None:
+        """Closing the app must never fail, even if the controller vanished a moment earlier."""
+        self._timer.stop()
+        if self.reader:
+            self.reader.stop()
+        self._stop_recorder(handover=True)  # background tracking (if on) continues the same battery run
+        if self.ds:
+            try:
+                self.ds.close()
+            except (DeviceError, OSError, ValueError):
+                pass
+
+
+__all__ = ["ControllerHub", "ControllerInfo", "LinkStats"]
