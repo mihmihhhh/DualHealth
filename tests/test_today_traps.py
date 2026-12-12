@@ -284,3 +284,55 @@ def test_centre_from_flicks_stops_cleanly_on_unplug(sim):
     d.sim.unplug()
     d.pump(1.5)
     assert not card._landing.active and not card.keep.isVisible()
+
+
+# ------------------------------------------------------------------------------------------ Bluetooth (real reports)
+def bt_reports(fixture_bytes):
+    data = fixture_bytes("bt_idle.bin")
+    return [data[i:i + 78] for i in range(0, len(data), 78)]
+
+
+def test_bluetooth_reports_have_a_counting_sequence(fixture_bytes):
+    """Over Bluetooth the common section's counter is stuck at 1; the app froze after one update because the hub
+    only refreshes when the counter changes. The real counter is the header's high nibble."""
+    from dualsense_health.protocol.input_report import parse_input_report, raw_seq
+
+    states = [parse_input_report(r) for r in bt_reports(fixture_bytes)]
+    seqs = [s.seq for s in states]
+    assert len(set(seqs)) > 8, "the counter moves"
+    assert all((b - a) % 16 == 1 for a, b in zip(seqs, seqs[1:], strict=False)), "counts by one, mod 16"
+    assert all(raw_seq(r, 2)[1] == 16 for r in bt_reports(fixture_bytes))
+
+
+def test_bluetooth_link_check_reports_no_fake_loss(fixture_bytes):
+    from dualsense_health.diagnostics import internals as ic
+    from dualsense_health.protocol.input_report import parse_input_report
+
+    rest = [ic.RestSample(s.seq, s.sensor_timestamp, (0, 1, 0), (0, 0, 0), s.accel_raw, s.gyro_raw,
+                          (s.left_x, s.left_y, s.right_x, s.right_y), (s.l2, s.r2), 0)
+            for s in map(parse_input_report, bt_reports(fixture_bytes))]
+    check = ic.link_check(rest, usb=False)
+    assert check.metrics["lost_pct"] == 0.0 and check.verdict == "good"
+
+
+def test_bluetooth_messages_are_bluetooth_aware():
+    from dualsense_health.diagnostics import internals as ic
+
+    assert ic.response_check([29.0] * 24, usb=False).verdict == "good", "29 ms is normal over Bluetooth"
+    assert ic.response_check([29.0] * 24, usb=True).verdict == "watch"
+    m = ic.MemoryProbe(None, None, None, None, None, "locked", None)
+    assert ic.memory_check(m, usb=False).detail.startswith("The controller only shares")
+
+
+def test_recorder_counts_bluetooth_gaps(fixture_bytes, tmp_path):
+    from dualsense_health.health.recorder import HealthRecorder
+    from dualsense_health.storage.history import HistoryStore
+
+    store = HistoryStore(tmp_path / "h.sqlite")
+    rec = HealthRecorder(store, "AA", 0x0CE6, "bt", "app", now=0)
+    reports = bt_reports(fixture_bytes)
+    for i, r in enumerate(reports):
+        if i not in (10, 11):  # two reports lost
+            rec.feed(r, 2, now=i * 0.015)
+    assert rec.m.dropped == 2
+    store.close()

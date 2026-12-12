@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .constants import (
     COMMON_OFFSET_BT,
@@ -203,6 +203,19 @@ def parse_common(data: bytes, off: int, transport: Transport, raw: bytes) -> Con
     )
 
 
+def seq_modulo(transport: Transport) -> int:
+    """How far the report counter counts before wrapping: 8 bits over USB, 4 bits over Bluetooth."""
+    return 16 if transport is Transport.BLUETOOTH else 256
+
+
+def raw_seq(raw: bytes | bytearray | list[int], off: int) -> tuple[int, int]:
+    """(counter, modulo) straight from a raw report. Over Bluetooth the common section's counter byte stays at 1;
+    the real counter is the high nibble of the Bluetooth header byte (found 2026-12-12 on the owner's controller)."""
+    if raw[0] == INPUT_BT_FULL:
+        return raw[1] >> 4, 16
+    return raw[off + 6], 256
+
+
 def parse_input_report(report: bytes | bytearray | list[int], *, verify_crc: bool = True) -> ControllerState:
     """Parse one full input report. USB: id 0x01 / 64 B. Bluetooth: id 0x31 / 78 B (CRC-checked)."""
     data = bytes(report)
@@ -215,5 +228,6 @@ def parse_input_report(report: bytes | bytearray | list[int], *, verify_crc: boo
         data = data[:INPUT_BT_SIZE]
         if verify_crc and not check_crc(CRC_SEED_INPUT, data):
             raise ReportError("bluetooth input CRC mismatch")
-        return parse_common(data, COMMON_OFFSET_BT, Transport.BLUETOOTH, data)
+        state = parse_common(data, COMMON_OFFSET_BT, Transport.BLUETOOTH, data)
+        return replace(state, seq=data[1] >> 4)  # see raw_seq: the common counter doesn't count over Bluetooth
     raise ReportError(f"unsupported report id 0x{rid:02X} / length {len(data)}")

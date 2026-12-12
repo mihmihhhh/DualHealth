@@ -37,6 +37,8 @@ MOVING_GYRO_SD = 3.0  # above this the controller was being moved: the rest chec
 SATURATED = 32000  # raw accel/gyro this close to the int16 limit = pinned
 ECHO_OK_MS = 20.0  # median round trip (owner's: 10.7)
 ECHO_WATCH_MS = 40.0
+ECHO_OK_BT_MS = 45.0  # Bluetooth: owner's controller on a Mac answered in ~29 ms (2026-12-12)
+ECHO_WATCH_BT_MS = 90.0
 INTERVAL_JITTER_OK_US = 1500.0  # USB only (owner's: 110 µs); Bluetooth timing follows the radio, so only loss counts
 TRIGGER_REST_MAX = 10
 STICK_REST_SPREAD = 6  # raw counts at rest (worn sticks jitter more)
@@ -99,7 +101,8 @@ def link_check(samples: list[RestSample], usb: bool = True) -> Check:
         return Check("link", "Report timing", "bad", "no reports", "The controller stopped sending data.")
     d = [((b.ts - a.ts) & 0xFFFFFFFF) * 1e6 / TS_HZ for a, b in zip(samples, samples[1:], strict=False)]
     d = [x for x in d if x < 1e6]  # a reconnect jump is not jitter
-    gaps = sum(((b.seq - a.seq) & 0xFF) - 1 for a, b in zip(samples, samples[1:], strict=False))
+    mod = 256 if usb else 16  # Bluetooth's report counter is 4 bits (protocol/input_report.raw_seq)
+    gaps = sum(max(0, (b.seq - a.seq) % mod - 1) for a, b in zip(samples, samples[1:], strict=False))
     total = len(samples) + gaps
     lost = gaps / total * 100 if total else 0.0
     med = statistics.median(d) if d else 0.0
@@ -179,7 +182,7 @@ def inputs_check(samples: list[RestSample]) -> Check:
 
 
 # ---------------------------------------------------------------------------------------------- round trip
-def response_check(latencies_ms: list[float | None]) -> Check:
+def response_check(latencies_ms: list[float | None], usb: bool = True) -> Check:
     answered = [x for x in latencies_ms if x is not None]
     missed = len(latencies_ms) - len(answered)
     if not answered:
@@ -187,11 +190,13 @@ def response_check(latencies_ms: list[float | None]) -> Check:
                      "The controller didn't confirm any command. Its processor may be stuck: restart it (Help).")
     med = statistics.median(answered)
     worst = max(answered)
-    verdict = ("good" if med <= ECHO_OK_MS and missed == 0 else
-               "watch" if med <= ECHO_WATCH_MS and missed <= 2 else "bad")
+    ok_ms, watch_ms = (ECHO_OK_MS, ECHO_WATCH_MS) if usb else (ECHO_OK_BT_MS, ECHO_WATCH_BT_MS)
+    verdict = ("good" if med <= ok_ms and missed == 0 else
+               "watch" if med <= watch_ms and missed <= 2 else "bad")
     detail = ("" if verdict == "good" else
               f"Commands take {med:.0f} ms to confirm{f' and {missed} went unanswered' if missed else ''}; a healthy "
-              "controller answers in about 11 ms over USB.")
+              + ("controller answers in about 11 ms over USB." if usb else
+                 "controller answers in about 20–45 ms over Bluetooth."))
     return Check("response", "Command response", verdict,
                  f"{med:.1f} ms (slowest {worst:.1f}), {len(answered)}/{len(latencies_ms)} answered", detail,
                  {"median_ms": round(med, 2), "max_ms": round(worst, 2), "missed": missed,
@@ -212,7 +217,10 @@ class MemoryProbe:
     changed_by_us: bool = False  # a calibration made in this app since that snapshot
 
 
-def memory_check(m: MemoryProbe) -> Check:
+def memory_check(m: MemoryProbe, usb: bool = True) -> Check:
+    if m.read_a is None and not usb:
+        return Check("memory", "Calibration memory", "info", "needs the USB cable",
+                     "The controller only shares its stick calibration over USB. Plug in the cable to check it.")
     if m.read_a is None:
         return Check("memory", "Calibration memory", "watch", "not readable",
                      "This controller didn't return its calibration values (some clones and old firmware don't).")
@@ -259,5 +267,6 @@ def identity_check(fw_a, fw_b, motion_cal) -> Check:
 
 def build_report(rest: list[RestSample], latencies: list[float | None], memory: MemoryProbe, fw_a, fw_b,
                  motion_cal, usb: bool = True) -> Report:
-    return Report([link_check(rest, usb), response_check(latencies), memory_check(memory), storage_check(memory),
+    return Report([link_check(rest, usb), response_check(latencies, usb), memory_check(memory, usb),
+                   storage_check(memory),
                    motion_check(rest), inputs_check(rest), identity_check(fw_a, fw_b, motion_cal)])

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from .device import DeviceError, DualSense
 from .protocol.constants import COMMON_OFFSET_BT, COMMON_OFFSET_USB, Transport
-from .protocol.input_report import ControllerState, ReportError, parse_input_report
+from .protocol.input_report import ControllerState, ReportError, parse_input_report, seq_modulo
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,7 +78,7 @@ class Reader:
             now = time.monotonic()
             with self._lock:
                 if last_seq is not None:
-                    gap = (state.seq - last_seq) % 256
+                    gap = (state.seq - last_seq) % seq_modulo(state.transport)
                     if gap > 1:
                         self._dropped += gap - 1
                 last_seq = state.seq

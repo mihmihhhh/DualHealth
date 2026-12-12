@@ -2677,3 +2677,21 @@ controller layer, which knows the DualSense).
   Windows phase. Owner's controller saved permanently 19:54 (right centre RX 2013→1994, RY 2115→2085); survived a
   restart; rests 128/128 left, 129/128 right; app internal check: all healthy, "calibration unchanged" (logged as
   the app's own change).
+
+## 47. First Bluetooth test on the Mac (owner's controller, 2026-12-12 20:00–20:20)
+- **"Connected but no input"**: after the first Bluetooth connection macOS listed the controller as connected and it
+  answered feature reports (firmware, factory data), but sent no input reports to anyone (our app, SDL, even Apple's
+  GameController reported battery 0 %). A PS-button restart + reconnect fixed it. → To do: the connection check
+  should detect "answers but no reports for 3 s" and say exactly that (restart with PS 10 s, reconnect).
+- ⛔ **Bug fixed: over Bluetooth the app froze after its first update.** The common section's report counter stays at
+  1 over Bluetooth; the hub only refreshes when the counter changes. The real counter is the high nibble of the BT
+  header byte (4 bits): `input_report.raw_seq`/`seq_modulo`; parse sets `seq` from it; reader, recorder and the
+  internal check count gaps modulo 16 over Bluetooth (the internal check showed "−19400 % lost"). UI now 60 updates/s.
+- Internal check is transport-aware: response good ≤ 45 ms over Bluetooth (owner's: 29–35 ms; USB 11 ms);
+  calibration memory over Bluetooth = "needs the USB cable" (info), not "unreadable (clone?)".
+- **Works over Bluetooth** (measured): report timing 15 ms (~67 Hz on this Mac), 0 % lost; motion sensor; Checkup
+  hands-off grade A (both vibration motors; both adaptive-trigger motors 9/9 positions); lights: light bar colours and
+  brightness, player LEDs, mute LED, mute switch; outputs restored. All four calibrations say "Plug in the USB cable".
+- **Not over Bluetooth yet**: speaker/headphone/mic audio and HD haptics (audio travels in output report 0x32/0x34,
+  not implemented) → Windows/Bluetooth phase. Calibration writes: USB only by firmware design.
+- Fixture `tests/fixtures/bt_idle.bin` (60 real BT input reports, no identifiers); traps in test_today_traps.py.

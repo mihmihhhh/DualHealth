@@ -135,8 +135,11 @@ class HealthRecorder:
     def feed(self, r, off: int, now: float | None = None) -> None:
         m = self.m
         m.reports += 1
-        seq = r[off + 6]
-        if self._seq is not None and (gap := (seq - self._seq) & 0xFF) > 1:
+        if r[0] == 0x31:  # Bluetooth: the real counter is the header's high nibble (input_report.raw_seq)
+            seq, mask = r[1] >> 4, 0x0F
+        else:
+            seq, mask = r[off + 6], 0xFF
+        if self._seq is not None and (gap := (seq - self._seq) & mask) > 1:
             m.dropped += gap - 1
         self._seq = seq
         ts = r[off + 27] | r[off + 28] << 8 | r[off + 29] << 16 | r[off + 30] << 24
