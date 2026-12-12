@@ -1,4 +1,6 @@
-"""Lighter speaker formats for slow Bluetooth links (§50). Each variant plays the same three notes; the light bar
+"""DO NOT USE (§54): they crash the controller.
+
+Lighter speaker formats for slow Bluetooth links (§50). Each variant plays the same three notes; the light bar
 shows which variant is playing.
 
   WHITE  report 0x32 (142 B), two 20 ms Opus frames of 60 B (24 kbit/s) → 40 ms per report, 25 reports/s
@@ -7,11 +9,12 @@ shows which variant is playing.
 This Mac's link was measured at ~35 small (142 B) or ~23 medium (206 B) reports a second.
 CAUTION: an unfamiliar format jammed the controller on 2026-12-12 (GREEN; froze it until the reset hole).
 Always restores the light and speaker after, and stops if the link jams (tools/_bt_common.py).
-Usage: uv run python tools/bt_speaker_light.py
+Usage: uv run python tools/bt_speaker_light.py [WHITE] [GREEN] [BLUE]   (default: all three)
 """
 
 from __future__ import annotations
 
+import sys
 import time
 
 import numpy as np
@@ -39,9 +42,17 @@ def notes() -> np.ndarray:
 
 
 def main() -> None:
+    # These formats put sound inside reports the controller isn't built for. Re-run on 2026-12-12 with every safety
+    # net on: WHITE took the controller off Bluetooth within ~1 s (it restarted by itself); GREEN froze it earlier
+    # (reset hole). Proven harmful: refused unless asked for explicitly. The real format (bt_speaker_demo.py) is fine.
+    if "--unsafe" not in sys.argv:
+        raise SystemExit("Refused: these lighter speaker formats crash the controller's firmware (§54). "
+                         "Use tools/bt_speaker_demo.py. (--unsafe overrides; expect a restart or a reset-hole fix.)")
+    sys.argv.remove("--unsafe")
     sound = notes()
     with bt_session() as link:
-        for name, colour, rid, size, frame, fbytes, per in VARIANTS:
+        pick = [a.upper() for a in sys.argv[1:]]
+        for name, colour, rid, size, frame, fbytes, per in [v for v in VARIANTS if not pick or v[0] in pick]:
             enc = ba.OpusEncoder(frame, fbytes)
             frames = ba.to_frames(np.zeros((frame * 4, 2)), enc) + ba.to_frames(sound, enc) + \
                 ba.to_frames(np.zeros((frame * 4, 2)), enc)

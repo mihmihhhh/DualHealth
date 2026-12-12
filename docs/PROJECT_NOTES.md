@@ -2985,3 +2985,21 @@ history (`hardware`, `causes`). The Sticks page (rest + range), Buttons (bounce)
 (actuators) add the cause line under hardware findings, and the Sticks badge reads "Sensor fault" for a dead axis.
 Also fixed: the Overview's result rows spread apart with big gaps when there was spare height (now top-aligned).
 Tests: `tests/test_hardware_or_not.py` (16). Live on the white controller (USB): "Nothing wrong found".
+
+## 54. Re-running the speaker test that broke the controller, with the safety nets (2026-12-12 23:25)
+
+New net first: `tools/_bt_common.py` now runs a watcher on the controller's own reports; no report for 0.35 s
+(`SILENT_S`) stops all streaming and the restore waits until it's reporting again (trap added).
+
+1. **Real format** (`bt_speaker_demo.py`, report 0x39, 547 B, two 10 ms Opus frames) with the fixed encoder (§51):
+   owner: **"the sound was much better and it didn't break"**. The link is still ~5× too slow for it (1.7 s of
+   sound took ~9 s to send, slowest write 225 ms), yet the controller kept reporting (longest gap 75 ms).
+2. **WHITE** lighter variant (report 0x32, two 20 ms Opus frames): the controller went silent ~1 s in, the watcher
+   stopped within 367 ms, and the controller **restarted by itself** and reconnected (no reset hole this time).
+
+Conclusion: it was never the pacing. The lighter formats put Opus sound in reports the firmware isn't built for
+(0x32 is the haptics report), and they crash it. GREEN froze it on the first run, WHITE restarted it now. The safety
+code can only stop sending; it can't undo a report the firmware already choked on. `bt_speaker_light.py` now refuses
+unless `--unsafe` (trap). The app text now says what's true: Mac Bluetooth speaker "tested once" with the real format,
+and the app's own sound tests use the cable. Still to do: make report 0x39 fit the Mac's link (send every other
+report with longer frames, if the firmware accepts 20 ms frames in 0x39), and a Windows retest.

@@ -155,4 +155,4 @@ def test_compare_table_highlights_this_computer_and_connection(d, monkeypatch):
         d.hub.ds = real
         monkeypatch.setattr(sys, "platform", "darwin")
     speaker = next(r for r in cc.ROWS if r[0].startswith("Speaker"))
-    assert speaker[2] == "experimental", "Mac Bluetooth speaker is marked experimental"
+    assert speaker[2] == "speaker: tested once", "Mac Bluetooth speaker: honest about how little it's been tested"

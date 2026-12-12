@@ -53,9 +53,9 @@ QA = (
      "Yes: L1 and R1 change page, the D-pad or left stick moves between buttons, ✕ presses, ○ goes back. "
      "It pauses while a test needs your buttons, like the Buttons page or the Checkup."),
     ("Does the controller's speaker work over Bluetooth?",
-     "Over USB, fully. Over Bluetooth it's experimental: on a Mac the link only lets a little data through each "
-     "second, so sound arrives choppy. Use the cable for the speaker, headphones and microphone tests; Windows is "
-     "tested next and is usually faster."),
+     "Over USB, fully. Over Bluetooth the controller can play sound sent in its own format, and on a Mac it came "
+     "through clearly once a fault in the app's sound encoder was fixed (tested once). The app's speaker, headphone "
+     "and microphone tests still use the cable. Windows is tested next."),
     ("The sounds are too loud or too quiet.",
      "Settings ▸ Volume has separate sliders for sounds and music (50 % is the designed level). Ctrl+M turns all "
      "sound off or on."),

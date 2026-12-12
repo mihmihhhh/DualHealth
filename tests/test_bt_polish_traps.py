@@ -221,6 +221,7 @@ class _FakeDev:
         self.writes = []
         self.stall_on = stall_on
         self.closed = False
+        self.quiet = False
 
     def write(self, data):
         self.writes.append(bytes(data))
@@ -230,6 +231,10 @@ class _FakeDev:
 
     def open_path(self, _p):
         pass
+
+    def read(self, _n, _timeout_ms):  # the controller's own reports, ~100 a second, unless it has gone quiet
+        time.sleep(0.01)
+        return [] if self.quiet else [0x31] + [0] * 77
 
     def get_feature_report(self, *_a):
         return bytes(41)
@@ -538,3 +543,34 @@ def test_sticks_page_says_hardware_not_deadzone_for_a_dead_axis():
     msg = analyse_rest([(0, 125)] * 750).summary("Right stick")
     assert "repair or replacement" in msg and "deadzone of" not in msg
     assert "deadzone" in analyse_rest([(133, 128)] * 750).summary("Right stick")  # ordinary drift unchanged
+
+
+def test_tools_stop_when_the_controller_goes_quiet(monkeypatch):
+    """The step before a freeze: the controller stops sending its own reports. Streaming stops at once (no more
+    reports pile on), and the restore waits until it's reporting again."""
+    dev = _FakeDev()
+    bc = _session(monkeypatch, dev)
+
+    def run():
+        with bc.bt_session() as link:
+            for k in range(200):
+                if k == 20:
+                    dev.quiet = True
+                    threading.Timer(0.8, lambda: setattr(dev, "quiet", False)).start()
+                link.write(bytes(142))
+                time.sleep(0.02)
+
+    t0 = time.perf_counter()
+    run()
+    streamed = [w for w in dev.writes if len(w) == 142]
+    assert len(streamed) < 20 + int(bc.SILENT_S / 0.02) + 3, "stopped soon after the controller went quiet"
+    assert _restored(bc, dev.writes[-1]) and time.perf_counter() - t0 < 6
+
+
+def test_the_formats_that_crash_the_controller_are_refused():
+    """§54: the lighter 0x32/0x33 speaker formats took the controller down twice. They need an explicit --unsafe."""
+    import subprocess
+
+    tool = Path(__file__).resolve().parents[1] / "tools" / "bt_speaker_light.py"
+    r = subprocess.run([sys.executable, str(tool), "WHITE"], capture_output=True, text=True, timeout=60)
+    assert r.returncode != 0 and "Refused" in r.stderr

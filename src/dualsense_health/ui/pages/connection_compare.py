@@ -2,7 +2,8 @@
 column for this computer and connection highlighted, plus a live line for the controller in use.
 
 Mac values measured on the owner's controller (2026-12-12): USB 250 reports/s, ~11 ms command response; Bluetooth
-~65 reports/s, ~30 ms; Bluetooth output link ~5 KB/s, so HD haptics play slightly patchy and speaker audio choppy.
+~65 reports/s, ~30 ms; Bluetooth output link ~5 KB/s, so HD haptics play slightly patchy;
+speaker audio in report 0x39 plays clearly since the encoder fix (§54).
 Windows hasn't been tested yet ("to test"); the Windows phase fills these in (PROJECT_NOTES, Windows to-do list).
 """
 
@@ -26,7 +27,7 @@ ROWS = (  # what, then one value per column
     ("Calibrate (fine-tune, from flicks)", YES, YES, TODO, TODO),
     ("Keep a calibration permanently", YES, "cable", TODO, "cable"),
     ("HD haptics", YES, "✓ patchy", TODO, TODO),
-    ("Speaker, headphones, microphone", YES, "experimental", TODO, TODO),
+    ("Speaker, headphones, microphone", YES, "speaker: tested once", TODO, TODO),
     ("Charges while you play", YES, NO, YES, NO),
     ("Updates a second (measured)", "250", "~65", TODO, TODO),
 )
@@ -68,7 +69,8 @@ class ConnectionCompare(QWidget):
         lay.addWidget(label(
             "USB is the best connection: more updates, faster answers, full HD haptics and sound, and it's the one to "
             "use for keeping a calibration. Bluetooth is fine for everything else. Over Bluetooth this Mac sends the "
-            "controller only a little data a second, so HD haptics are slightly patchy and the speaker is choppy. "
+            "controller only a little data a second, so HD haptics are slightly patchy; the speaker plays, but the "
+            "app's sound tests use the cable. "
             "Windows is tested next.", "faint", Qt.AlignmentFlag.AlignLeft))
         self._rate = 0.0
         hub.stats.connect(self._on_stats)

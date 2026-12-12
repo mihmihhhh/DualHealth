@@ -6,12 +6,14 @@ and the jammed stream froze its firmware (fixed with the reset hole). So every t
 
   * writes are timed: one that blocks longer than STALL_S means the link has jammed -> LinkStalled, stop sending
     (more reports only queue behind the jam);
+  * a watcher reads the controller's own reports: SILENT_S without one = it's struggling -> stop too;
   * on the way out, always: speaker unrouted (volume 0, headphone path), rumble off, light bar back to the app's
     normal blue with the middle player LED; after a stall, it waits for the link to drain first.
 """
 
 from __future__ import annotations
 
+import threading
 import time
 from contextlib import contextmanager
 
@@ -23,6 +25,7 @@ from dualsense_health.protocol.constants import Transport
 from dualsense_health.protocol.output_report import PATH_HEADPHONES, OutputState, build_output_report
 
 STALL_S = 0.5
+SILENT_S = 0.35  # the controller sends ~65 reports a second; this long without one = it's struggling: stop sending
 DRAIN_S = 2.0  # after a jam, wait this long for the link to drain before restoring
 RESTORE = OutputState(speaker_volume=0, speaker_preamp=0, audio_path=PATH_HEADPHONES, rumble_left=0, rumble_right=0,
                       lightbar=DEFAULT_LIGHTBAR, player_leds=DEFAULT_PLAYER_LEDS)
@@ -33,16 +36,51 @@ class LinkStalled(RuntimeError):
 
 
 class BtLink:
+    """Writes with two alarms: a write that blocks (the link jammed) and a controller that stops sending its own
+    reports (it's struggling, the step before it freezes). A watcher thread reads the controller's reports the whole
+    time; either alarm stops all streaming at once, so nothing more piles onto a controller in trouble."""
+
     def __init__(self, dev) -> None:
         self.dev = dev
         self.seq = 0
         self.stalled = False
         self.worst_ms = 0.0
+        self.last_report = time.monotonic()
+        self.reports = 0
+        self.longest_silence = 0.0
+        self._watching = threading.Event()
+        self._watcher = threading.Thread(target=self._watch, daemon=True, name="bt-watch")
+
+    def start_watch(self) -> None:
+        self._watching.set()
+        self._watcher.start()
+
+    def stop_watch(self) -> None:
+        self._watching.clear()
+        self._watcher.join(1)
+
+    def _watch(self) -> None:
+        while self._watching.is_set():
+            try:
+                data = self.dev.read(78, 50)
+            except (OSError, ValueError):
+                return
+            now = time.monotonic()
+            if data:
+                self.longest_silence = max(self.longest_silence, now - self.last_report)
+                self.last_report = now
+                self.reports += 1
+
+    def silent_for(self) -> float:
+        return time.monotonic() - self.last_report
 
     def write(self, report: bytes) -> None:
-        """Raw report (0x31/0x32/0x39…). Raises LinkStalled when the link has jammed."""
+        """Raw report (0x31/0x32/0x39…). Raises LinkStalled when the link has jammed or the controller went quiet."""
         if self.stalled:
             raise LinkStalled("the link already stalled")
+        if self._watching.is_set() and self.silent_for() > SILENT_S:
+            self.stalled = True
+            raise LinkStalled(f"the controller stopped sending reports ({self.silent_for() * 1000:.0f} ms)")
         t = time.perf_counter()
         self.dev.write(report)
         took = time.perf_counter() - t
@@ -89,11 +127,20 @@ def bt_session(require_bt: bool = True):
     dev.open_path(found[0]["path"])
     dev.get_feature_report(0x05, 41)  # switches a Bluetooth controller to the full 0x31 reports
     link = BtLink(dev)
+    link.start_watch()
     try:
         yield link
     except LinkStalled as exc:
         say(f"STOPPED: the Bluetooth link jammed ({exc}). If the controller stops responding, hold PS 10 s.")
     finally:
+        if link.stalled:  # give it time to catch up; only talk to it again once it's reporting
+            t_end = time.monotonic() + 5
+            while link.silent_for() > 0.1 and time.monotonic() < t_end:
+                time.sleep(0.05)
         say("restoring: speaker off, normal blue light" if link.restore() else
             "couldn't restore the light/speaker (link down): restart the controller (hold PS 10 s)")
+        time.sleep(0.3)
+        say(f"controller {'is reporting normally' if link.silent_for() < 0.2 else 'is SILENT'} "
+            f"({link.reports} reports, longest gap {link.longest_silence * 1000:.0f} ms)")
+        link.stop_watch()
         dev.close()
