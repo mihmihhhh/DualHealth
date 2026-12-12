@@ -2660,3 +2660,13 @@ controller layer, which knows the DualSense).
 | **PS3 DualShock 3** (0x0268) | medium | USB needs a "start sending" feature report (0xF4); pressure-sensitive buttons; Bluetooth pairing is awkward (needs the host address written over USB; on Windows the DsHidMini driver). **Owner: cable-only is fine.** |
 | Bootleg / clone pads | varies | Often reuse Sony IDs with quirks (we already handle clones without calibration memory). Detect by firmware/feature replies; read-only support. |
 | Xbox (XInput / GameController) | small for reading | Read via SDL (already a dependency) on both systems; no calibration API. |
+- **Centre from flicks** (Sticks ▸ Fix ▸ "Centre from flicks · stick wanders after use";
+  `ui/pages/landing_centre.py`; `tools/landing_live.py` runs it headless on the real controller, `--keep` saves +
+  verifies). The user flicks each stick and lets go: 8 per stick, then up to two check rounds of 6. **Every landing
+  is pooled**: each one is translated to what it would have read under the original values (output falls by
+  Δcentre × 127.5 / span), and the centre is aimed at that long-run average. First version re-corrected from each
+  4-flick round and chased the noise (owner's RY 126 → 130 overshoot); pooling fixed it. A check round that runs
+  out (90 s) keeps what earlier rounds established; with no complete first round, nothing changes. Same Keep/Undo
+  ending as the other calibrations. Owner's controller 19:51: right stick average landing 126.4/126.1 → 128.0/128.0
+  (left already 128); independent 30 s flick check afterwards: X 128.0, Y −1 ± 1 counts except one outlier.
+  `analyse_returns` now ignores the single most extreme landing once there are ≥ 6 (a flick not fully let go).

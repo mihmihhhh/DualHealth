@@ -21,6 +21,7 @@ from ..design import Pill
 from ..hub import ControllerHub
 from .common import Card, clear_badge, verdict_badge
 from .fine_centre import FineCentreRunner
+from .landing_centre import LandingCentreRunner
 from .persist import PersistCheck
 
 MEASURE_MS = 3000
@@ -78,6 +79,11 @@ class CalibrateCard(Card):
         self._fine = FineCentreRunner(hub)
         self._fine.status.connect(self.step.setText)
         self._fine.finished.connect(self._fine_done)
+        self._landing = LandingCentreRunner(hub)  # centre from flicks (§46): same Keep/Undo ending as fine-tune
+        self._landing.status.connect(self.step.setText)
+        self._landing.progress.connect(
+            lambda nl, nr, need: self.result.setText(f"Left {min(nl, need)}/{need}   ·   Right {min(nr, need)}/{need}"))
+        self._landing.finished.connect(self._landing_done)
         self.keep.clicked.connect(self.make_permanent)
         self.undo.clicked.connect(self.revert)
         self._timer = QTimer(self)
@@ -104,7 +110,7 @@ class CalibrateCard(Card):
 
     # --------------------------------------------------------------------------------------------- pause
     def busy(self) -> bool:
-        return self._stage not in ("idle", "done") or self._fine._active
+        return self._stage not in ("idle", "done") or self._fine._active or self._landing.active
 
     def hideEvent(self, e) -> None:  # noqa: N802
         """Leaving the page pauses the flow: nothing is sampled while the thumbs are busy elsewhere (UX audit P1-1).
@@ -120,6 +126,7 @@ class CalibrateCard(Card):
         if self._remeasure:
             self.hub.end_recording()
         self._fine.pause()
+        self._landing.pause()
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
@@ -128,6 +135,7 @@ class CalibrateCard(Card):
         self._paused = False
         self._recent.clear()
         self._fine.resume()
+        self._landing.resume()
         if self._remeasure:
             self.step.setText("Measuring again… thumbs off.")
             self.hub.begin_recording()
@@ -283,6 +291,26 @@ class CalibrateCard(Card):
         clear_badge(self.badge)
         self.result.setText("")
         self._fine.start()
+
+    def start_landing(self) -> None:
+        ds = self.hub.ds
+        if ds is None or ds.transport is not Transport.USB:
+            self.step.setText("Plug in the USB cable first.")
+            return
+        self.go.setEnabled(False)
+        self.fine.setEnabled(False)
+        self.keep.hide()
+        self.undo.hide()
+        clear_badge(self.badge)
+        self.result.setText("")
+        self._landing.start()
+
+    def _landing_done(self, ok: bool, before: dict, after: dict, original: dict) -> None:
+        self._fine_done(ok, before, after, original)
+        if before:
+            self.step.setText("Both sticks now land at the centre after a flick. Keep it?" if ok else
+                              "Closer, not exact: the stick lands in a different spot each time (spring wear). "
+                              "Keep it if it's better, and use a small deadzone in games.")
 
     def _fine_done(self, ok: bool, before: dict, after: dict, original: dict) -> None:
         self.go.setEnabled(True)

@@ -83,6 +83,8 @@ class SticksPage(QWidget):
             ("Recalibrate range", lambda: self._open_flow(self.range_fix, self.range_fix.advance)),
             ("-", None),
             ("Quick fine-tune · hands off", lambda: self._open_flow(self.calibrate, self.calibrate.start_fine)),
+            ("Centre from flicks · stick wanders after use",
+             lambda: self._open_flow(self.calibrate, self.calibrate.start_landing)),
         ])
         self._restore_menu = flat_menu(self.fix_btn.menu_.addMenu("Restore an earlier calibration"))
         self._restore_menu.aboutToShow.connect(self._fill_restore_menu)

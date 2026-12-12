@@ -216,3 +216,71 @@ def test_no_flicks_or_too_few():
 def test_holding_at_the_edge_is_not_a_landing():
     pts = [(128, 128)] * 50 + [(255, 128)] * 2000  # pushed and held, never let go
     assert analyse_returns(pts).releases == 0
+
+
+# ------------------------------------------------------------------------------------------ centre from flicks
+@pytest.fixture
+def sim(tmp_path, monkeypatch):
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    from dualsense_health.sim import device as simdev
+    from dualsense_health.sim.driver import AppDriver
+
+    simdev.SIM_NVM.clear()
+    made = []
+
+    def make(scenario="offset"):
+        d = AppDriver(scenario)
+        made.append(d)
+        return d
+
+    yield make
+    for d in made:
+        d.close()
+
+
+def _flick_both(d, n: int) -> None:
+    corners = ("top-left", "top-right", "bottom-left", "bottom-right")
+    for i in range(n):
+        for side in ("left", "right"):
+            d.sim.flick_from(side, corners[i % 4])
+        d.pump(0.7)
+
+
+def test_centre_from_flicks_aims_at_the_average_landing(sim):
+    d = sim("offset")
+    page = d.page("Sticks")
+    card = page.calibrate
+    page._open_flow(card, card.start_landing)
+    assert card._landing.active and "Flick each stick" in card.step.text()
+    for _ in range(4):  # first round, then check rounds until it's done
+        _flick_both(d, 7)
+        if not card._landing.active:
+            break
+    assert not card._landing.active
+    assert card.keep.isVisible() and card.undo.isVisible(), "same Keep/Undo ending as the other calibrations"
+    assert d.hub.ds.read_calibration_values() != card._landing.original, "the centre values were adjusted"
+
+
+def test_centre_from_flicks_restores_on_timeout(sim, monkeypatch):
+    from dualsense_health.ui.pages import landing_centre
+
+    monkeypatch.setattr(landing_centre, "ROUND_TIMEOUT_S", 0.5)
+    d = sim("offset")
+    page = d.page("Sticks")
+    card = page.calibrate
+    before = d.hub.ds.read_calibration_values()
+    page._open_flow(card, card.start_landing)
+    d.pump(1.2)  # nobody flicks
+    assert not card._landing.active and "Nothing was changed" in card.step.text()
+    assert d.hub.ds.read_calibration_values() == before and not card.keep.isVisible()
+
+
+def test_centre_from_flicks_stops_cleanly_on_unplug(sim):
+    d = sim("offset")
+    page = d.page("Sticks")
+    card = page.calibrate
+    page._open_flow(card, card.start_landing)
+    _flick_both(d, 2)
+    d.sim.unplug()
+    d.pump(1.5)
+    assert not card._landing.active and not card.keep.isVisible()

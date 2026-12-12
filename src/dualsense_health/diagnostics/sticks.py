@@ -171,36 +171,54 @@ class ReturnResult:
                 f"each time (spread {self.spread_pct:.1f}%): {what}. {tail}")
 
 
+class ReturnTracker:
+    """Finds releases and landings one sample at a time (so a live flow can feed it as reports arrive)."""
+
+    def __init__(self) -> None:
+        self.landings: list[tuple[float, float]] = []
+        self._out = False
+        self._window: list[tuple[int, int]] = []
+
+    def feed(self, x: int, y: int) -> None:
+        r = math.hypot(to_unit(x), to_unit(y))
+        if r >= FLICK_OUT:
+            self._out, self._window = True, []
+            return
+        if not self._out:
+            return
+        w = self._window
+        w.append((x, y))
+        if len(w) > SETTLE_N:
+            w.pop(0)
+        if len(w) == SETTLE_N:
+            mx = statistics.fmean(p[0] for p in w)
+            my = statistics.fmean(p[1] for p in w)
+            spread = max(math.hypot(p[0] - mx, p[1] - my) for p in w) / HALF_RANGE * 100
+            if spread < SETTLED_PCT and math.hypot(to_unit(mx), to_unit(my)) < 0.3:
+                self.landings.append((mx, my))
+                self._out, self._window = False, []
+
+
 def analyse_returns(points: list[tuple[int, int]]) -> ReturnResult:
     """A stream of one stick's (x, y) while the user flicks it to the edge and lets go, several times. Each release is
     found (out past FLICK_OUT, then back), and the place it settles is measured. Drift that comes and goes with each
     release, rather than a fixed offset, is the signature of a worn spring, not of bad calibration."""
-    landings: list[tuple[float, float]] = []
-    out = False
-    window: list[tuple[int, int]] = []
+    tracker = ReturnTracker()
     for x, y in points:
-        r = math.hypot(to_unit(x), to_unit(y))
-        if r >= FLICK_OUT:
-            out, window = True, []
-            continue
-        if not out:
-            continue
-        window.append((x, y))
-        if len(window) > SETTLE_N:
-            window.pop(0)
-        if len(window) == SETTLE_N:
-            mx = statistics.fmean(p[0] for p in window)
-            my = statistics.fmean(p[1] for p in window)
-            spread = max(math.hypot(p[0] - mx, p[1] - my) for p in window) / HALF_RANGE * 100
-            if spread < SETTLED_PCT and math.hypot(to_unit(mx), to_unit(my)) < 0.3:
-                landings.append((mx, my))
-                out, window = False, []
+        tracker.feed(x, y)
+    landings = tracker.landings
     if not landings:
         return ReturnResult(0, (), 0.0, 0.0, "centred", Verdict.GOOD, 3)
     ax = statistics.fmean(p[0] for p in landings)
     ay = statistics.fmean(p[1] for p in landings)
-    worst = max(math.hypot(x - REST_CENTRE, y - REST_CENTRE) for x, y in landings) / HALF_RANGE * 100
-    spread = max(math.hypot(x - ax, y - ay) for x, y in landings) / HALF_RANGE * 100
+    # With 6+ landings, ignore the single most extreme one: a flick that wasn't fully let go (a thumb brushing the
+    # stick) shouldn't turn a healthy spring into "worn"
+    def robust_max(values: list[float]) -> float:
+        values = sorted(values)
+        return values[-2] if len(values) >= 6 else values[-1]
+
+    worst = robust_max([math.hypot(x - REST_CENTRE, y - REST_CENTRE) for x, y in landings]) / HALF_RANGE * 100
+    spread = robust_max([math.hypot(x - ax, y - ay) for x, y in landings]) / HALF_RANGE * 100
     if worst >= REST_WARN or spread >= RETURN_WARN:
         verdict = Verdict.BAD
     elif worst >= REST_OK or spread >= RETURN_OK:
