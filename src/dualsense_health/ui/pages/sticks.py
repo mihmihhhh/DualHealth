@@ -23,6 +23,9 @@ RANGE_LABELS = {"good": "Range · full circle", "watch": "Range · check again",
 
 
 class SticksPage(QWidget):
+    def controller_busy(self) -> bool:
+        return self.calibrate.busy() or self.range_fix.busy()
+
     def __init__(self, hub: ControllerHub) -> None:
         super().__init__()
         self.hub = hub

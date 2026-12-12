@@ -17,7 +17,7 @@ from .. import theme
 from ..design import Pill, fade_in, focus_ring, mix, note_focus
 from ..hub import ControllerHub
 from .common import actions_bar, hint, label, verdict_badge
-from .connection_compare import ConnectionCompare
+from .faq import Faq
 from .games_check import GamesCheck
 
 CHARGE_TEST_S = 15
@@ -103,6 +103,7 @@ class TroubleshootPage(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         scroll = QScrollArea()
+        scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # not a stop for Tab / the D-pad
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         body = QWidget()
@@ -137,10 +138,10 @@ class TroubleshootPage(QWidget):
         self.games = GamesCheck(hub)
         c0.addWidget(self.games)
 
-        # 0b — what changes between USB and Bluetooth (§47)
-        cb = section("USB or Bluetooth?", "What works on each, live for your controller")
-        self.compare = ConnectionCompare(hub)
-        cb.addWidget(self.compare)
+        # 0b — questions people ask (§48); the USB/Bluetooth comparison lives inside one answer
+        cq = section("Questions", "Calibration, drift, triggers, haptics, Bluetooth, games, and more")
+        self.faq = Faq(hub)
+        cq.addWidget(self.faq)
 
         # 1 — connection
         c1 = section("Won't connect", "Not detected, blocked by another app, or no data")

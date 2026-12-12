@@ -37,6 +37,10 @@ class ResultRow(QWidget):
 
 
 class DashboardPage(QWidget):
+    def controller_busy(self) -> bool:
+        """The Checkup's button and stick steps read every press: controller navigation pauses (§48)."""
+        return bool(self.checkup.running or self.runner.running)
+
     def __init__(self, hub: ControllerHub) -> None:
         super().__init__()
         lay = QVBoxLayout(self)

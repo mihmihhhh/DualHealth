@@ -9,7 +9,8 @@ from ..storage.paths import data_dir
 
 DEFAULTS = {"background_tracking": False, "reduced_motion": False, "health_notices": True, "sounds": True,
             "music": True, "intro": True,
-            "sound_volume": 0.5, "music_volume": 0.5}  # 50 % = the levels the sounds were designed at (§46)
+            "sound_volume": 0.5, "music_volume": 0.5,
+            "controller_nav": True}  # 50 % = the levels the sounds were designed at (§46)
 
 
 def _file() -> Path:

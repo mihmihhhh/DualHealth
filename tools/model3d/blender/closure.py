@@ -309,6 +309,84 @@ def _cut_slot(B, ob, pol, P, F, thetas, cfg, log_name):
     return info
 
 
+def _swept_field(pol, S, sweep, margin_mm, step_mm=0.5):
+    """signed field over the shell (mm, > 0 inside) of the trigger's swept solid (closed trigger, 0..sweep), dilated
+    by margin_mm: phi window per (s, r) cell, bilinear, so the iso-line (the slot rim) is smooth."""
+    s, r, ph = pol.of(S)
+    s, r = s / MM, r / MM
+    s0, s1 = s.min() - margin_mm - 1, s.max() + margin_mm + 1
+    r0, r1 = max(0.5, r.min() - margin_mm - 1), r.max() + margin_mm + 1
+    ns, nr = int(math.ceil((s1 - s0) / step_mm)) + 1, int(math.ceil((r1 - r0) / step_mm)) + 1
+    si = np.clip(((s - s0) / step_mm).round().astype(int), 0, ns - 1)
+    ri = np.clip(((r - r0) / step_mm).round().astype(int), 0, nr - 1)
+    hi = np.full((ns, nr), -np.inf)
+    lo = np.full((ns, nr), np.inf)
+    np.maximum.at(hi, (si, ri), ph)
+    np.minimum.at(lo, (si, ri), ph)
+    k = int(math.ceil(margin_mm / step_mm))
+    H2, L2 = hi.copy(), lo.copy()
+    for di in range(-k, k + 1):
+        for dj in range(-k, k + 1):
+            if di * di + dj * dj > k * k:
+                continue
+            H2 = np.maximum(H2, np.roll(hi, (di, dj), (0, 1)))
+            L2 = np.minimum(L2, np.roll(lo, (di, dj), (0, 1)))
+    rr = r0 + np.arange(nr) * step_mm
+    marg = np.minimum(np.radians(10.0), margin_mm / np.maximum(rr, 1.0))[None, :]
+    H2 = np.where(np.isfinite(H2), H2 + sweep + marg, -10.0)
+    L2 = np.where(np.isfinite(L2), L2 - marg, 10.0)
+
+    def bil(G, fs, fr):
+        i = int(np.clip(math.floor(fs), 0, ns - 2))
+        j = int(np.clip(math.floor(fr), 0, nr - 2))
+        a_, b_ = min(max(fs - i, 0.0), 1.0), min(max(fr - j, 0.0), 1.0)
+        return ((1 - a_) * (1 - b_) * G[i, j] + a_ * (1 - b_) * G[i + 1, j] + (1 - a_) * b_ * G[i, j + 1]
+                + a_ * b_ * G[i + 1, j + 1])
+
+    def f(p):
+        sv, rv, pv = pol.of(np.asarray(p, float)[None])
+        sv, rv, pv = float(sv[0]) / MM, float(rv[0]) / MM, float(pv[0])
+        fs, fr = (sv - s0) / step_mm, (rv - r0) / step_mm
+        if fs < 0 or fs > ns - 1 or fr < 0 or fr > nr - 1:
+            return -1.0
+        ph_hi, ph_lo = bil(H2, fs, fr), bil(L2, fs, fr)
+        return min((ph_hi - pv) * rv, (pv - ph_lo) * rv, sv - (s.min() - margin_mm), (s.max() + margin_mm) - sv)
+    return f
+
+
+def _cut_field(B, ob, f, name):
+    """cut ob along the iso-line f = 0 (edge splits at the zero crossing, faces split), delete the inside (f > 0)."""
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    M = ob.matrix_world.copy()
+    bm.transform(M)
+    fv = {v: f(np.array(v.co)) for v in bm.verts}
+    pct = {}
+    for e in bm.edges:
+        a_, b_ = fv[e.verts[0]], fv[e.verts[1]]
+        if (a_ > 0) != (b_ > 0) and abs(a_ - b_) > 1e-12:
+            t = a_ / (a_ - b_)
+            if 0.02 < t < 0.98:
+                pct[e] = t
+    if pct:
+        bmesh.ops.subdivide_edges(bm, edges=list(pct), cuts=1, edge_percents=pct, use_grid_fill=False,
+                                  use_single_edge=False, use_only_quads=False)
+        bmesh.ops.triangulate(bm, faces=[g for g in bm.faces if len(g.verts) > 3])
+    dele = [g for g in bm.faces if f(np.array(g.calc_center_median())) > 0]
+    n_del = len(dele)
+    bmesh.ops.delete(bm, geom=dele, context="FACES")
+    loose = [v for v in bm.verts if not v.link_faces]
+    if loose:
+        bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    bm.transform(M.inverted())
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.update()
+    info = {"split_edges": len(pct), "deleted": n_del}
+    B.log(f"bay {name}: slot {info}")
+    return info
+
+
 def _pocket(B, pol, S, cfg, shells_bvh, name):
     """dark pocket = boundary of the dilated swept volume, clipped to the inside of the shell (radial rays from
     the hinge; a ray that escapes through the bay front uses the edge radius of its column)."""
@@ -481,13 +559,14 @@ def step_bay(ctx, B):
         cfg_t = dict(cfg, sweep_deg=mo["max_deg"])
         P, F = _tris_world(tr)
         thetas = np.radians(np.arange(0.0, mo["max_deg"] + 0.01, cfg.get("theta_step_deg", 1.0)))
-        info["slot_back"] = _cut_slot(B, back, pol, P, F, thetas, cfg, f"{trig} back_shell")
-        info["slot_white"] = _cut_slot(B, white, pol, P, F, thetas, cfg, f"{trig} white")
         S = _sample_tris(P, F, cfg.get("sample_mm", 0.35) * MM)
-        shells = B.bvh_of([back, white])
+        shells = B.bvh_of([back, white])                    # BEFORE the slot: the pocket seals against the shell
         pk, pinfo = _pocket(B, pol, S, cfg_t, shells, trig + "_pocket")
         info["pocket"] = pinfo
         new_core.append(pk)
+        fld = _swept_field(pol, S, sweep, cfg.get("clear_mm", 0.6))
+        info["slot_back"] = _cut_field(B, back, fld, f"{trig} back_shell")
+        info["slot_white"] = _cut_field(B, white, fld, f"{trig} white")
         # verify: the closed trigger crosses neither shell at any angle now
         rest = []
         for ob in (back, white):
@@ -596,13 +675,18 @@ def _cup(B, ctx, node, ob, others, shells_bvh, cfg):
                 rf[k] = min(rf[k], max(rw[k] + 0.05, qr[near].min() - cfg.get("other_clear_mm", 0.35)))
     up_w = (frame.to_3x3() @ Vector((0, 0, 1))).normalized()
 
+    down_w = -up_w
+    lip_window = cfg.get("lip_window_mm", 4.0)
+
     def shell_above(x, y, z0):
-        """first static-shell hit going up (+local Z) from (x, y, z0) in the frame; -> local z or None."""
-        o = frame @ Vector((x * MM, y * MM, z0 * MM))
-        hit = shells_bvh.ray_cast(o, up_w, 0.02)
+        """the topmost static surface over (x, y) (a ray down from just above the part's top), if it lies within
+        lip_window_mm of the part's top (= the shell lip around the opening); else None (open gap)."""
+        o = frame @ Vector((x * MM, y * MM, (z_top_part + 1.0) * MM))
+        hit = shells_bvh.ray_cast(o, down_w, (lip_window + 1.0) * MM)
         if hit[0] is None:
             return None
-        return (frame.inverted() @ hit[0]).z / MM
+        z = (frame.inverted() @ hit[0]).z / MM
+        return z if z > z_top_part - lip_window else None
 
     lift = cfg.get("under_shell_mm", 0.2)
     # wall top per segment: just under the shell above the wall point; in the open gap -> the lowest lip found
@@ -618,6 +702,21 @@ def _cup(B, ctx, node, ob, others, shells_bvh, cfg):
     zt_w = np.where(np.isfinite(tops_w), tops_w - lift, lip - lift)
     zt_f = np.where(np.isfinite(tops_f), tops_f - lift, zt_w)
     zt_f = np.minimum(zt_f, np.maximum(zt_w, zt_f))
+    # a segment whose wall point sees open space both straight up and straight outward lies OUTSIDE the body (e.g.
+    # the touchpad's front edge is the controller's front face): no wall face and no flange there
+    outside = np.zeros(nseg, bool)
+    # (only for parts listed in outside_test_parts: the shells are not watertight, so a ray from inside the body can
+    # leave through a seam; the touchpad is the one part whose edge is the controller's own front face)
+    for k, a in enumerate(ang if node in cfg.get("outside_test_parts", ["touchpad"]) else []):
+        for rr_ in (rw[k], rf[k]):
+            pl = frame @ Vector(((c[0] + rr_ * math.cos(a)) * MM, (c[1] + rr_ * math.sin(a)) * MM,
+                                 (zt_w[k] if np.isfinite(zt_w[k]) else lip) * MM))
+            dir_out = (frame.to_3x3() @ Vector((math.cos(a), math.sin(a), 0.0))).normalized()
+            up_hit = shells_bvh.ray_cast(pl, up_w, 0.25)[0]
+            out_hit = shells_bvh.ray_cast(pl, dir_out, 0.25)[0]
+            if up_hit is None and out_hit is None:
+                outside[k] = True
+    rf = np.where(outside | ~np.isfinite(tops_f), rw + 0.05, rf)
     zt_w = np.maximum(zt_w, z_floor + 0.3)
     zt_f = np.maximum(zt_f, z_floor + 0.3)
     verts, faces = [], []
@@ -634,8 +733,11 @@ def _cup(B, ctx, node, ob, others, shells_bvh, cfg):
     for k in range(nseg):
         k2 = (k + 1) % nseg
         faces.append((ctr, b0 + k, b0 + k2))
+        if outside[k] and outside[k2]:
+            continue
         faces.append((b0 + k, b1 + k, b1 + k2, b0 + k2))
-        faces.append((b1 + k, b2 + k, b2 + k2, b1 + k2))
+        if rf[k] > rw[k] + 0.1 or rf[k2] > rw[k2] + 0.1:
+            faces.append((b1 + k, b2 + k, b2 + k2, b1 + k2))
     W = np.array(verts) * MM
     Wf = W @ np.array(frame)[:3, :3].T + np.array(frame)[:3, 3]
     cup = _mesh_object(B, node + "_cup", Wf, faces, _dark(B))
@@ -650,7 +752,8 @@ def _cup(B, ctx, node, ob, others, shells_bvh, cfg):
     _orient(cup, want)
     return cup, {"r_hull_mm": [round(float(rad.min()), 2), round(float(rad.max()), 2)],
                  "flange_limited": int((rf < rad + gap + flange - 1e-6).sum()), "floor_mm": round(float(z_floor), 2),
-                 "lip_mm": round(float(lip), 2), "wall_top_open": int(np.isnan(tops_w).sum())}
+                 "lip_mm": round(float(lip), 2), "wall_top_open": int(np.isnan(tops_w).sum()),
+                 "outside_segments": int(outside.sum())}
 
 
 def _socket(B, ctx, node, ob, shells_bvh, cfg):
@@ -665,12 +768,15 @@ def _socket(B, ctx, node, ob, shells_bvh, cfg):
     co = np.empty(len(me.vertices) * 3)
     me.vertices.foreach_get("co", co)
     Lw = co.reshape(-1, 3) @ np.array(st.matrix_world)[:3, :3].T + np.array(st.matrix_world)[:3, 3]
-    # the dome's real outer extent from the pivot: max distance of the stick's verts below the cap (the skirt)
+    # socket radius: the dome sphere fit, grown until it clears every stick vertex that a full tilt can carry into
+    # the socket zone (polar angle >= theta_wall - max tilt - 2 deg), + clearance
     D = Lw - piv
-    h = D @ upw
     dist = np.linalg.norm(D, axis=1)
-    rd = float(dist[h < (h.max() - cfg.get("skirt_below_top_mm", 6.9) * MM)].max())
-    R = rd + cfg.get("socket_clear_mm", 0.35) * MM
+    pol_ang = np.arccos(np.clip((D @ upw) / np.maximum(dist, 1e-9), -1, 1))
+    tilt = math.radians(B.C.expected_extras(node, ctx.contract)["motion"]["max_deg"] + 2.0)
+    clear = cfg.get("socket_clear_mm", 0.35) * MM
+    R = r + clear
+    rd = r
     # well wall radius: the smallest radial distance (from the stick axis) of static shell verts around the dome rim
     ex = np.cross(upw, (1, 0, 0))
     if np.linalg.norm(ex) < 0.1:
@@ -678,20 +784,29 @@ def _socket(B, ctx, node, ob, shells_bvh, cfg):
     ex /= np.linalg.norm(ex)
     ey = np.cross(upw, ex)
     nseg = int(cfg.get("segments", 64))
-    # radial probe for the well wall: from the axis outward, at heights ABOVE the old backing sphere (r - inset) so
-    # only the wall can answer; the wall top = the highest probe that still meets it
-    rb = r - ctx.cfg.get("stick_backing_inset_mm", 1.8) * MM
+    R = r + cfg.get("socket_clear_mm", 0.35) * MM
+    # radial probe for the well wall: rays from OUTSIDE (r_xy = R + 3 mm) toward the axis, at heights around the
+    # dome rim; a hit counts only if its surface is a wall (normal ~horizontal); others are passed through (the old
+    # backing sphere, internal floors). wall radius = the innermost wall; wall top = the highest probe meeting it.
     ang = np.linspace(0, 2 * np.pi, nseg, endpoint=False)
-    hs = np.linspace(rb + 0.15 * MM, R * 1.25, 40)
+    rim_h = r * math.cos(math.radians(ctx.info.get(node + "_dome", {}).get("rim_deg", 40.0)))
+    hs = np.linspace(rim_h - 2.5 * MM, rim_h + 4.5 * MM, 36)
+    up_v = Vector(tuple(upw))
     wall_r, wall_top = [], []
     for a in ang:
         d = ex * math.cos(a) + ey * math.sin(a)
         hits = []
         for hz in hs:
-            o = piv + upw * hz
-            hit = shells_bvh.ray_cast(Vector(tuple(o)), Vector(tuple(d)), R * 1.1)
-            if hit[0] is not None:
-                hits.append((hit[3], hz))
+            o = Vector(tuple(piv + upw * hz + d * (R + 3 * MM)))
+            dv = Vector(tuple(-d))
+            for _ in range(6):
+                hit = shells_bvh.ray_cast(o, dv, R + 3 * MM)
+                if hit[0] is None:
+                    break
+                rr_ = float(np.linalg.norm(np.array(hit[0]) - (piv + upw * hz)))
+                if abs(up_v.dot(hit[1])) < 0.5 and rr_ < R:
+                    hits.append((rr_, hz))
+                o = hit[0] + dv * 1e-5
         if hits:
             rmin = min(h_[0] for h_ in hits)
             wall_r.append(rmin)
@@ -699,6 +814,11 @@ def _socket(B, ctx, node, ob, shells_bvh, cfg):
     if not wall_r:
         return None, {"error": "no well wall"}
     rw = float(np.median(wall_r)) - cfg.get("collar_inset_mm", 0.12) * MM
+    for _ in range(4):
+        th_w = math.asin(min(rw / R, 0.999))
+        reach = (pol_ang >= th_w - tilt) & ((D @ upw) <= rim_h + 1.0 * MM)     # the skirt, not the shaft / cap
+        rd = max(r, float(dist[reach].max())) if reach.any() else r
+        R = rd + clear
     rw = min(rw, R * 0.995)
     th_w = math.asin(rw / R)                               # polar angle where the socket meets the collar radius
     z_w = R * math.cos(th_w)                               # height (above the pivot) of that ring

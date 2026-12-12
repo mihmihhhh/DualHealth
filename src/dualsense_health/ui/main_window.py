@@ -103,6 +103,7 @@ def fit(page: QWidget) -> QScrollArea:
     """A page in a frameless, transparent scroll area: it fills the space normally and scrolls only when the window
     is too short for it (never squashed or clipped), with a soft fade where more is below."""
     area = _FitArea()
+    area.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # not a stop for Tab or the controller's D-pad (§48)
     area.setWidgetResizable(True)
     area.setFrameShape(QFrame.Shape.NoFrame)
     area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -257,8 +258,12 @@ class MainWindow(QMainWindow):
         self.sound.set_volume(cfg.get("sound_volume", 0.5), cfg.get("music_volume", 0.5))
         self.sound.start(cfg["sounds"], cfg["music"], intro="intro" if self._intro_due else True)
         from .activity import activity
+        from .gamepad_nav import GamepadNav
 
         activity().watch(self)  # §44: one answer to "is anyone looking?" for everything that animates or plays
+        self.gamepad = GamepadNav(self)  # §48: move around the app with the controller itself
+        self.gamepad.enabled = cfg.get("controller_nav", True)
+        self.pages[PAGES.index("Settings")].pad.toggled.connect(lambda on: setattr(self.gamepad, "enabled", on))
         activity().changed.connect(self._on_activity)
 
     def showEvent(self, e) -> None:  # noqa: N802
@@ -275,6 +280,26 @@ class MainWindow(QMainWindow):
                 self.intro.start()
             else:
                 self._bloom()
+
+    # ------------------------------------------------------------------------------------------ controller nav
+    def current_page_name(self) -> str:
+        return PAGES[self.stack.currentIndex()]
+
+    def step_page(self, delta: int) -> None:
+        """L1/R1: the previous/next section name (Help and Settings are reached from the round buttons)."""
+        count = len(self.nav.items)
+        i = self.stack.currentIndex()
+        i = 0 if i >= count else (i + delta) % count
+        self.nav.select(i)
+
+    def on_back(self) -> None:
+        """○ on the controller: skip the intro, close the registration sheet or the health note."""
+        if getattr(self, "intro", None) is not None and self.intro.isVisible():
+            self.intro.skip()
+        elif self.register.isVisible() and self.register.isEnabled():
+            self.register.skip()
+        elif self.notice.isVisible():
+            self.notice.close_by_user()
 
     def _on_activity(self, level: str) -> None:
         from .activity import FRONT

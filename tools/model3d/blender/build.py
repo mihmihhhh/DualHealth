@@ -1914,9 +1914,17 @@ def step_liner(ctx):
             for j in range(ny):
                 x = x0 + (x1 - x0) * i / (nx - 1)
                 y = y_back + (y_front - y_back) * j / (ny - 1)
-                hit = tb.ray_cast(Vector((x, y, H[2] + 0.004)), Vector((0, 0, -1)), 0.012)
-                if hit[0] is not None and hit[1].z > 0.6:
-                    zs[i, j] = hit[0].z + gap
+                # v6: the max of the trigger top over this vertex's cell neighbourhood (5 x 5 samples), so the
+                # piecewise-linear liner stays above the curved top between grid vertices
+                dx, dy = (x1 - x0) / (nx - 1), (y_front - y_back) / (ny - 1)
+                best = None
+                for ox in np.linspace(-dx, dx, 5):
+                    for oy in np.linspace(-dy, dy, 5):
+                        hit = tb.ray_cast(Vector((x + ox, y + oy, H[2] + 0.004)), Vector((0, 0, -1)), 0.012)
+                        if hit[0] is not None and hit[1].z > 0.6 and (best is None or hit[0].z > best):
+                            best = hit[0].z
+                if best is not None:
+                    zs[i, j] = best + gap
         # holes (behind the trigger's top / outside its width): fill from the nearest valid row value, clamp to <=
         # the valid max so the plate never rises into the shell above
         valid = np.isfinite(zs)

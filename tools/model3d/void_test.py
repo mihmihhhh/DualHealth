@@ -12,8 +12,8 @@ is read, never the desktop) and, for every pose x camera:
     lies behind them is what counts); the motor arms stay hidden (as in the viewer);
   * clear colour = pure magenta, no environment, no stage;
   * renders into an offscreen render target (no MSAA: hard pixels) and classifies each pixel in the page.
-Counts (Python, scipy): the silhouette = non-magenta pixels, closed (disk r 14 px) + holes filled, eroded 3 px (the
-outline is never counted). void px = magenta inside it (background seen THROUGH the device); interior px = yellow
+Counts (Python, scipy): the silhouette = non-magenta pixels, closed (disk r CLOSE_PX = 4 px) + holes filled, eroded
+3 px (the outline is never counted; r 14 px bridged the open notch between a stick cap and the body's horizon). void px = magenta inside it (background seen THROUGH the device); interior px = yellow
 inside it (the inside of a shell seen through a gap). Target: 0 / 0.
 Poses: rest; both sticks at full tilt in 8 directions; both sticks pressed (L3/R3); every button pressed (face,
 D-pad x4, L1/R1, PS, Create, Options, mute, touchpad click) + L2/R2 100 %; L2/R2 50 %; L2/R2 100 %.
@@ -59,6 +59,7 @@ CAMS: dict[str, tuple[tuple[float, float, float], tuple[float, float, float]]] =
     "trigger_l_below": ((-85, -70, -105), (-48, -6, -40)),
 }
 
+CLOSE_PX = 4        # silhouette closing radius: bridges slits < 8 px; enclosed holes of any size are filled anyway
 DIRS8 = {"N": (0, -1), "NE": (1, -1), "E": (1, 0), "SE": (1, 1), "S": (0, 1), "SW": (-1, 1), "W": (-1, 0),
          "NW": (-1, -1)}
 BUTTONS = ["btn_cross", "btn_circle", "btn_square", "btn_triangle", "dpad_up", "dpad_down", "dpad_left", "dpad_right",
@@ -186,9 +187,9 @@ def analyse(cls: np.ndarray) -> dict:
     from scipy import ndimage as ndi
 
     obj = cls != 0
-    yy, xx = np.mgrid[-14:15, -14:15]
-    disk = (xx * xx + yy * yy) <= 14 * 14
-    pad = 16
+    yy, xx = np.mgrid[-CLOSE_PX:CLOSE_PX + 1, -CLOSE_PX:CLOSE_PX + 1]
+    disk = (xx * xx + yy * yy) <= CLOSE_PX * CLOSE_PX
+    pad = CLOSE_PX + 2
     o = np.pad(obj, pad)
     closed = ndi.binary_closing(o, structure=disk)[pad:-pad, pad:-pad]
     filled = ndi.binary_fill_holes(closed)

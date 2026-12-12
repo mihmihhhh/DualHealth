@@ -197,6 +197,10 @@ class SettingsPage(QWidget):
         col.addWidget(SettingRow("Dark", "Pitch black, like space. Off is pure white.", self.dark))
         self.intro = Switch(cfg.get("intro", True))
         col.addWidget(SettingRow("Intro", "The short opening titles and music when the app starts.", self.intro))
+        self.pad = Switch(cfg.get("controller_nav", True))
+        col.addWidget(SettingRow("Use the controller here", "L1 / R1 change page, D-pad moves, ✕ selects, ○ goes "
+                                 "back. Only while this app is in front.", self.pad))
+        self.pad.toggled.connect(lambda on: settings.save("controller_nav", on))
         self.motion = Switch(cfg["reduced_motion"])
         col.addWidget(SettingRow("Reduce motion", "Stops the moving background and idle animations.",
                                  self.motion))
