@@ -30,6 +30,15 @@ def main() -> None:
     dev = hid.device()
     dev.open_path(devs[0]["path"])
     dev.get_feature_report(0x05, 41)  # makes sure the pad is in full (0x31) Bluetooth mode
+    # the Bluetooth link can come up half-working (answers questions, carries no input or output): check first
+    dev.set_nonblocking(False)
+    seen = sum(1 for _ in range(60) if dev.read(100, 50))
+    if seen < 10:
+        print(f"The controller isn't streaming over Bluetooth ({seen} reports in ~3 s). Restart it (hold PS 10 s, "
+              "then press PS) and run this again.")
+        dev.close()
+        return
+    print(f"link OK ({seen} input reports in the check)")
     player = bt.BtHapticsPlayer(dev.write)
     steps = [
         ("LEFT side: a steady buzz", w.tone(150, 1.2), None),

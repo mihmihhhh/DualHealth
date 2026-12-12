@@ -154,8 +154,9 @@ class BtHapticsPlayer:
                 continue
             behind = due - i - 1
             if behind > MAX_CATCHUP:
-                self.stats["skipped"] += behind - MAX_CATCHUP
-                i += behind - MAX_CATCHUP
+                skip = min(behind - MAX_CATCHUP, len(queue) - 1 - i)  # never past the trailing silence
+                self.stats["skipped"] += skip
+                i += skip
             elif behind > 0:
                 self.stats["late"] += 1
             self._send(queue[i])

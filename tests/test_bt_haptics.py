@@ -69,3 +69,16 @@ def test_stop_ends_on_silence():
     time.sleep(0.1)
     p.stop()
     assert sent[-1][10:138] == bytes(128)
+
+
+def test_a_stall_near_the_end_never_runs_past_the_queue():
+    sent = []
+
+    def stall_late(data):
+        sent.append(data)
+        if len(sent) == 8:
+            time.sleep(bt.PERIOD * 20)  # longer than everything that's left
+
+    p = bt.BtHapticsPlayer(stall_late)
+    p.play([bytes([9] * 128)] * 10, blocking=True)
+    assert p.stats["errors"] == 0 and sent[-1][10:138] == bytes(128), "still ends on silence, no crash"
