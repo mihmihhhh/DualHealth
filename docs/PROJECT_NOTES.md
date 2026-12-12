@@ -2127,6 +2127,33 @@ controller in a dim room would pin the lightbar level (±15 %); the drag is mous
 on-screen orb handle to grab: the orb is an indicator); the app does not yet save the light (`studioLightChanged` is
 the hook; pages/ belong to the app session); RectAreaLight not used (not vendored).
 
+### 32.10 Final pass: lightbar notch (model v5) + release audit (session 13, 2026-12-12)
+Owner: on the side lights "a really small deviation… instead of being continuous it has like a little chip of black
+that stops the light". Audit: `docs/3d/RELEASE_AUDIT.md` (go/no-go table, numbers, recommendations, the
+dashboard checklist). Log: `docs/3d/PROGRESS.md` (session 13). Evidence: `<local media folder>/dualsense3d/final/`.
+**Lightbar.** Ruled out with measurements: the fade map (monotonic past the corner), the strip's UVs/winding
+(0 inverted, 0 degenerate), occlusion along u (raycasts), the glow's slot masking. A u-coded ID pass (78 views)
+found one consistent hole at u 0.95, and a top-down raster showed it: a **V notch in the strip's top face at the
+lower end of the side leg** (gl z −23.0 → −21.2 mm, x ∓28.5). The black core showed through it, and a thin tooth of
+light continued past it. **Cause:** `build.py step_split` claims a lightbar face when the emissive texel at its UV
+CENTRE is > 0.15, and the end-cap fan triangle's centre fell on a dark texel. **Fix (model v5):**
+`_fill_notches` also claims any same-island face sharing ≥ 2 edges with the strip (+1 face per side; tris
+unchanged). `common.py` v5 paths, `MODEL_VERSION 5`, v4 kept as `assets/model/dualsense_blender_v4.glb`. Validator
+0/0/53, pose tests 25/25. `tests/test_view3d_release.py` scans the strip for uncovered points (v4: 31, v5: 2 on the
+diagonal end edge, ≤ 3 allowed). Before/after: `final/lightbar_fix_web.jpg`; film: `final/lightbar_continuous.mp4`.
+**Textures (v5b).** `1011_normal` 2048 → 512 and `1002_baseColor` 1024 → 256: flat maps, no visible change. GPU
+textures 282.4 → 257.4 MiB. 4K → 2K on `1001_baseColor` (symbols) and `1002_normal` (grips) was rejected: visible
+at macro zoom. `build_config.json _texture_budget_v5`.
+**Viewer robustness (`main.js`).** No WebGL: `fail("webgl")` used `bridge` before its `let` (ReferenceError), and
+the module died before the QWebChannel existed, so **`view.failed` never fired**. The bridge and channel now come
+before the renderer: `failed` arrives in 0.01 s. New: `webglcontextlost` → `failed("context")` unless restored
+within 3 s; restored → env re-bake + shadow + redraw.
+**Numbers** (GPU shared with another agent's job at 100 %): 60 fps / 0 dropped in every motion and stress phase
+incl. DPR 2; at rest 1.0 % CPU at 0 fps; idle float 9.0 % @ 15.4 fps; ready 0.81-1.01 s (reload 0.46-0.52 s);
+10-min soak (input + colourways + presets + resize + hide/show): no growth, 0 JS errors. A view built but never
+shown loads anyway (RSS 90 → 856 MB): create it lazily. The wheel is 84.9 MB, of which 79.9 MB are backup GLBs:
+exclude them. **Integration checklist for the app session:** RELEASE_AUDIT.md.
+
 ## 33. Speaker, microphone and lights (2026-12-12)
 
 Features F23 (speaker / headphone jack / microphone) and F24 (lightbar / player LEDs / mute LED, battery on the LEDs).
@@ -2630,6 +2657,6 @@ controller layer, which knows the DualSense).
 | Controller | Effort | Notes |
 |---|---|---|
 | **PS4 DualShock 4** (CUH-ZCT1 0x05C4, CUH-ZCT2 0x09CC, wireless adapter 0x0BA0) | **small–medium** | Same family: USB report 0x01 / BT 0x11 (+CRC32), calibration feature report, output 0x05/0x11 for rumble + lightbar. Everything but adaptive triggers/haptics/mic; **stick calibration writes are not a known public API** → drift diagnosis + deadzone advice, no on-device fix. Best next step. |
-| **PS3 DualShock 3** (0x0268) | medium | USB needs a "start sending" feature report (0xF4); pressure-sensitive buttons; Bluetooth pairing is awkward (needs the host address written over USB; on Windows the DsHidMini driver). Start USB-only. |
+| **PS3 DualShock 3** (0x0268) | medium | USB needs a "start sending" feature report (0xF4); pressure-sensitive buttons; Bluetooth pairing is awkward (needs the host address written over USB; on Windows the DsHidMini driver). **Owner: cable-only is fine.** |
 | Bootleg / clone pads | varies | Often reuse Sony IDs with quirks (we already handle clones without calibration memory). Detect by firmware/feature replies; read-only support. |
 | Xbox (XInput / GameController) | small for reading | Read via SDL (already a dependency) on both systems; no calibration API. |

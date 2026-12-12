@@ -156,8 +156,11 @@ class ReturnResult:
         if self.releases < 3:
             return f"{name}: push it to the edge and let go at least 3 times to measure how it comes back."
         if self.spread_pct < RETURN_OK and self.worst_pct >= 2.0:
-            return (f"{name} comes back to the same spot every time, {self.worst_pct:.1f}% off centre "
-                    f"({self.direction}). That's a steady offset, not wear, so recalibrating the centre fixes it.")
+            where = ("the same spot every time" if self.spread_pct < 1.5 else
+                     f"nearly the same spot each time (within {self.spread_pct:.1f}%)")
+            return (f"{name} comes back to {where}, up to {self.worst_pct:.1f}% off centre ({self.direction}). "
+                    "That's mostly a steady offset, not wear, so recalibrating the centre fixes most of it; a "
+                    f"{self.suggested_deadzone_pct}% deadzone hides the rest.")
         if self.verdict is Verdict.GOOD:
             return (f"{name} comes back to the centre every time (within {self.spread_pct:.1f}%). Healthy spring.")
         what = "a slack or worn centring spring" if self.spread_pct >= RETURN_OK else "a consistent offset"
