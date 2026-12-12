@@ -2738,3 +2738,10 @@ skip-not-burst after a stall, ends on silence). Carries over to Windows unchange
   change, so the limit is the link's throughput, not our timing. Next: ask the owner what it felt like; try fitting
   more audio per report (0x33/0x34 with more blocks, if the firmware accepts it); test on Windows, where the link
   usually runs faster. chiaki-ng measured 0 late writes on an M2 Mac, so their link must have been in a faster mode.
+- ✅ **20:44: HD haptics over Bluetooth WORK on the owner's controller** after a full power-off (hold PS 10 s):
+  probe step A (report 0x32 with a state packet) turned the light bar green → 0x32 is delivered; left and right
+  120 Hz buzzes felt on the right sides. Why the earlier rounds were silent: the Checkup's vibration test over
+  Bluetooth sent classic rumble (HAPTICS_SELECT + compatible-vibration v2), which LATCHED the controller into
+  classic-rumble mode; a PS-press reconnect didn't reset it, a full power-off did (matches chiaki-ng PR #924).
+  Next: find a report that switches back without a restart (`tools/bt_haptics_unlatch.py`), and make the app never
+  leave the pad latched after a rumble test on Bluetooth.

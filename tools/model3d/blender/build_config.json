@@ -251,9 +251,7 @@
       },
       "lip_window_mm": 4.0,
       "outside_test_parts": [
-        "touchpad",
-        "btn_l1",
-        "btn_r1"
+        "touchpad"
       ],
       "parts": [
         "btn_cross",
@@ -268,10 +266,9 @@
         "btn_create",
         "btn_options",
         "btn_mute",
-        "touchpad",
-        "btn_l1",
-        "btn_r1"
-      ]
+        "touchpad"
+      ],
+      "_note_l1": "L1/R1 have no cup: their hull hangs 17.7 mm down, a cup under it cuts through L2/R2 (s14)"
     }
   },
   "texture_jpeg": {

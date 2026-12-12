@@ -38,7 +38,7 @@ export const GLOW_GAIN = { lightbar: 0.4, led: 0.42, mute: 0.05 };
 // visible start or stop), and the emission scales with p^2.2 (linear light), so the tone-mapped strip reads as one
 // long ambient gradient instead of ending on a 15 % floor (v5: sRGB ~42 % at the very end = the owner's "cut").
 // The top-edge onset keeps the v4 box-a shape (dark until top_dark_mm before the corner, full top_full_mm before).
-export const LIGHTBAR_FADE = { gamma: 2.2, tailStartAfterCorner: 0.06, tailEnd: 1.0, topDarkMm: 9.0, topFullMm: 1.5 };
+export const LIGHTBAR_FADE = { gamma: 2.2, tailStartAfterCorner: 0.12, tailEnd: 1.0, topDarkMm: 9.0, topFullMm: 1.5 };
 export function lightbarFadeParams(node) {
   const uv = node?.userData?.uv || {}, fd = node?.userData?.fade || {};
   const uc = Number.isFinite(uv.u_corner) ? uv.u_corner : Number.isFinite(fd.u_corner) ? fd.u_corner : 0.562;
