@@ -2753,3 +2753,12 @@ skip-not-burst after a stall, ends on silence). Carries over to Windows unchange
   the link is delivering reports (≥ 20/s from hub stats); otherwise it says to restart the controller. Live from
   the app 20:5x: heartbeat + rain played, 0 write errors (~23 % of reports skipped on this Mac's slow link).
   FAQ + USB/Bluetooth table updated (HD haptics ✓ on both). Speaker audio over Bluetooth (Opus in 0x36/0x39) is next.
+
+## 50. Speaker audio over Bluetooth (experimental, 2026-12-12)
+`haptics/bt_audio.py`: libopus via ctypes (Homebrew's libopus on macOS; bundle for Windows), 48 kHz stereo, 10 ms
+frames, CBR 160 kbit/s → exactly 200 B per frame (verified); report 0x39 (547 B) per DS5Dongle: config packet
+0x91/0x06/0x7E + 3 × volume, haptics D2 40 + 128 B, speaker D3 C8 + 2 × 200 B Opus, CRC. Speaker routed first with
+the normal state report (audio_path speaker, volume, preamp) and unrouted after. `tools/bt_speaker_demo.py` (three
+soft notes). First live run (20:55, owner's controller on Bluetooth, link check 39 reports/2 s): 89 reports took
+~9 s instead of 1.8 s, slowest write 240 ms: 547-byte writes go out at ~10/s on this Mac's slow link, so real-time
+audio can't keep up here (needs ~50/s).

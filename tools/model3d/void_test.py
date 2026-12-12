@@ -67,8 +67,11 @@ BUTTONS = ["btn_cross", "btn_circle", "btn_square", "btn_triangle", "dpad_up", "
            "btn_l1", "btn_r1", "btn_ps", "btn_create", "btn_options", "btn_mute", "touchpad"]
 
 
-def poses(tilt: float = 1.0) -> dict[str, dict]:
+def poses(tilt: float = 1.0, each: bool = False) -> dict[str, dict]:
     out: dict[str, dict] = {"rest": {}}
+    if each:                                         # diagnostics: one pressed part per pose (--each)
+        for b in BUTTONS:
+            out[f"press_{b}"] = {b: 1}
     for k, (x, y) in DIRS8.items():
         r = (x * x + y * y) ** 0.5
         s = {"x": x / r * tilt, "y": y / r * tilt, "p": 0}
@@ -238,6 +241,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cam", action="append", default=[], metavar="NAME=px,py,pz,tx,ty,tz",
                     help="extra camera (glTF mm); with --cam only these cameras run")
     ap.add_argument("--hide", default="", help="comma list of node names to hide (diagnostics)")
+    ap.add_argument("--each", action="store_true", help="also one pose per pressed button (press_<name>)")
     ap.add_argument("--ids", action="store_true", help="report which node:material owns the visible back faces")
     a = ap.parse_args(argv)
     if a.model:
@@ -271,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.hide:
         js(v, app, "(() => { const m = dsh._debug.model; for (const n of %s) { const o = m.getObjectByName(n); "
                    "if (o) o.visible = false; } return 1; })()" % json.dumps(a.hide.split(",")))
-    P = poses(a.tilt)
+    P = poses(a.tilt, a.each)
     if a.poses:
         P = {k: P[k] for k in a.poses.split(",")}
     rep: dict = {"model": a.model or "dualsense.glb", "size": [w, h], "tilt": a.tilt, "hidden_meshes": info["hidden"],
