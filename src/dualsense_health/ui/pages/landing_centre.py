@@ -92,8 +92,8 @@ class LandingCentreRunner(QObject):
         self._round_t0 = time.monotonic()
         first = not self.before
         self.status.emit(
-            f"Flick each stick to the edge and let it snap back by itself, {need} times each, in different "
-            "directions." if first else f"Checking: {need} more flicks per stick, same as before.")
+            f"Push each stick out and let it snap back by itself, {need} times each, any direction. It doesn't "
+            "have to be exact: about two-thirds of the way out is enough, and letting go is what counts." if first else f"Checking: {need} more flicks per stick, same as before.")
 
     def _landings(self) -> dict[str, list[tuple[float, float]]]:
         batch, self._buf = self._buf, []

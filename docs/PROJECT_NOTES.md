@@ -2670,3 +2670,10 @@ controller layer, which knows the DualSense).
   ending as the other calibrations. Owner's controller 19:51: right stick average landing 126.4/126.1 → 128.0/128.0
   (left already 128); independent 30 s flick check afterwards: X 128.0, Y −1 ± 1 counts except one outlier.
   `analyse_returns` now ignores the single most extreme landing once there are ≥ 6 (a flick not fully let go).
+- ⛔ **Owner's note on instructions (2026-12-12): fingers aren't precise.** "Pull it down" may land diagonal or short
+  of the edge. Design every hands-on step to tolerate that: count a push once past ~60 % in ANY direction, judge the
+  result on what was measured (not on the asked direction), and say so in the instruction ("doesn't have to be
+  exact"). The flick calibration and centre-return test already work this way; check the other wizards in the
+  Windows phase. Owner's controller saved permanently 19:54 (right centre RX 2013→1994, RY 2115→2085); survived a
+  restart; rests 128/128 left, 129/128 right; app internal check: all healthy, "calibration unchanged" (logged as
+  the app's own change).
