@@ -44,12 +44,22 @@ class RestResult:
     suggested_deadzone_pct: int = 0
     touched: bool = False  # gyro says the controller moved: result not trustworthy
 
+    @property
+    def stuck(self) -> bool:
+        """An axis resting more than ~35 % out is a sensor fault, not drift (second controller, 2026-12-12)."""
+        return self.offset_pct >= STUCK_PCT
+
     def summary(self, name: str) -> str:
         if self.touched:
             return (f"The controller moved during the test, so this {name.lower()} result isn't reliable. "
                     "Put it on a flat surface, don't touch it, and run the test again.")
         rest = f"rests {self.offset_pct:.1f}% off centre ({self.direction})" if self.direction != "centred" \
             else "rests centred"
+        if self.stuck:
+            return (f"{name} {rest} with nobody touching it. That's too far to be drift: the stick's sensor isn't "
+                    "reporting its position (a broken or dirty sensor track, or its connection). Recalibrating and "
+                    "deadzones can't fix it. Restart the controller and test again; if it stays, the stick module "
+                    "needs repair or replacement.")
         if self.verdict is Verdict.GOOD:
             return (f"{name} {rest} and holds still. No drift. Games hide anything under 5%; "
                     f"a deadzone of {self.suggested_deadzone_pct}% covers it fully.")
@@ -132,6 +142,9 @@ def analyse_circularity(points: list[tuple[int, int]]) -> CircularityResult:
     else:
         verdict = Verdict.GOOD
     return CircularityResult(coverage, statistics.fmean(covered), err, rmin, weakest, verdict, tuple(best))
+
+
+STUCK_PCT = 35.0  # resting this far out = the sensor isn't reading (see RestResult.stuck)
 
 
 # ---------------------------------------------------------------------------------------------- centre return (§46)

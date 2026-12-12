@@ -42,6 +42,7 @@ ECHO_WATCH_BT_MS = 90.0
 INTERVAL_JITTER_OK_US = 1500.0  # USB only (owner's: 110 µs); Bluetooth timing follows the radio, so only loss counts
 TRIGGER_REST_MAX = 10
 STICK_REST_SPREAD = 6  # raw counts at rest (worn sticks jitter more)
+STICK_STUCK_COUNTS = 45  # hands off, an axis this far from 128 (~35 %) is not drift: the sensor isn't reading
 
 ORDER = {"good": 0, "info": 0, "watch": 1, "bad": 2}
 
@@ -179,17 +180,26 @@ def inputs_check(samples: list[RestSample]) -> Check:
     trig = max(max(s.triggers) for s in samples)
     held = max(s.buttons_down for s in samples)
     issues = []
+    names = ("left stick (left/right)", "left stick (up/down)", "right stick (left/right)", "right stick (up/down)")
+    means = [statistics.fmean(s.sticks[k] for s in samples) for k in range(4)]
+    stuck = [names[k] for k in range(4) if abs(means[k] - 127.5) > STICK_STUCK_COUNTS]
+    for name in stuck:  # hands off, yet far from centre: the sensor or its wiring (seen 2026-12-12: RX read 0)
+        issues.append(f"the {name} reads far off centre with nobody touching it")
     if max(spreads) > STICK_REST_SPREAD:
         issues.append("a stick jitters at rest")
     if trig > TRIGGER_REST_MAX:
         issues.append("a trigger doesn't return to 0")
     if held:
         issues.append("a button reads as held")
-    verdict = "good" if not issues else "watch"
+    verdict = "bad" if stuck else "good" if not issues else "watch"
+    detail = ("" if not issues else
+              "Recalibrating can't fix this: the stick's sensor isn't reporting its position. Check the Sticks page; "
+              "if it stays off centre after a restart, the stick module needs repair or replacement." if stuck else
+              "Hands off and run it again; if it stays, open the matching test page.")
     return Check("inputs", "Sticks, triggers and buttons at rest", verdict,
-                 "steady" if not issues else ", ".join(issues),
-                 "" if not issues else "Hands off and run it again; if it stays, open the matching test page.",
-                 {"stick_spread": spreads, "trigger_rest": trig, "buttons_held": held})
+                 "steady" if not issues else ", ".join(issues), detail,
+                 {"stick_spread": spreads, "trigger_rest": trig, "buttons_held": held,
+                  "stick_rest": [round(m, 1) for m in means]})
 
 
 # ---------------------------------------------------------------------------------------------- round trip

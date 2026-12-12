@@ -516,3 +516,25 @@ def test_background_tracker_switches_bluetooth_to_full_reports(monkeypatch, tmp_
     t = tr.Tracker.__new__(tr.Tracker)
     t.dev = None
     assert t._open() and 0x05 in asked
+
+
+def test_a_stick_axis_stuck_at_the_edge_is_flagged_by_the_internal_check():
+    """The owner's second (black) controller, 2026-12-12: right stick X read 0 with hands off (sensor at raw ~90 of
+    4095). The internal check used to call it 'all healthy' because 0 is perfectly steady."""
+    from dualsense_health.diagnostics import internals as ic
+
+    def sample(rx):
+        return ic.RestSample(1, 0, (0, 1, 0), (0, 0, 0), (0, 8192, 0), (0, 0, 0), (130, 124, rx, 125), (0, 0), 0)
+
+    c = ic.inputs_check([sample(0)] * 300)
+    assert c.verdict == "bad" and "right stick (left/right)" in c.result and "repair" in c.detail
+    ok = ic.inputs_check([sample(128)] * 300)  # a 2–3 % offset elsewhere is calibration territory, not this
+    assert ok.verdict == "good"
+
+
+def test_sticks_page_says_hardware_not_deadzone_for_a_dead_axis():
+    from dualsense_health.diagnostics.sticks import analyse_rest
+
+    msg = analyse_rest([(0, 125)] * 750).summary("Right stick")
+    assert "repair or replacement" in msg and "deadzone of" not in msg
+    assert "deadzone" in analyse_rest([(133, 128)] * 750).summary("Right stick")  # ordinary drift unchanged

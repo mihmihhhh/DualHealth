@@ -2197,6 +2197,44 @@ right up to its end and then stopped on the dark core.
 the config. Open: the unlit diffuser end is the colourway's plastic colour (`lightbar_diffuser`), so on Midnight Black
 the last ~2 mm of strip read as a grey stub (a material, not light); the halo is added after tone mapping like v5's.
 
+**Model v6 (sessions 14 + 14b): L2/R2 bay + a closed device.** Owner on v5: the triggers clip through the body; moving
+a stick or pressing a button shows a void or the inside of the shell. Log: `docs/3d/PROGRESS.md` (sessions 14, 14b).
+Evidence: `<local media folder>/dualsense3d/v6/triggers_web.jpg`, `void_test_web.jpg`; numbers in
+`~/side-projects/dualsense-3d-src/work/s14/` (`void_table_v5_v6.md`, `check_v6/`, `qa_v5.json`, `qa_v6.json`,
+`validator_v6.json`).
+- **Bay** (`closure.step_bay`, `build_config polish.bay`): web closing the paddle's open back (moves with it); slot in
+  the back shell along the iso-line of the swept-volume field (clear 0.6 mm); dark pocket from the dilated swept
+  volume, 0.05 mm inside the uncut shell; dark inner skin round the opening; the base model's L1/L2 separator plate
+  (coplanar with the paddle top at rest) lifted 0.15 mm (`_rest_clear`). `check_blender_glb.py --penetration` now
+  FAILS on any trigger/shell crossing (10 angles over the full travel, all static shells incl. the liner).
+- **Wells + sockets** (`closure.step_wells`): a dark cup under every pressed part, stick sockets centred on the tilt
+  pivot. **Visibility skin** (`_vis_skins`, `wells.vis_skin`): for every moving part at 0/50/100 % of its press,
+  rays from 320 directions × 2 radii (origins outside the device) at its vertices; every static shell face hit from
+  behind gets a dark inner skin (0.25 mm in, +2 face rings), a part's own open underside a skin joined to the part.
+  It closed what no local fix could: a pressed L1/R1 drops ~1.6 mm under the shell lip and the view crossed the
+  hollow body to the white shell's inside ~50 mm away.
+- **Hygiene**: per-island winding (`_orient`), sliver faces + loose verts removed, core n-gons triangulated;
+  `export.py`: zero tangents fixed, TANGENT dropped on the 45 primitives without a normal map + BIN compacted.
+- **Void test** (`tools/model3d/void_test.py`): real viewer, flat diagnostic shading, 20 cameras × 13 poses
+  (`--each`: + one pose per button). Fixed in 14b: `shoot()` re-applies the pose (the rig loop ran between the calls;
+  results depended on pose order). v5 → v6, 13 poses: shell interior px 38 991 → 489, interior REVEALED by a
+  pose (vs rest, ±2 px) 27 370 → 21, see-through holes (background enclosed by the device) 27 → 9 (all 1-2 px
+  raster slivers under a stick-cap rim at the horizon); per button, revealed: D-pad right 2 846 → 1, PS 960 → 10.
+  Not met: "0 magenta inside the closed silhouette": 2 955 → 3 762 px. In both versions these are silhouette
+  notches (background under the stick-cap overhang at the horizon, grip crotches) that the 4 px closing bridges;
+  v6's +77 px per pose is a <= 1 mm flap of the bay side wall that the slot cut removed (see Open).
+- **Numbers**: trigger crossings, 37 angles: v5 7 011 / 7 078 points (every angle) → v6 0 / 0. Validator 0 errors /
+  0 warnings (v5 0 / 0). Asset-QA (game, eps 0.2 mm, tol 0.5 mm, 41 meshes): 20 errors, all z-fighting (v5 20, all
+  z-fighting; v6's new pairs are the dark skins 0.25 mm behind their own faces, facing away), 0 floating /
+  non-manifold / inside-out / degenerate. Checker PASS, pose tests 25/25 (WARN: 170 462 tris over the 150 k budget).
+  Size: 121 209 → 170 462 tris (+49 253, +41 %: bay/wells +10.6 k, visibility skins +38.7 k), 15.66 → 20.34 MB.
+- **Installed**: `assets/model/dualsense.glb` = v6 (v5 kept as `dualsense_blender_v5.glb`). View3d tests 118
+  passed; demo --stress 9 phases ≥ 59.5 fps while animating, 0 JS errors.
+- **Open**: (1) the bay side-wall flap: fix by subdividing the shell round the bay and cutting with a lateral margin
+  (the swing never changes s); a plain lateral limit left big floor triangles uncut (L2 crossed at 32-36°).
+  (2) Triangle budget. (3) `_v6_candidate.glb` / `_v6g_test.glb` in assets/model are scratch GLBs the app session
+  committed; the owner decides their removal.
+
 ## 33. Speaker, microphone and lights (2026-12-12)
 
 Features F23 (speaker / headphone jack / microphone) and F24 (lightbar / player LEDs / mute LED, battery on the LEDs).
@@ -2850,3 +2888,35 @@ Then a code review of everything Bluetooth (mine + an independent reviewer). Fou
 Traps: `tests/test_bt_polish_traps.py` (29) + the existing e2e range test now passes again. Full suite: 475 tests, all
 pass (the huge-folder scan limit can trip while Blender hogs the CPU; it passes alone). Still open: the 3 older `tools/bt_haptics_*` experiments don't use
 `bt_session()` yet (they only use small 0x32 reports, which never jammed). Never re-run the GREEN speaker variant.
+
+## 52. Second controller (black, 58:10:31:DA:58:9F) diagnosed hands-off, beside the good white one (2026-12-12)
+
+Setup: black on USB (suspect), white on Bluetooth (reference). Owner away; nobody touched either.
+Tools: `tools/two_controller_watch.py` (read-only, both at once, per-second aggregates + events) and
+`tools/raw_axis_probe.py` (temporarily remaps one axis's calibration to read the sensor's raw value; refuses unless
+the permanent memory is LOCKED; restores and verifies). Data: `local/two_controller/` (not committed).
+
+15-minute watch:
+| | black (USB, 250/s) | white (BT, 65/s) |
+|---|---|---|
+| left stick at rest | 130 / 124 (1.9 % / 2.8 %), jitter 1 | 128 / 130, jitter 0–1 |
+| right stick at rest | **X = 0** (fully left), Y 125 | 128 / 133 (Y 4.3 %) |
+| spontaneous events | 3 jumps of right X to 40–59, plus small flickers in 70 of 901 s; gyro flat (no knock) | none |
+| triggers, buttons, touch | clean | clean |
+| internal check | link, response, memory, motion, firmware all good | (not run) |
+
+Raw probe on the black controller: LX ≈ 2048, LY ≈ 2065, RY ≈ 2209 raw (normal, near their stored centres), but
+**RX ≈ 90 raw of 4095** (noise ~3). Its stored calibration already has RL (left edge) = 90, against ~550 on healthy
+axes: the axis was calibrated while already broken. Verdict: **hardware**. The right stick's X sensor (potentiometer
+track/wiper, or its solder joints/flex) isn't reporting position, and it makes intermittent contact by itself (raw up to
+~960). No calibration or deadzone can recover an axis that carries no position. Fix: replace the right stick module
+(or reflow its joints / clean the track as a stopgap). The left stick's 2–3 % offset is ordinary and fine-tune fixable.
+
+App gaps found and fixed: the internal check called this controller "all healthy" (a stuck axis is perfectly steady);
+`inputs_check` now flags an axis resting > 45 counts out as **bad, hardware**. The Sticks page suggested a "133 %
+deadzone" for it; `RestResult.stuck` now says hardware. Traps added. Still open: the history recorder only samples rest
+near centre, so a stuck axis leaves no rest record (it should log a "stuck" event).
+
+Side notes: the white controller rested at RY 133 the whole time (4.3 %; after the flick calibration it read ~128):
+check again (Sticks ▸ Check drift) before recalibrating. It disconnected after ~12 min untouched with no prior gaps,
+which looks like its idle power-off, not a link fault.
