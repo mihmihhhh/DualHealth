@@ -2768,3 +2768,11 @@ audio can't keep up here (needs ~50/s).
   "experimental" in the USB/Bluetooth table. Options: test on Windows (faster links); try smaller Opus frames
   (the packet carries its own length byte; untested whether the firmware accepts < 200 B); a game in front may
   get macOS to speed the link up (GameController active raised input from 66 to 77/s).
+- 20:59 lighter formats (`tools/bt_speaker_light.py`, `bt_audio.build_compact`): link cap measured at ~35 reports/s
+  for 142 B and ~23/s for 206 B, and two writers don't raise it (34/s): ~5 KB/s, a link limit. Owner heard only the
+  WHITE variant (0x32, 2 × 20 ms Opus frames of 60 B), choppy; GREEN (one 40 ms frame) jammed the link (2 s of
+  sound took 10 s) and the light-bar changes after it didn't show; BLUE (0x33, 2 × 20 ms × 95 B) wasn't heard.
+  Reading: the firmware plays 10 ms frames properly (every working implementation uses them); 20 ms frames play
+  choppily, 40 ms ones stall. 10 ms frames need 50 reports/s even in the smallest report, above this link's ~35/s.
+  **Verdict for this Mac: Bluetooth speaker stays "experimental"; use USB for sound.** Retest on Windows with the
+  standard 0x39 format first (the link there is usually fast enough), then the compact one.

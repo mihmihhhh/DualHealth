@@ -46,7 +46,8 @@ def _libopus():
 
 
 class OpusEncoder:
-    def __init__(self) -> None:
+    def __init__(self, frame: int = FRAME, frame_bytes: int = OPUS_BYTES) -> None:
+        self.frame, self.frame_bytes = frame, frame_bytes
         lib = _libopus()
         if lib is None:
             raise RuntimeError("libopus isn't installed (macOS: brew install opus)")
@@ -63,18 +64,19 @@ class OpusEncoder:
             raise RuntimeError(f"opus_encoder_create failed ({err.value})")
         ctl = lib.opus_encoder_ctl
         ctl(ctypes.c_void_p(self._enc), ctypes.c_int(OPUS_SET_VBR), ctypes.c_int(0))
-        ctl(ctypes.c_void_p(self._enc), ctypes.c_int(OPUS_SET_BITRATE), ctypes.c_int(OPUS_BYTES * 8 * 100))
+        bitrate = frame_bytes * 8 * RATE // frame  # constant bitrate that makes every frame exactly frame_bytes
+        ctl(ctypes.c_void_p(self._enc), ctypes.c_int(OPUS_SET_BITRATE), ctypes.c_int(bitrate))
         ctl(ctypes.c_void_p(self._enc), ctypes.c_int(OPUS_SET_COMPLEXITY), ctypes.c_int(0))
 
     def encode(self, pcm: np.ndarray) -> bytes:
-        """pcm: (480, 2) int16 → exactly 200 bytes (padded if the encoder ever returns less)."""
+        """pcm: (frame, 2) int16 → exactly frame_bytes (padded if the encoder ever returns less)."""
         pcm = np.ascontiguousarray(pcm, dtype=np.int16)
-        out = ctypes.create_string_buffer(OPUS_BYTES)
+        out = ctypes.create_string_buffer(self.frame_bytes)
         n = self._lib.opus_encode(ctypes.c_void_p(self._enc), pcm.ctypes.data_as(ctypes.POINTER(ctypes.c_int16)),
-                                  FRAME, out, OPUS_BYTES)
+                                  self.frame, out, self.frame_bytes)
         if n < 0:
             raise RuntimeError(f"opus_encode failed ({n})")
-        return out.raw[:n].ljust(OPUS_BYTES, b"\0")
+        return out.raw[:n].ljust(self.frame_bytes, b"\0")
 
     def close(self) -> None:
         if self._enc:
@@ -100,6 +102,24 @@ def build_report(seq: int, counter: int, frames: tuple[bytes, bytes], volume: in
 def to_frames(stereo_float: np.ndarray, enc: OpusEncoder) -> list[bytes]:
     """(n, 2) float −1..1 at 48 kHz → 200-byte Opus frames, 10 ms each."""
     pcm = np.clip(np.round(stereo_float * 32767), -32768, 32767).astype(np.int16)
-    pad = (-len(pcm)) % (2 * FRAME)
+    pad = (-len(pcm)) % (2 * enc.frame)
     pcm = np.pad(pcm, ((0, pad), (0, 0)))
-    return [enc.encode(pcm[i:i + FRAME]) for i in range(0, len(pcm), FRAME)]
+    return [enc.encode(pcm[i:i + enc.frame]) for i in range(0, len(pcm), enc.frame)]
+
+
+def build_compact(report_id: int, size: int, seq: int, counter: int, frames: list[bytes], volume: int = 0x64) -> bytes:
+    """Speaker-only report, no haptics block: [id][seq<<4][0x91 0x06 0x7E vol×3 buf counter][hdr len frames…][CRC].
+    hdr 0x93 = one frame, 0xD3 = two frames ("double", len = one frame's size). Made for slow Bluetooth links
+    (§50): longer Opus frames (20–40 ms) at a lower bitrate, so fewer and smaller reports carry the same time."""
+    r = bytearray(size)
+    r[0] = report_id
+    r[1] = (seq & 0x0F) << 4
+    r[2:10] = bytes((0x91, 0x06, 0x7E, volume, volume, volume, 48, counter & 0xFF))
+    r[10] = 0xD3 if len(frames) == 2 else 0x93
+    r[11] = len(frames[0])
+    body = b"".join(frames)
+    if 12 + len(body) > size - 4:
+        raise ValueError("frames don't fit this report")
+    r[12:12 + len(body)] = body
+    r[-4:] = zlib.crc32(bytes(r[:-4]), _SEED).to_bytes(4, "little")
+    return bytes(r)
