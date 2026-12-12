@@ -7,7 +7,8 @@
 Runs the REAL viewer (Qt WebEngine, three.js, the shipped rig) offscreen-ish (a normal demo window; only the canvas
 is read, never the desktop) and, for every pose x camera:
   * every mesh gets a flat diagnostic material: front faces = grey (luminance of the part's own colour, simple
-    Lambert), BACK faces = pure yellow (a back face seen from outside = the inside of a shell);
+    Lambert), BACK faces = pure yellow (a back face seen from outside = the inside of a shell), except the dark
+    interior liner (material well_dark: wells, pockets, sockets, cups), which is dark from both sides in the viewer;
   * clear glass caps and the additive glow helpers are hidden (you see through them on the real controller, so what
     lies behind them is what counts); the motor arms stay hidden (as in the viewer);
   * clear colour = pure magenta, no environment, no stage;
@@ -93,12 +94,16 @@ JS_SETUP = r"""
   scene.fog = null;
   const vs = `varying vec3 vN; void main(){ vN = normalize(normalMatrix * normal);
               gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-  const fs = `uniform float uL; varying vec3 vN; void main(){
-      if (!gl_FrontFacing) { gl_FragColor = vec4(1.0, 1.0, 0.0, 1.0); return; }
+  const fs = `uniform float uL; uniform float uId; uniform float uDark; varying vec3 vN; void main(){
+      if (!gl_FrontFacing && uDark < 0.5) { gl_FragColor = vec4(1.0, 1.0, uId / 255.0, 1.0); return; }
       float d = max(dot(normalize(vN), normalize(vec3(0.35, 0.75, 0.55))), 0.0);
       float l = clamp(uL * (0.45 + 0.55 * d), 0.08, 0.95);
       gl_FragColor = vec4(vec3(l), 1.0); }`;
   let hidden = 0, swapped = 0;
+  const idNames = [""];
+  // the dark interior liner (wells, pocket, sockets, cups) is double-sided dark in the viewer: seeing its back IS
+  // seeing the dark inside of a closed device, so its back faces count as front faces here
+  const DARK = /^well_dark/;
   model.traverse((o) => {
     if (!o.isMesh) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
@@ -111,8 +116,13 @@ JS_SETUP = r"""
     let lum = 0.6;
     if (m0.color) lum = 0.2126 * m0.color.r + 0.7152 * m0.color.g + 0.0722 * m0.color.b;
     lum = 0.25 + 0.7 * Math.sqrt(Math.max(0, Math.min(1, lum)));
+    let nodeName = o.name;
+    for (let p = o; p && p !== model; p = p.parent) if (p.userData && p.userData.motion || /^(body_|back_|btn_|dpad_|stick_|trigger_|touchpad|lightbar|player_led|mute)/.test(p.name)) { nodeName = p.name; break; }
+    idNames.push(nodeName + ":" + (m0.name || "?"));
+    const id = Math.min(50, idNames.length - 1);
     o.material = new THREE.ShaderMaterial({ vertexShader: vs, fragmentShader: fs, side: THREE.DoubleSide,
-                                            uniforms: { uL: { value: lum } }, toneMapped: false });
+                                            uniforms: { uL: { value: lum }, uId: { value: id }, uDark: { value: DARK.test(m0.name || "") ? 1 : 0 } },
+                                            toneMapped: false });
     swapped++;
   });
   for (const a of rig.arms) a.visible = false;
@@ -122,7 +132,7 @@ JS_SETUP = r"""
   const ax = (a) => new THREE.Vector3(a[0], a[1], a[2]).normalize();
   const along = (n, rest, axis, dist) => n.position.copy(rest.p).add(v.copy(axis).applyQuaternion(rest.q).multiplyScalar(dist));
   window.__void = {
-    hidden, swapped,
+    hidden, swapped, idNames, lastIds: {},
     pose(spec) {
       for (const d of rig.drivers) { d.node.position.copy(d.rest.p); d.node.quaternion.copy(d.rest.q); }
       for (const [name, val] of Object.entries(spec)) {
@@ -169,10 +179,14 @@ JS_SETUP = r"""
       renderer.setRenderTarget(prevRT);
       scene.background = bg; renderer.toneMapping = tm;
       const cls = new Uint8Array(w * h);
+      const ids = {};
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const i = ((h - 1 - y) * w + x) * 4, r = buf[i], g = buf[i + 1], b = buf[i + 2];
-        cls[y * w + x] = (r > 200 && g < 60 && b > 200) ? 0 : (r > 200 && g > 200 && b < 60) ? 1 : Math.max(2, g);
+        const back = r > 200 && g > 200 && b < 60;
+        if (back) ids[b] = (ids[b] || 0) + 1;
+        cls[y * w + x] = (r > 200 && g < 60 && b > 200) ? 0 : back ? 1 : Math.max(2, g);
       }
+      this.lastIds = ids;
       let s = "";
       for (let i = 0; i < cls.length; i += 0x8000) s += String.fromCharCode.apply(null, cls.subarray(i, i + 0x8000));
       return btoa(s);
@@ -224,6 +238,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cam", action="append", default=[], metavar="NAME=px,py,pz,tx,ty,tz",
                     help="extra camera (glTF mm); with --cam only these cameras run")
     ap.add_argument("--hide", default="", help="comma list of node names to hide (diagnostics)")
+    ap.add_argument("--ids", action="store_true", help="report which node:material owns the visible back faces")
     a = ap.parse_args(argv)
     if a.model:
         os.environ["DUALSENSE3D_MODEL"] = a.model
@@ -271,6 +286,12 @@ def main(argv: list[str] | None = None) -> int:
             cls = np.frombuffer(base64.b64decode(b64), np.uint8).reshape(h, w)
             r = analyse(cls)
             row[cn] = {"void": r["void"], "interior": r["interior"]}
+            if a.ids and r["interior"]:
+                ids = json.loads(js(v, app, "JSON.stringify(window.__void.lastIds)"))
+                names = json.loads(js(v, app, "JSON.stringify(window.__void.idNames)"))
+                top = sorted(((int(c), names[int(k)] if int(k) < len(names) else k) for k, c in ids.items()), reverse=True)[:4]
+                row[cn]["backface_owners"] = top
+                print(f"   {pn}/{cn}: interior {r['interior']} owners {top}", flush=True)
             score = r["void"] + r["interior"]
             if a.out:
                 a.out.mkdir(parents=True, exist_ok=True)

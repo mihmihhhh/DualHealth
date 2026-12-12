@@ -2719,3 +2719,14 @@ controller layer, which knows the DualSense).
   play, not the connection. Flick test right after (13 flicks): X lands 128–129, Y 126–130, average ~128.6/128.3
   → centred on average, "healthy spring". The 20:25 watchdog "drifting again" came from ONE resting moment
   (130/126); `rest_watch.py` now needs ≥ 3 rests per stick before judging.
+
+## 49. HD haptics over Bluetooth (prototype, 2026-12-12)
+Research (sources read: SAxense, chiaki-ng PR #924 `dualsensebt.c`, DS5Dongle `audio.cpp`, nondebug descriptor dump,
+Linux hid-playstation, SDL): over Bluetooth the haptic samples ride in output report **0x32 (142 B)**:
+`[0x32][seq<<4][0x91 0x04 0x66 48 48 counter][0xD2 0x40][128 B int8 L,R @ 3 kHz][CRC32 LE]`, CRC = crc32 over
+0xA2 + report (seed 0xEADA2D49). One report = 64 stereo frames = 21.333 ms, paced on an absolute clock, missed slots
+skipped (never burst). Never over USB. The state report must not set HAPTICS_SELECT while streaming (we only set it
+for classic rumble). Speaker audio over BT = reports 0x36/0x39 with Opus 48 kHz, 200-byte CBR frames (next step,
+needs an Opus encoder). `haptics/bt.py` (build_report, to_blocks with anti-alias low-pass, BtHapticsPlayer),
+`tools/bt_haptics_demo.py`, `tests/test_bt_haptics.py` (6: layout + CRC, sample format, no aliasing, steady pacing,
+skip-not-burst after a stall, ends on silence). Carries over to Windows unchanged (same HID reports).
