@@ -20,7 +20,7 @@ ROWS = (  # what, USB, Bluetooth
     ("Health check and Checkup", YES, YES),
     ("Calibrate (fine-tune, from flicks)", YES, YES),
     ("Keep a calibration permanently", YES, "cable"),
-    ("Speaker, headphones, microphone", YES, LATER),
+    ("Speaker, headphones, microphone", YES, "experimental"),
     ("HD haptics (audio-driven rumble)", YES, YES),
     ("Charges while you play", YES, NO),
 )
@@ -48,7 +48,7 @@ class ConnectionCompare(QWidget):
             for col, v in ((1, usb), (2, bt)):
                 cell = QLabel(v)
                 cell.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                cell.setObjectName("muted" if v in (NO, LATER, "cable") else "")
+                cell.setObjectName("muted" if v in (NO, LATER, "cable", "experimental") else "")
                 grid.addWidget(cell, row, col)
         grid.setColumnStretch(0, 1)
         lay.addLayout(grid)

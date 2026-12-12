@@ -534,14 +534,15 @@ def _pocket(B, pol, S, cfg, shells_bvh, name, slot_f=None):
     return ob, stats
 
 
-def _inner_skin(B, ob, f, offset_mm, name):
+def _inner_skin(B, ob, f, offset_mm, name, skip_mat=None):
     """dark copy of ob's faces where f(centroid) > 0, moved offset_mm along -normal (inside the body), winding
     flipped so it faces the inside: what a view through the opening meets instead of the shell's inner side."""
     bm = bmesh.new()
     bm.from_mesh(ob.data)
     bm.transform(ob.matrix_world)
     bm.normal_update()
-    keep = [g for g in bm.faces if f(np.array(g.calc_center_median())) > 0]
+    keep = [g for g in bm.faces if (skip_mat is None or not skip_mat(g.material_index))
+            and f(np.array(g.calc_center_median())) > 0]
     verts, faces, vmap = [], [], {}
     for g in keep:
         idx = []
@@ -597,6 +598,7 @@ def step_bay(ctx, B):
         fsk = _swept_field(pol, S, sweep, cfg.get("clear_mm", 0.6) + cfg.get("wall_extra_mm", 1.0)
                            + cfg.get("skin_extra_mm", 2.0))
         skin, nsk = _inner_skin(B, back, fsk, cfg.get("skin_offset_mm", 0.15), trig + "_skin")
+        ctx.__dict__.setdefault("bay_fields", []).append((fld, fsk))     # wells.bumpers keeps clear of these
         info["skin_faces"] = nsk
         if skin is not None:
             new_core.append(skin)
@@ -899,6 +901,54 @@ WELL_PARTS = (["btn_cross", "btn_circle", "btn_square", "btn_triangle", "dpad_up
                "dpad_right", "btn_ps", "btn_create", "btn_options", "btn_mute", "touchpad"])
 
 
+def _bumper_skins(ctx, B, cfg, swept, out):
+    """L1/R1 (v6, s14b): a pressed bumper (front-edge hinge, rear drops ~1 mm) opens a gap behind it; through it the
+    inner side of the white/back shell (and the L1/L2 separator) showed. A dark skin on those shells' faces within
+    radius_mm of the bumper's swept points, offset_mm inside, facing the inside (the bay's trick). Faces already
+    under a bay skin, or within trigger_keep_mm of a trigger's swept volume, are left alone (no doubled skins, no
+    skin in the trigger's path)."""
+    from mathutils.kdtree import KDTree
+    if not cfg or not cfg.get("enabled", True):
+        return []
+    fields = getattr(ctx, "bay_fields", [])
+    rad = cfg.get("radius_mm", 5.0) * MM
+    keep = cfg.get("trigger_keep_mm", 1.0)
+    dark = _dark(B)
+    new = []
+    for n in cfg.get("parts", ["btn_l1", "btn_r1"]):
+        if n not in swept:
+            continue
+        Sw = swept[n]
+        kd = KDTree(len(Sw))
+        for i, p in enumerate(Sw):
+            kd.insert(Vector(p), i)
+        kd.balance()
+
+        def f(c, kd=kd):
+            if kd.find(Vector(c))[2] > rad:
+                return -1.0
+            for fld, fsk in fields:
+                if fsk(c) > 0 or fld(c) > -keep:
+                    return -1.0
+            return 1.0
+
+        info = {}
+        for sh in cfg.get("shells", ["body_shell_white", "back_shell", "body_core_black"]):
+            ob = ctx.parts[sh]
+            if sh == "body_core_black":                     # only its own (non-liner) faces
+                mats = [m.name if m else "" for m in ob.data.materials]
+                skin, nf = _inner_skin(B, ob, f, cfg.get("offset_mm", 0.15), f"{n}_skin_{sh}",
+                                       skip_mat=lambda mi: mats[mi] == dark.name)
+            else:
+                skin, nf = _inner_skin(B, ob, f, cfg.get("offset_mm", 0.15), f"{n}_skin_{sh}")
+            info[sh] = nf
+            if skin is not None:
+                new.append(skin)
+        out[n + "_skin"] = info
+        B.log(f"wells {n} skin: {info}")
+    return new
+
+
 def step_wells(ctx, B):
     cfg = ctx.cfg.get("polish", {}).get("wells", {})
     if not cfg or not cfg.get("enabled", True):
@@ -936,5 +986,6 @@ def step_wells(ctx, B):
             new.append(sock)
         out[n] = info
         B.log(f"wells {n}: {info}")
+    new += _bumper_skins(ctx, B, cfg.get("bumpers", {}), swept, out)
     ctx.parts["body_core_black"] = B.join([ctx.parts["body_core_black"]] + new, "body_core_black")
     ctx.info["wells"] = out

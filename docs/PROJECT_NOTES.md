@@ -2762,3 +2762,9 @@ the normal state report (audio_path speaker, volume, preamp) and unrouted after.
 soft notes). First live run (20:55, owner's controller on Bluetooth, link check 39 reports/2 s): 89 reports took
 ~9 s instead of 1.8 s, slowest write 240 ms: 547-byte writes go out at ~10/s on this Mac's slow link, so real-time
 audio can't keep up here (needs ~50/s).
+- 20:56 second run: the owner **heard the notes from the controller's speaker over Bluetooth**, quiet and broken
+  up. So the format, Opus encoding, routing and CRC are right; the stutter is throughput: this Mac's link carries
+  ~5–6 KB/s of output (0x32 at ~38/s, 0x39 at ~10/s) and real-time 160 kbit/s audio needs ~27 KB/s. Marked
+  "experimental" in the USB/Bluetooth table. Options: test on Windows (faster links); try smaller Opus frames
+  (the packet carries its own length byte; untested whether the firmware accepts < 200 B); a game in front may
+  get macOS to speed the link up (GameController active raised input from 66 to 77/s).

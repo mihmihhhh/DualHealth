@@ -61,7 +61,8 @@ def main() -> None:
     frames = ba.to_frames(notes(), enc)
     silence = ba.to_frames(np.zeros((ba.FRAME * 6, 2)), enc)
     say(f"routing the speaker (volume 0x{VOLUME:02X}), then {len(frames) * 10} ms of sound")
-    state(OutputState(audio_path=PATH_SPEAKER, speaker_volume=VOLUME, speaker_preamp=SPEAKER_PREAMP_SONY))
+    state(OutputState(audio_path=PATH_SPEAKER, speaker_volume=VOLUME, speaker_preamp=SPEAKER_PREAMP_SONY,
+                      lightbar=(0, 255, 0)))  # green while sound is being sent
     queue = silence + frames + silence
     start = time.perf_counter()
     sent = late = 0
@@ -77,7 +78,7 @@ def main() -> None:
         worst = max(worst, (time.perf_counter() - t) * 1000)
         sent += 1
     time.sleep(0.2)
-    state(OutputState(speaker_volume=0, speaker_preamp=0, audio_path=PATH_HEADPHONES))
+    state(OutputState(speaker_volume=0, speaker_preamp=0, audio_path=PATH_HEADPHONES, lightbar=(0, 0, 64)))
     enc.close()
     dev.close()
     say(f"sent {sent} audio reports, late {late}, slowest write {worst:.1f} ms; speaker unrouted again")
