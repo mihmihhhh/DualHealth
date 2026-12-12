@@ -132,3 +132,78 @@ def analyse_circularity(points: list[tuple[int, int]]) -> CircularityResult:
     else:
         verdict = Verdict.GOOD
     return CircularityResult(coverage, statistics.fmean(covered), err, rmin, weakest, verdict, tuple(best))
+
+
+# ---------------------------------------------------------------------------------------------- centre return (§46)
+RETURN_OK = 3.0  # % spread of where the stick comes back to after being let go: a healthy spring lands within ~2 counts
+RETURN_WARN = 6.0
+FLICK_OUT = 0.6  # a push counts once the stick is past 60 % of its travel …
+SETTLED_PCT = 1.2  # … and it has "landed" when it moves less than this for SETTLE_N samples in a row
+SETTLE_N = 60  # ~0.25 s at 250 Hz
+
+
+@dataclass(frozen=True, slots=True)
+class ReturnResult:
+    releases: int
+    landings: tuple[tuple[float, float], ...]  # resting (x, y) after each release
+    worst_pct: float  # farthest landing from the true centre, % of full deflection
+    spread_pct: float  # farthest landing from the average landing, %: how inconsistent the spring is
+    direction: str  # where it tends to land (average), e.g. "up-left"
+    verdict: Verdict
+    suggested_deadzone_pct: int
+
+    def summary(self, name: str) -> str:
+        if self.releases < 3:
+            return f"{name}: push it to the edge and let go at least 3 times to measure how it comes back."
+        if self.spread_pct < RETURN_OK and self.worst_pct >= 2.0:
+            return (f"{name} comes back to the same spot every time, {self.worst_pct:.1f}% off centre "
+                    f"({self.direction}). That's a steady offset, not wear, so recalibrating the centre fixes it.")
+        if self.verdict is Verdict.GOOD:
+            return (f"{name} comes back to the centre every time (within {self.spread_pct:.1f}%). Healthy spring.")
+        what = "a slack or worn centring spring" if self.spread_pct >= RETURN_OK else "a consistent offset"
+        tail = ("Calibration can only aim at the average; a deadzone of "
+                f"{self.suggested_deadzone_pct}% hides the rest. Lasting fix: replace the stick module or its "
+                "spring." if self.spread_pct >= RETURN_OK else "Recalibrating the centre fixes it.")
+        return (f"{name} lands up to {self.worst_pct:.1f}% off centre after being let go, and in different places "
+                f"each time (spread {self.spread_pct:.1f}%): {what}. {tail}")
+
+
+def analyse_returns(points: list[tuple[int, int]]) -> ReturnResult:
+    """A stream of one stick's (x, y) while the user flicks it to the edge and lets go, several times. Each release is
+    found (out past FLICK_OUT, then back), and the place it settles is measured. Drift that comes and goes with each
+    release, rather than a fixed offset, is the signature of a worn spring, not of bad calibration."""
+    landings: list[tuple[float, float]] = []
+    out = False
+    window: list[tuple[int, int]] = []
+    for x, y in points:
+        r = math.hypot(to_unit(x), to_unit(y))
+        if r >= FLICK_OUT:
+            out, window = True, []
+            continue
+        if not out:
+            continue
+        window.append((x, y))
+        if len(window) > SETTLE_N:
+            window.pop(0)
+        if len(window) == SETTLE_N:
+            mx = statistics.fmean(p[0] for p in window)
+            my = statistics.fmean(p[1] for p in window)
+            spread = max(math.hypot(p[0] - mx, p[1] - my) for p in window) / HALF_RANGE * 100
+            if spread < SETTLED_PCT and math.hypot(to_unit(mx), to_unit(my)) < 0.3:
+                landings.append((mx, my))
+                out, window = False, []
+    if not landings:
+        return ReturnResult(0, (), 0.0, 0.0, "centred", Verdict.GOOD, 3)
+    ax = statistics.fmean(p[0] for p in landings)
+    ay = statistics.fmean(p[1] for p in landings)
+    worst = max(math.hypot(x - REST_CENTRE, y - REST_CENTRE) for x, y in landings) / HALF_RANGE * 100
+    spread = max(math.hypot(x - ax, y - ay) for x, y in landings) / HALF_RANGE * 100
+    if worst >= REST_WARN or spread >= RETURN_WARN:
+        verdict = Verdict.BAD
+    elif worst >= REST_OK or spread >= RETURN_OK:
+        verdict = Verdict.WATCH
+    else:
+        verdict = Verdict.GOOD
+    direction = _direction((ax - REST_CENTRE) / HALF_RANGE, (ay - REST_CENTRE) / HALF_RANGE)
+    return ReturnResult(len(landings), tuple(landings), worst, spread, direction, verdict,
+                        max(3, math.ceil(worst + 1.0)))

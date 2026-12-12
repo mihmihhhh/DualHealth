@@ -254,6 +254,7 @@ class MainWindow(QMainWindow):
         self._intro_due = (cfg.get("intro", True) and not self.stage.reduced_motion
                            and (simulate is None or os.environ.get("DSH_INTRO") == "1"))
         # the opening titles bring their own music; without them, a soft bloom as the app opens
+        self.sound.set_volume(cfg.get("sound_volume", 0.5), cfg.get("music_volume", 0.5))
         self.sound.start(cfg["sounds"], cfg["music"], intro="intro" if self._intro_due else True)
         from .activity import activity
 

@@ -60,7 +60,34 @@ document.body.appendChild(canvas);
 const AA_Q = Q.get("aa");
 const AA_MODE = AA_Q === "1" ? "canvas" : AA_Q === "0" ? "off" : AA_Q === "rt" ? "rt" : AA_Q === "settle" ? "settle"
   : (window.devicePixelRatio || 1) < 1.75 ? "settle" : "off";
+
+// ------------------------------------------------------------------------------------------------ bridge
+// Set up BEFORE the renderer: when WebGL is missing the module stops at the renderer below, and the app must still
+// hear the "error" event (-> view.failed -> the 2D fallback). The bridge used to be declared after the renderer, so
+// fail("webgl") hit it uninitialised (ReferenceError) and the app waited on a blank view (release audit, §32.10).
+let bridge = null;
 let renderer;
+function emit(kind, data) {
+  const msg = JSON.stringify({ kind, ...data });
+  if (bridge) bridge.jsEvent(msg);
+  window.dispatchEvent(new CustomEvent("dsh", { detail: { kind, ...data } }));
+}
+function fail(code, message) {
+  S.error = { code, message };
+  console.error("[dsh3d]", code, message);
+  emit("error", { code, message });
+}
+if (window.qt && window.QWebChannel) {
+  new QWebChannel(window.qt.webChannelTransport, (ch) => {
+    bridge = ch.objects.bridge;
+    // no renderer = the module stopped early (no WebGL): report it, ignore state/commands
+    bridge.state.connect((s) => { if (renderer) enqueue(s); });
+    bridge.command.connect((s) => { if (!renderer) return; const c = JSON.parse(s); command(c.cmd, c); });
+    if (S.ready) emit("ready", info());
+    else if (S.error) emit("error", S.error);
+  });
+}
+
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: AA_MODE === "canvas", alpha: true, premultipliedAlpha: true,
                                        powerPreference: "high-performance" });
@@ -133,27 +160,25 @@ const camRig = new CameraRig(camera, canvas, () => activity());
 camRig.controls.addEventListener("change", () => invalidate());
 camRig.controls.addEventListener("end", () => { userEnd = performance.now() / 1000; activity(); });
 
-// ------------------------------------------------------------------------------------------------ bridge
-let bridge = null;
-function emit(kind, data) {
-  const msg = JSON.stringify({ kind, ...data });
-  if (bridge) bridge.jsEvent(msg);
-  window.dispatchEvent(new CustomEvent("dsh", { detail: { kind, ...data } }));
-}
-function fail(code, message) {
-  S.error = { code, message };
-  console.error("[dsh3d]", code, message);
-  emit("error", { code, message });
-}
-if (window.qt && window.QWebChannel) {
-  new QWebChannel(window.qt.webChannelTransport, (ch) => {
-    bridge = ch.objects.bridge;
-    bridge.state.connect((s) => enqueue(s));
-    bridge.command.connect((s) => { const c = JSON.parse(s); command(c.cmd, c); });
-    if (S.ready) emit("ready", info());
-    else if (S.error) emit("error", S.error);
-  });
-}
+// ------------------------------------------------------------------------------------------------ context loss
+// three.js keeps a lost context restorable (it calls preventDefault). Restored: the GPU-side content is gone, so the
+// studio environment and the contact shadow are re-rendered. Not restored within CONTEXT_LOST_FAIL_S: "error"
+// (-> view.failed -> the app shows the 2D fallback) instead of a frozen or blank view.
+const CONTEXT_LOST_FAIL_S = 3;
+let lostTimer = 0;
+canvas.addEventListener("webglcontextlost", () => {
+  S.contextLost = true;
+  clearTimeout(lostTimer);
+  lostTimer = setTimeout(() => { if (S.contextLost) fail("context", "WebGL context lost and not restored"); },
+                         CONTEXT_LOST_FAIL_S * 1000);
+});
+canvas.addEventListener("webglcontextrestored", () => {
+  S.contextLost = false;
+  clearTimeout(lostTimer);
+  studio.bake();
+  if (shadow && model) shadow.maybeUpdate(model, tiltQ, 0, true);
+  invalidate();
+});
 
 // ------------------------------------------------------------------------------------------------ input clock
 // Payload "t" (ms, Python's monotonic clock) -> page time. offset = the smallest (arrival - t) seen, i.e. the

@@ -2584,3 +2584,52 @@ Tests: `tests/test_background.py` (7).
   A virtual pad would need Apple-granted HID virtual-device/DriverKit entitlements.
 - **Why some games "just work"** (bought or otherwise): they ship SDL ≥ 2.0.14 / SDL3, GameInput, Sony's libScePad,
   or Steam Input support — it's in the game's own files, which is exactly what the scanner reads.
+
+## 46. Volume, centre return, more traps; plans for Windows, the Xbox translator, PS3/PS4 (owner, 2026-12-12)
+- **Volume** (Settings ▸ Volume): Sounds and Music sliders, 0–100 %, **50 % default = the designed level**
+  (gain = 2 × volume, so 100 % is +6 dB). Music glides to the new level; Sounds plays a tick on release; one settings
+  write per drag (300 ms debounce). Keys `sound_volume`, `music_volume`.
+- **Centre return** (`diagnostics/sticks.analyse_returns`, `tools/centre_return.py`): flick a stick to the edge and
+  let go several times; each landing is measured. Same spot every time = a steady offset (recalibrate); different
+  spots = a worn/slack centring spring (calibration can only aim at the average; deadzone or part replacement).
+  Owner's controller, 2026-12-12 19:2x, hands off: left 0.4 % (fine); **right resting at 126/124 (~3 %)** although
+  it verified at 128/128 right after "Keep permanently" (18:51), so the save held and the stick lands differently
+  after being moved: run `tools/centre_return.py right` to confirm wear vs offset. Not in the UI yet.
+- **Game scanner**: realistic layouts added: Steam library folders (`steamapps/common/…`, `steam_appid.txt`,
+  `steam_api64.dll` → "Steam Input is the easy route"), Unity Input System (`Unity.InputSystem.dll` → works as-is),
+  old Unity input (UnityPlayer + XInput → Xbox only), Rewired (→ works as-is), Unreal's `Binaries/Win64` depth.
+- **Traps**: `tests/test_today_traps.py` (18): those layouts; shared access on macOS (flag really 0) and BOTH openers
+  (app + tracker) going through `share_with_games`; volume default/scaling/clamp/one-write-per-drag; centre return
+  (steady offset, scattered spring, healthy, too few flicks, held at the edge).
+
+### ⛔ Windows phase: to do (can't be done on the Mac: no Windows, no games installed)
+1. **Bluetooth on Windows and Mac**: every page, the Checkup, background tracking, the shared-access behaviour (the
+   macOS fix is a no-op on Windows; check whether Windows HID opens block SDL games there too).
+   Calibration writes need USB (firmware rule), so on Bluetooth they stay disabled with a clear message.
+2. **Will games see it? on Windows**: the XInput line (should read "not visible (normal)" with no translator, and
+   "a controller is there" with Steam Input/DSX running); USB layer via Windows PnP (currently skipped on Windows);
+   run the checker with DS4Windows/HidHide/Steam each on and off.
+3. **Check a game… on real games**: a Steam library with at least one each of: SDL game, XInput-only game, Unity
+   Input System game, Unreal game, a PlayStation Studios port (libScePad), a GameInput game. Compare each verdict with
+   what actually happens when playing; fix the rules where they're wrong. Keep a small table of results in the notes.
+4. **Xbox translator (below)**, prototype and anti-cheat warning.
+5. Packaging (PyInstaller): the checker runs as `python -m …` today; in a frozen app it needs its own entry point.
+6. Re-run `tools/background_bench.py` on Windows (and with the 3D view in).
+
+### Xbox-only games: the translator, corrected
+Earlier I said "don't build it": that was about *shipping our own driver*. For a local, personal project it's very
+doable: **ViGEmBus is retired but still installs and works** on Windows 10/11 (signed; it's what DS4Windows uses
+today), and the Python package `vgamepad` drives it. Plan: read the DualSense as now → map to a virtual Xbox 360
+pad (buttons, sticks, triggers, rumble back to the DualSense's motors) → optionally hide the real DualSense from games
+with **HidHide** (still maintained) so games don't see two controllers. ~1 day to prototype. Rules: off by default,
+one switch; never for games with kernel anti-cheat (Valorant/Vanguard, many online shooters): risk of a block or a
+ban; Steam Input is still the zero-risk route for Steam games. On macOS it isn't needed (Mac games use Apple's
+controller layer, which knows the DualSense).
+
+### Other controllers (future)
+| Controller | Effort | Notes |
+|---|---|---|
+| **PS4 DualShock 4** (CUH-ZCT1 0x05C4, CUH-ZCT2 0x09CC, wireless adapter 0x0BA0) | **small–medium** | Same family: USB report 0x01 / BT 0x11 (+CRC32), calibration feature report, output 0x05/0x11 for rumble + lightbar. Everything but adaptive triggers/haptics/mic; **stick calibration writes are not a known public API** → drift diagnosis + deadzone advice, no on-device fix. Best next step. |
+| **PS3 DualShock 3** (0x0268) | medium | USB needs a "start sending" feature report (0xF4); pressure-sensitive buttons; Bluetooth pairing is awkward (needs the host address written over USB; on Windows the DsHidMini driver). Start USB-only. |
+| Bootleg / clone pads | varies | Often reuse Sony IDs with quirks (we already handle clones without calibration memory). Detect by firmware/feature replies; read-only support. |
+| Xbox (XInput / GameController) | small for reading | Read via SDL (already a dependency) on both systems; no calibration API. |

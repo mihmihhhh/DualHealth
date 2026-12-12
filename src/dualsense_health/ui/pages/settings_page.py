@@ -92,6 +92,76 @@ class SettingRow(QWidget):
         self.switch.set_on(not self.switch.on, emit=True)
 
 
+class VolumeRow(QWidget):
+    """Two quiet sliders, Sounds and Music, 0–100 %. 50 % is the designed level and the default (§46)."""
+
+    def __init__(self, sounds: float, music: float) -> None:
+        super().__init__()
+        from PySide6.QtWidgets import QGridLayout, QSlider
+
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 10, 0, 10)
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        t = label("Volume", "", Qt.AlignmentFlag.AlignLeft, QFont.Weight.Medium)
+        t.setStyleSheet("font-size: 16px;")
+        text.addWidget(t)
+        text.addWidget(label("50 % is how they were made to sound.", "faint", Qt.AlignmentFlag.AlignLeft))
+        lay.addLayout(text, 1)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(4)
+        self.sliders = {}
+        self.values = {}
+        for row, (key, name, value) in enumerate((("sound_volume", "Sounds", sounds), ("music_volume", "Music",
+                                                                                         music))):
+            s = QSlider(Qt.Orientation.Horizontal)
+            s.setRange(0, 100)
+            s.setSingleStep(5)
+            s.setPageStep(10)
+            s.setFixedWidth(160)
+            s.setValue(round(value * 100))
+            s.setAccessibleName(f"{name} volume")
+            v = label(f"{s.value()} %", "faint", Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            v.setFixedWidth(44)
+            grid.addWidget(label(name, "muted", Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), row, 0)
+            grid.addWidget(s, row, 1)
+            grid.addWidget(v, row, 2)
+            s.valueChanged.connect(lambda val, k=key: self._changed(k, val))
+            s.sliderReleased.connect(lambda k=key: self._released(k))
+            self.sliders[key], self.values[key] = s, v
+        lay.addLayout(grid)
+        from PySide6.QtCore import QTimer
+
+        self._pending: dict[str, float] = {}
+        self._save_timer = QTimer(self, singleShot=True, interval=300)
+        self._save_timer.timeout.connect(self._save)
+
+    def _save(self) -> None:
+        for key, value in self._pending.items():
+            settings.save(key, value)
+        self._pending.clear()
+
+    def _changed(self, key: str, value: int) -> None:
+        from ...sound import player
+
+        self.values[key].setText(f"{value} %")
+        self._pending[key] = value / 100
+        self._save_timer.start()  # one write when the dragging pauses, not one per pixel
+        if key == "music_volume":
+            player().set_volume(music=value / 100)
+        else:
+            player().set_volume(sounds=value / 100)
+            if not self.sliders[key].isSliderDown():
+                player().play("select")  # keyboard or click: hear the new level at once
+
+    def _released(self, key: str) -> None:
+        if key == "sound_volume":
+            from ...sound import player
+
+            player().play("select")  # hear the level you landed on
+
+
 class SettingsPage(QWidget):
     def __init__(self, hub, on_theme, on_motion) -> None:
         super().__init__()
@@ -121,6 +191,8 @@ class SettingsPage(QWidget):
         self.music = Switch(cfg["music"])
         col.addWidget(SettingRow("Music", "A slow ambient background. It fades out when the app isn't in front.",
                                  self.music))
+        self.volume = VolumeRow(cfg.get("sound_volume", 0.5), cfg.get("music_volume", 0.5))
+        col.addWidget(self.volume)
         self.dark = Switch(theme.MODE == "dark")
         col.addWidget(SettingRow("Dark", "Pitch black, like space. Off is pure white.", self.dark))
         self.intro = Switch(cfg.get("intro", True))

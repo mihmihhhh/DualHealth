@@ -69,6 +69,8 @@ class Player:
         self.music_on = True
         self._active = True
         self._ducked = False
+        self.sound_volume = 0.5  # 0..1; 0.5 is the designed level, 1.0 is twice as loud (+6 dB), 0 is silent
+        self.music_volume = 0.5
         self.started: dict[str, float] = {}  # name → monotonic time it last started (the intro syncs to it)
 
     # ---------------------------------------------------------------------------------------- lifecycle
@@ -154,6 +156,16 @@ class Player:
                 if v[0] is snd:
                     v[3] = -1.0 / (seconds * synth.RATE)
 
+    def set_volume(self, sounds: float | None = None, music: float | None = None) -> None:
+        """Settings ▸ Volume. The music glides to its new level (no jump while dragging)."""
+        if sounds is not None:
+            self.sound_volume = max(0.0, min(1.0, float(sounds)))
+        if music is not None:
+            self.music_volume = max(0.0, min(1.0, float(music)))
+            if self._fade_s == FIRST_FADE_S and self._gain > 0:
+                self._fade_s = FADE_S
+            self._retarget()
+
     def set_sounds(self, on: bool) -> None:
         self.sounds_on = on
         if not on:
@@ -179,7 +191,7 @@ class Player:
 
     def _retarget(self) -> None:
         on = self.music_on and self._active and not self._ducked and self._loop is not None
-        self._target = MUSIC_GAIN if on else 0.0
+        self._target = MUSIC_GAIN * 2 * self.music_volume if on else 0.0
         if on:
             self._resume()
         else:
@@ -250,10 +262,10 @@ class Player:
                 k = min(frames, len(snd) - pos)
                 if dg:
                     ramp = np.clip(gain + dg * np.arange(k, dtype=np.float32), 0, 1)[:, None]
-                    buf[:k] += snd[pos : pos + k] * ramp * UI_GAIN
+                    buf[:k] += snd[pos : pos + k] * ramp * (UI_GAIN * 2 * self.sound_volume)
                     v[2] = max(0.0, gain + dg * k)
                 else:
-                    buf[:k] += snd[pos : pos + k] * (gain * UI_GAIN)
+                    buf[:k] += snd[pos : pos + k] * (gain * UI_GAIN * 2 * self.sound_volume)
                 v[1] = pos + k
                 if v[1] < len(snd) and v[2] > 0:
                     keep.append(v)

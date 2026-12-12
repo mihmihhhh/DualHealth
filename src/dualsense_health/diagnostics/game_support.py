@@ -172,6 +172,9 @@ def _strings(path: Path) -> tuple[set[str], tuple[int, ...] | None]:
 def scan(path: str | Path) -> Report:
     root = Path(path).expanduser()
     rep = Report(str(root))
+    parts = [x.lower() for x in root.parts]
+    if "steamapps" in parts or (root.is_dir() and (root / "steam_appid.txt").exists()):
+        rep.found.add("steam_game")
     if not root.exists():
         rep.title, rep.detail = "Not found", "That file or folder doesn't exist."
         return rep
@@ -190,7 +193,13 @@ def scan(path: str | Path) -> Report:
             rep.found.add("scepad")
             rep.evidence.append(f"bundles {f.name} (PlayStation's own controller library)")
         if name in ("steam_api.dll", "steam_api64.dll", "libsteam_api.dylib", "libsteam_api.so"):
-            rep.found.add("steam_api")
+            rep.found.add("steam_game")
+        if name == "unity.inputsystem.dll":  # Unity's newer Input System has a DualSense layout
+            rep.found.add("unity_input")
+            rep.evidence.append("uses Unity's Input System (knows the DualSense)")
+        if name.startswith("rewired_core") or name == "rewired_windows.dll":
+            rep.found.add("rewired")
+            rep.evidence.append("uses Rewired (supports PlayStation controllers)")
         imports = _pe_imports(f)
         if imports:
             if imports & XINPUT_DLLS:
@@ -242,9 +251,10 @@ def _verdict(rep: Report) -> None:
         rep.verdict, rep.title = "native", "Made for PlayStation controllers"
         rep.detail = "The game talks to the DualSense itself: buttons, prompts and usually its triggers and haptics."
         rep.tip = "Plug it in before launching. If Steam is running, Steam Input can stay off for this game."
-    elif sdl_ok or "gcframework" in f:
+    elif sdl_ok or "gcframework" in f or "unity_input" in f or "rewired" in f:
         rep.verdict, rep.title = "native", "Works with a DualSense as-is"
-        via = "Apple's GameController" if "gcframework" in f and not sdl_ok else "SDL"
+        via = ("SDL" if sdl_ok else "Apple's GameController" if "gcframework" in f
+               else "Unity's Input System" if "unity_input" in f else "Rewired")
         rep.detail = (f"It reads controllers through {via}, which knows the DualSense: buttons and PlayStation "
                       "prompts (if the game has them). Adaptive triggers only if the game added them.")
         rep.tip = "If it isn't picked up, run 'Does this computer see it?' in DualHealth first."
@@ -278,7 +288,7 @@ def _verdict(rep: Report) -> None:
         rep.detail = ("Nothing in these files reads a controller. It may load it at runtime, live in another "
                       "folder, or be keyboard-and-mouse only.")
         rep.tip = "Check the game's store page for 'Controller support', or try it through Steam Input."
-    if "steam_api" in f and rep.verdict in ("xinput", "dinput", "unknown"):
+    if "steam_game" in f and rep.verdict in ("xinput", "dinput", "unknown"):
         rep.tip += " It's a Steam game, so Steam Input is the easy route."
 
 
