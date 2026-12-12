@@ -139,7 +139,12 @@ RETURN_OK = 3.0  # % spread of where the stick comes back to after being let go:
 RETURN_WARN = 6.0
 FLICK_OUT = 0.6  # a push counts once the stick is past 60 % of its travel …
 SETTLED_PCT = 1.2  # … and it has "landed" when it moves less than this for SETTLE_N samples in a row
-SETTLE_N = 60  # ~0.25 s at 250 Hz
+SETTLE_S = 0.25  # how long "still" must last; in samples that depends on the link (250/s USB, ~66/s Bluetooth)
+SETTLE_N = 60  # = SETTLE_S at 250 Hz (USB)
+
+
+def settle_samples(rate_hz: float) -> int:
+    return max(12, round(rate_hz * SETTLE_S))
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,7 +179,8 @@ class ReturnResult:
 class ReturnTracker:
     """Finds releases and landings one sample at a time (so a live flow can feed it as reports arrive)."""
 
-    def __init__(self) -> None:
+    def __init__(self, rate_hz: float = 250.0) -> None:
+        self.n = settle_samples(rate_hz)  # counting samples at 250 Hz made a Bluetooth landing wait ~0.9 s
         self.landings: list[tuple[float, float]] = []
         self._out = False
         self._window: list[tuple[int, int]] = []
@@ -188,9 +194,9 @@ class ReturnTracker:
             return
         w = self._window
         w.append((x, y))
-        if len(w) > SETTLE_N:
+        if len(w) > self.n:
             w.pop(0)
-        if len(w) == SETTLE_N:
+        if len(w) == self.n:
             mx = statistics.fmean(p[0] for p in w)
             my = statistics.fmean(p[1] for p in w)
             spread = max(math.hypot(p[0] - mx, p[1] - my) for p in w) / HALF_RANGE * 100

@@ -102,16 +102,27 @@ def link_check(samples: list[RestSample], usb: bool = True) -> Check:
     d = [((b.ts - a.ts) & 0xFFFFFFFF) * 1e6 / TS_HZ for a, b in zip(samples, samples[1:], strict=False)]
     d = [x for x in d if x < 1e6]  # a reconnect jump is not jitter
     mod = 256 if usb else 16  # Bluetooth's report counter is 4 bits (protocol/input_report.raw_seq)
-    gaps = sum(max(0, (b.seq - a.seq) % mod - 1) for a, b in zip(samples, samples[1:], strict=False))
+    med = statistics.median(d) if d else 0.0
+    gaps = 0
+    for a, b in zip(samples, samples[1:], strict=False):
+        g = (b.seq - a.seq) % mod
+        if not usb and med > 0:  # 16+ lost in a row wraps the 4-bit counter: the controller's clock tells
+            est = ((b.ts - a.ts) & 0xFFFFFFFF) * 1e6 / TS_HZ / med
+            if 15.5 < est < 1e6 / med:
+                g += 16 * round((est - g) / 16)
+        gaps += max(0, g - 1)
     total = len(samples) + gaps
     lost = gaps / total * 100 if total else 0.0
-    med = statistics.median(d) if d else 0.0
     sd = statistics.pstdev(d) if len(d) > 1 else 0.0
     uneven = usb and sd > INTERVAL_JITTER_OK_US
     verdict = "bad" if lost >= 2 else "watch" if lost >= 0.5 or uneven else "good"
-    if lost >= 0.5:
+    if lost >= 0.5 and usb:
         detail = (f"{lost:.1f}% of reports went missing. Try another cable or port first; if it stays, the "
                   "controller's connection hardware may be damaged.")
+    elif lost >= 0.5:
+        detail = (f"{lost:.1f}% of reports went missing over Bluetooth. Move closer to the computer or away from "
+                  "Wi-Fi routers and USB 3 hubs; if it stays, check with the cable to tell the radio from the "
+                  "controller.")
     elif uneven:
         detail = ("Reports arrive unevenly. A busy computer can cause this; if it stays on a quiet computer, the "
                   "controller's processor is struggling.")
@@ -208,7 +219,7 @@ def response_check(latencies_ms: list[float | None], usb: bool = True) -> Check:
 class MemoryProbe:
     read_a: dict | None
     read_b: dict | None
-    writeback_ok: bool | None  # None = not tried (Bluetooth: writes need the cable)
+    writeback_ok: bool | None  # None = not tried (only tried while the permanent memory is locked)
     nudge_seen: bool | None
     restored: bool | None
     nvs: str  # locked | unlocked | pending_reboot | unknown
@@ -218,9 +229,10 @@ class MemoryProbe:
 
 
 def memory_check(m: MemoryProbe, usb: bool = True) -> Check:
-    if m.read_a is None and not usb:
-        return Check("memory", "Calibration memory", "info", "needs the USB cable",
-                     "The controller only shares its stick calibration over USB. Plug in the cable to check it.")
+    if m.read_a is None and not usb:  # reads work over Bluetooth too (§49): unreadable is a finding, not a limit
+        return Check("memory", "Calibration memory", "watch", "not readable",
+                     "The controller didn't return its calibration values over Bluetooth. Try again closer to the "
+                     "computer, or with the USB cable.")
     if m.read_a is None:
         return Check("memory", "Calibration memory", "watch", "not readable",
                      "This controller didn't return its calibration values (some clones and old firmware don't).")
@@ -233,7 +245,9 @@ def memory_check(m: MemoryProbe, usb: bool = True) -> Check:
     if m.restored is False:
         return Check("memory", "Calibration memory", "bad", "couldn't restore",
                      "Restart the controller (Help) to drop the test value; then run the check again.")
-    tested = "reads, writes and restores cleanly" if m.writeback_ok else "reads cleanly (write test needs USB)"
+    # the write test only runs while the permanent memory is locked (then a write is guaranteed temporary)
+    tested = ("reads, writes and restores cleanly" if m.writeback_ok else
+              "reads cleanly (write test skipped: permanent memory not locked)")
     return Check("memory", "Calibration memory", "good", tested, "", {"writes_tested": bool(m.writeback_ok)})
 
 

@@ -237,6 +237,9 @@ class CalibrateCard(Card):
         self.go.setEnabled(True)
 
     def _measured(self) -> None:
+        if self._stage not in ("measure_before", "measure_after"):  # a stale timer after a stop/disconnect
+            self.hub.end_recording()
+            return
         samples = self.hub.end_recording()
         if not samples:
             self._fail("No data from the controller.")
@@ -401,7 +404,11 @@ class CalibrateCard(Card):
         that the 'did it stick?' check causes on purpose is ignored."""
         if self._persisting:
             return
-        if self.keep.isVisible():  # a result waiting for Keep: it's gone with the power, Keep would save the wrong one
+        # a pause from leaving the page belongs to the flow that just ended: never resume it on return
+        self._paused = False
+        self._resume, self._remeasure, self._was_ticking = [], False, False
+        # isHidden, not isVisible: Keep is "not visible" whenever this PAGE is hidden, even with a result waiting
+        if not self.keep.isHidden():  # a result waiting for Keep: gone with the power, Keep would save the wrong one
             self.keep.hide()
             self.undo.hide()
             clear_badge(self.badge)

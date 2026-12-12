@@ -15,6 +15,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from ...device import DeviceError
 from ...diagnostics.fine_centre import AXES, GOOD_ENOUGH, corrected_values, worst_offset
 from ...diagnostics.sticks import ReturnTracker
+from ...protocol.constants import Transport
 from ..hub import ControllerHub
 
 FLICKS = 8  # per stick, first round
@@ -50,6 +51,7 @@ class LandingCentreRunner(QObject):
             self._buf.append((s.left_x, s.left_y, s.right_x, s.right_y))  # list.append: atomic under the GIL
 
     def start(self) -> None:
+        self._paused = False  # a pause left over from a run that ended while the page was hidden
         ds = self.hub.ds
         if ds is None:
             self.finished.emit(False, {}, {}, {})
@@ -85,10 +87,20 @@ class LandingCentreRunner(QObject):
             self._paused = False
             self._new_round(self._need)  # flicks seen while hidden might be thumbs elsewhere: count afresh
 
+    def _rate(self) -> float:
+        """Reports a second on this link: a landing is 'still for 0.25 s', whatever the transport."""
+        reader = getattr(self.hub, "reader", None)
+        rate = reader.stats().rate_hz if reader is not None else 0.0
+        if rate >= 20:
+            return rate
+        ds = self.hub.ds
+        return 66.0 if ds is not None and ds.transport is Transport.BLUETOOTH else 250.0
+
     def _new_round(self, need: int) -> None:
         self._need = need
         self._buf = []
-        self._trackers = {"left": ReturnTracker(), "right": ReturnTracker()}
+        rate = self._rate()
+        self._trackers = {"left": ReturnTracker(rate), "right": ReturnTracker(rate)}
         self._round_t0 = time.monotonic()
         first = not self.before
         self.status.emit(
@@ -210,6 +222,7 @@ class LandingCentreRunner(QObject):
                 pass
 
     def _on_disconnected(self, _reason: str) -> None:
+        self._paused = False
         if self._active:
             self._timer.stop()
             self._active = False

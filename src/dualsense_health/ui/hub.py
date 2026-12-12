@@ -62,7 +62,7 @@ class ControllerHub(QObject):
         self.ds: DualSense | None = None
         self.reader: Reader | None = None
         self.info: ControllerInfo | None = None
-        self._last_seq_emitted: int | None = None
+        self._last_emitted: ControllerState | None = None
         self._ticks = 0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
@@ -249,8 +249,10 @@ class ControllerHub(QObject):
             self._drop("Controller disconnected")
             return
         s = self.reader.latest
-        if s is not None and s.seq != self._last_seq_emitted:
-            self._last_seq_emitted = s.seq
+        # "is a new report" = a new object. Comparing seq numbers missed real updates: over Bluetooth the counter only
+        # counts to 16, and at the minimised tick rate (4 Hz × ~66 reports/s) it lands on the same value half the time.
+        if s is not None and s is not self._last_emitted:
+            self._last_emitted = s
             self.state.emit(s)
         if now - self._last_stats >= 0.25:
             self._last_stats = now

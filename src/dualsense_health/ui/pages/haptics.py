@@ -217,6 +217,7 @@ class HapticsPage(QWidget):
         if self._bt_player is not None:
             self._bt_player.stop()
             self._bt_player = None
+        self._link_rate = 0.0  # the next link must prove itself: a reconnect can come up half-working (§49)
         self.view.set_level("left", 0)
         self.view.set_level("right", 0)
         self.check_btn.setEnabled(True)

@@ -94,7 +94,7 @@ class GamepadNav(QObject):
             self._move(forward=d == "down")
         elif d in ("left", "right"):
             key = Qt.Key.Key_Left if d == "left" else Qt.Key.Key_Right
-            if not self._key(key):  # nothing uses arrows here: move focus instead
+            if not self._key(key, propagate=False):  # nothing uses arrows here: move focus instead
                 self._move(forward=d == "right")
 
     def _move(self, forward: bool) -> None:
@@ -104,15 +104,23 @@ class GamepadNav(QObject):
         if f is not None:
             f.setFocus(Qt.FocusReason.TabFocusReason if forward else Qt.FocusReason.BacktabFocusReason)
 
-    def _key(self, key: Qt.Key, text: str = "") -> bool:
-        """Press and release a key on the focused widget (or the window). True when something accepted it."""
+    def _key(self, key: Qt.Key, text: str = "", propagate: bool = True) -> bool:
+        """Press and release a key on the focused widget (or the window). True when something accepted it.
+        propagate=False asks the focused widget ONLY: every page sits in a scroll area, which accepts Left/Right
+        itself even with nothing to scroll, so a propagated arrow always looked "used" and focus never moved."""
         app = QApplication.instance()
         target = app.focusWidget() or self.w
         if target is None:
             return False
         mods = Qt.KeyboardModifier.ShiftModifier if key == Qt.Key.Key_Backtab else Qt.KeyboardModifier.NoModifier
         press = QKeyEvent(QEvent.Type.KeyPress, key, mods, text)
+        release = QKeyEvent(QEvent.Type.KeyRelease, key, mods, text)
+        if not propagate:
+            press.setAccepted(True)  # what Qt does before delivering: widgets that don't use the key ignore() it
+            target.event(press)
+            target.event(release)
+            return press.isAccepted()
         press.setAccepted(False)
         handled = app.sendEvent(target, press)
-        app.sendEvent(target, QKeyEvent(QEvent.Type.KeyRelease, key, mods, text))
+        app.sendEvent(target, release)
         return bool(handled and press.isAccepted())

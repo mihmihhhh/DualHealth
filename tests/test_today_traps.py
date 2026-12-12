@@ -321,7 +321,8 @@ def test_bluetooth_messages_are_bluetooth_aware():
     assert ic.response_check([29.0] * 24, usb=False).verdict == "good", "29 ms is normal over Bluetooth"
     assert ic.response_check([29.0] * 24, usb=True).verdict == "watch"
     m = ic.MemoryProbe(None, None, None, None, None, "locked", None)
-    assert ic.memory_check(m, usb=False).detail.startswith("The controller only shares")
+    c = ic.memory_check(m, usb=False)  # reads work over Bluetooth (§49): unreadable is a finding, not a limit (§51)
+    assert c.verdict == "watch" and "over Bluetooth" in c.detail
 
 
 def test_recorder_counts_bluetooth_gaps(fixture_bytes, tmp_path):

@@ -71,8 +71,8 @@ def test_memory_faults():
     assert ic.memory_check(healthy_memory(nudge_seen=False)).verdict == "bad"
     assert ic.memory_check(healthy_memory(restored=False)).verdict == "bad"
     assert ic.memory_check(healthy_memory(read_a=None)).verdict == "watch"
-    bt = ic.memory_check(healthy_memory(writeback_ok=None, nudge_seen=None, restored=None))
-    assert bt.verdict == "good" and "needs USB" in bt.result
+    skipped = ic.memory_check(healthy_memory(writeback_ok=None, nudge_seen=None, restored=None))
+    assert skipped.verdict == "good" and "write test skipped" in skipped.result  # only tried while locked (§51)
 
 
 def test_permanent_memory():

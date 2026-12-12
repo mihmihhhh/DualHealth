@@ -30,6 +30,8 @@ from ..storage.history import HistoryStore
 from .battery import BatteryTracker
 
 FLUSH_S = 60.0
+MOTION_S = 0.02 - 1e-4  # motion checks: 50 a second (a hair early, so float rounding never skips a USB slot)
+SLOW_S = 0.1 - 1e-4  # sticks/triggers/battery: 10 a second
 TS_HZ = 3_000_000
 CHATTER_S = 0.015
 IMPOSSIBLE_S = 0.005
@@ -128,6 +130,9 @@ class HealthRecorder:
         self._impact_quiet_until = -1.0
         self._ff_count = 0
         self._fell_at = -1e9
+        self._next_motion = self._next_slow = 0.0
+        self._bt_tick = 0.0  # usual controller-clock spacing between Bluetooth reports (learnt)
+        self._motion_n = self._slow_n = 0
         self._backlog: list[tuple] = []  # writes that failed (database busy/locked, disk full): retried later
         self.write_errors = 0
 
@@ -139,12 +144,16 @@ class HealthRecorder:
             seq, mask = r[1] >> 4, 0x0F
         else:
             seq, mask = r[off + 6], 0xFF
-        if self._seq is not None and (gap := (seq - self._seq) & mask) > 1:
-            m.dropped += gap - 1
-        self._seq = seq
         ts = r[off + 27] | r[off + 28] << 8 | r[off + 29] << 16 | r[off + 30] << 24
+        dt = (ts - self._ts) & 0xFFFFFFFF if self._ts is not None else 0
+        if self._seq is not None:
+            gap = (seq - self._seq) & mask
+            if mask == 0x0F:
+                gap = self._bt_unwrap(gap, dt)
+            if gap > 1:
+                m.dropped += gap - 1
+        self._seq = seq
         if self._ts is not None:
-            dt = (ts - self._ts) & 0xFFFFFFFF
             self.t += dt / TS_HZ if dt < 5 * TS_HZ else 0.004  # a huge jump = reconnect; don't invent time
         self._ts = ts
         t = self.t
@@ -171,11 +180,32 @@ class HealthRecorder:
             p2[k] = p1[k]
             p1[k] = v
 
+        # Scheduled on the controller's own clock, not by counting reports: USB sends 250 a second but Bluetooth
+        # ~66, and "every 5th report" made the 50 Hz checks run at 13 Hz there (a short drop went unseen). The
+        # report count is only a fallback for a clock that doesn't move (a frozen sensor).
         n = m.reports
-        if n % 5 == 0:
+        if t >= self._next_motion or n - self._motion_n >= 25:
+            self._next_motion = t + MOTION_S if t - self._next_motion > MOTION_S else self._next_motion + MOTION_S
+            self._motion_n = n
             self._motion(r, off, t)
-        if n % 25 == 0:
+        if t >= self._next_slow or n - self._slow_n >= 125:
+            self._next_slow = t + SLOW_S if t - self._next_slow > SLOW_S else self._next_slow + SLOW_S
+            self._slow_n = n
             self._slow(r, off, t, now if now is not None else time.time())
+
+    def _bt_unwrap(self, gap: int, dt: int) -> int:
+        """The Bluetooth counter only counts to 16, so losing 16 reports in a row looked like losing none. The
+        controller's clock says how much time really passed: with the usual spacing between reports learnt from
+        clean steps, a jump worth 16+ reports is unwrapped (gap + 16k). Unknown spacing, or a reconnect-sized jump
+        (over 5 s): trust the counter."""
+        tick = self._bt_tick
+        if gap == 1 and 0 < dt < TS_HZ // 10:
+            self._bt_tick = dt if tick == 0.0 else tick + (dt - tick) / 32  # slow average: one late report can't skew
+        elif tick > 0 and dt < 5 * TS_HZ:
+            est = dt / tick
+            if est > 15.5:
+                gap += 16 * round((est - gap) / 16)
+        return gap
 
     # ------------------------------------------------------------------------------------------ buttons
     def _on_buttons(self, buttons: int, t: float) -> None:

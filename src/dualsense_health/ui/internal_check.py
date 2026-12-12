@@ -35,6 +35,9 @@ class InternalCheckRunner(QObject):
         self._t0 = 0.0
         self._echo: float | None = None
         self._orig_mute = False
+        self._run = 0  # each run's number: a memory thread from a stopped run must not finish the next one
+        self._worker: threading.Thread | None = None
+        self._nudged = False  # the test value is in the controller's working memory right now
         hub.add_listener(self._feed)
         hub.disconnected.connect(self._on_disconnected)
         self._timer = QTimer(self)
@@ -48,6 +51,12 @@ class InternalCheckRunner(QObject):
         if self.hub.ds is None or self.hub.info is None:
             self.failed.emit("Connect the controller first.")
             return
+        if self._worker is not None and self._worker.is_alive():
+            self._worker.join(2.0)  # the previous run's memory step must finish its restore before we touch memory
+            if self._worker.is_alive():
+                self.failed.emit("The previous check is still finishing. Try again in a moment.")
+                return
+        self._run += 1
         self.running = True
         self._rest, self._lat = [], []
         latest = self.hub.latest()
@@ -97,7 +106,8 @@ class InternalCheckRunner(QObject):
                     self._set_mute(self._orig_mute)  # leave the microphone exactly as it was
                     self._phase = "memory"
                     self.progress.emit("Checking the calibration memory…")
-                    threading.Thread(target=self._memory_work, daemon=True).start()
+                    self._worker = threading.Thread(target=self._memory_work, args=(self._run,), daemon=True)
+                    self._worker.start()
                 else:
                     self._next_echo()
 
@@ -113,12 +123,12 @@ class InternalCheckRunner(QObject):
         return self.hub.send(self.hub.output.with_(mic_mute=muted))
 
     # ------------------------------------------------------------------------------------------ memory (thread)
-    def _memory_work(self) -> None:
+    def _memory_work(self, run: int) -> None:
         try:
             result = self._probe_memory()
         except Exception as exc:  # noqa: BLE001 - a failed read is a result, never a crash
             result = exc
-        self._memory_done.emit(result)
+        self._memory_done.emit((run, result))
 
     def _probe_memory(self):
         from ..storage import calibration_log
@@ -135,11 +145,13 @@ class InternalCheckRunner(QObject):
                 ds.write_calibration_values(a)  # same values back: working memory only, nothing saved
                 writeback = ds.read_calibration_values() == a
                 nudged = dict(a, LX=a["LX"] + 1 if a["LX"] < 0xFFFF else a["LX"] - 1)
+                self._nudged = True
                 ds.write_calibration_values(nudged)
                 nudge = ds.read_calibration_values() == nudged
             finally:  # whatever happened above, the controller gets its own values back
                 ds.write_calibration_values(a)
             restored = ds.read_calibration_values() == a
+            self._nudged = not restored
         prev = getattr(self.hub, "cal_previous", None)
         prev_values = prev["values"] if prev else None
         prev_when = prev["when"] if prev else None
@@ -153,13 +165,14 @@ class InternalCheckRunner(QObject):
         fw_a, fw_b = ds.firmware(), ds.firmware()
         return memory, memory_for_storage, fw_a, fw_b, info.calibration
 
-    def _finish(self, result) -> None:
-        if not self.running:
+    def _finish(self, done) -> None:
+        run, result = done
+        if not self.running or run != self._run:  # a stopped run's late result
             return
         self.running = False
         self._phase = ""
         if isinstance(result, Exception):
-            self.failed.emit("Stopped: the controller stopped answering during the check.")
+            self.failed.emit("Stopped: the controller stopped answering during the check." + self._leftover())
             return
         memory, storage_view, fw_a, fw_b, motion_cal = result
         usb = self.hub.ds is not None and self.hub.ds.transport is Transport.USB
@@ -183,9 +196,19 @@ class InternalCheckRunner(QObject):
         except Exception:  # noqa: BLE001 - the check result still shows even if it can't be saved
             pass
 
+    def _leftover(self) -> str:
+        """If the run ended between the test nudge and its restore, say so: a dropped Bluetooth link leaves the
+        controller ON, with the +1 test value in its working memory until it restarts. Nothing permanent changes."""
+        if not self._nudged:
+            return ""
+        self._nudged = False
+        return (" The test value may still be in the controller's working memory: restart the controller (hold PS for "
+                "10 seconds, then press PS) to clear it. Nothing permanent was changed.")
+
     def _on_disconnected(self, _reason: str) -> None:
         if self.running:
             self.running = False
             self._phase = ""
             self._timer.stop()
-            self.failed.emit("Stopped: the controller disconnected. Nothing was changed.")
+            left = self._leftover()
+            self.failed.emit("Stopped: the controller disconnected." + (left or " Nothing was changed."))

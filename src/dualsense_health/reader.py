@@ -16,7 +16,7 @@ from .protocol.input_report import ControllerState, ReportError, parse_input_rep
 @dataclass(frozen=True, slots=True)
 class LinkStats:
     reports: int
-    dropped: int  # gaps detected via the 8-bit sequence number
+    dropped: int  # gaps detected via the sequence number (8-bit over USB, 4-bit over Bluetooth)
     rate_hz: float
 
 
@@ -55,6 +55,9 @@ class Reader:
     def stats(self) -> LinkStats:
         with self._lock:
             w = self._window
+            cutoff = time.monotonic() - 1.0  # prune here too: when reports STOP (a jammed Bluetooth link) nothing
+            while w and w[0] < cutoff:  # else ever prunes, and the last good rate would be shown forever
+                w.popleft()
             rate = (len(w) - 1) / (w[-1] - w[0]) if len(w) > 1 and w[-1] > w[0] else 0.0
             return LinkStats(self._reports, self._dropped, rate)
 

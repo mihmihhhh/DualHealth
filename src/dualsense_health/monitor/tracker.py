@@ -17,6 +17,8 @@ import hid
 from ..device import share_with_games
 from ..health.recorder import HealthRecorder
 from ..protocol.constants import (
+    FEATURE_CALIBRATION,
+    FEATURE_CALIBRATION_SIZE,
     FEATURE_PAIRING,
     FEATURE_PAIRING_SIZE,
     INPUT_BT_FULL,
@@ -57,6 +59,13 @@ class Tracker:
                 self.dev = d
                 self.product_id = info["product_id"]
                 self.cid = self._identify(d, info)
+                if info.get("bus_type") == 2:
+                    # Bluetooth: until something reads feature 0x05 the controller sends the short 0x01 report,
+                    # which carries no sticks/motion/battery: with the app closed, nothing would ever be recorded
+                    try:
+                        d.get_feature_report(FEATURE_CALIBRATION, FEATURE_CALIBRATION_SIZE + 4)
+                    except (OSError, ValueError):
+                        pass
                 return True
         return False
 

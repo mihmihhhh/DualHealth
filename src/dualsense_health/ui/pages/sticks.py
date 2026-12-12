@@ -24,7 +24,9 @@ RANGE_LABELS = {"good": "Range · full circle", "watch": "Range · check again",
 
 class SticksPage(QWidget):
     def controller_busy(self) -> bool:
-        return self.calibrate.busy() or self.range_fix.busy()
+        """The sticks are being measured: they must not also steer the app (circling them walked focus onto the
+        section bar and switched pages mid-check)."""
+        return getattr(self, "mode", None) is not None or self.calibrate.busy() or self.range_fix.busy()
 
     def __init__(self, hub: ControllerHub) -> None:
         super().__init__()

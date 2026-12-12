@@ -30,6 +30,7 @@ class FineCentreRunner(QObject):
         self._timer.timeout.connect(self._tick)
 
     def _on_disconnected(self, _reason: str) -> None:
+        self._paused = False  # never carried into the next run
         if self._active:
             self._timer.stop()
             self._active = False
@@ -53,6 +54,7 @@ class FineCentreRunner(QObject):
             self._buf.append((s.left_x, s.left_y, s.right_x, s.right_y))
 
     def start(self) -> None:
+        self._paused = False
         ds = self.hub.ds
         if ds is None:
             self.finished.emit(False, {}, {}, {})

@@ -31,6 +31,8 @@ PERIOD = FRAMES / RATE  # 21.333 ms
 BUF_LEN = 128  # the controller's playback buffer in frames (16–128); the largest rides out slow Bluetooth writes
 LEAD = 2  # reports sent ahead of the clock
 MAX_CATCHUP = 5  # a wake-up this many periods late is repaid; later than that is skipped
+MAX_ERRORS = 5  # consecutive failed writes = the controller is gone: stop instead of hammering a dead handle
+STALL_S = 0.5  # one write blocking this long = the link has jammed: stop (piling more on is what froze it, §50)
 _SEED = zlib.crc32(b"\xa2")
 
 
@@ -97,14 +99,18 @@ class BtHapticsPlayer:
         self._write = write  # callable(bytes) -> int  (hid device.write)
         self._seq = 0
         self._counter = 0
+        self._lock = threading.Lock()  # seq/counter/stats: a run that outlived stop() may still be finishing a write
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self.stats = {"sent": 0, "late": 0, "skipped": 0, "errors": 0, "worst_ms": 0.0}
+        self.stats = {"sent": 0, "late": 0, "skipped": 0, "errors": 0, "worst_ms": 0.0, "aborted": ""}
 
     def play(self, blocks: list[bytes], blocking: bool = False) -> None:
         self.stop()
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._run, args=(list(blocks),), daemon=True, name="bt-haptics")
+        # every run gets its OWN stop flag: a previous run stuck in a slow write (stop() only waits 1 s) must not
+        # be revived by clearing a shared flag, or two streams would interleave on the controller
+        stop = self._stop = threading.Event()
+        self.stats["aborted"] = ""
+        self._thread = threading.Thread(target=self._run, args=(list(blocks), stop), daemon=True, name="bt-haptics")
         self._thread.start()
         if blocking:
             self._thread.join()
@@ -119,34 +125,43 @@ class BtHapticsPlayer:
     def playing(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
-    def _send(self, block: bytes) -> None:
+    def _send(self, block: bytes) -> bool:
+        """False when the write failed or took so long that the link has jammed."""
+        with self._lock:
+            report = build_report(self._seq, self._counter, block)
+            self._seq = (self._seq + 1) & 0x0F
+            self._counter = (self._counter + 2) & 0xFF
         t = time.perf_counter()
+        ok = True
         try:
-            self._write(build_report(self._seq, self._counter, block))
-        except (OSError, ValueError):
-            self.stats["errors"] += 1
-        self.stats["worst_ms"] = max(self.stats["worst_ms"], (time.perf_counter() - t) * 1000)
-        self._seq = (self._seq + 1) & 0x0F
-        self._counter = (self._counter + 2) & 0xFF
-        self.stats["sent"] += 1
+            self._write(report)
+        except (OSError, ValueError):  # ValueError: hidapi handle already closed (unplugged)
+            ok = False
+        took = time.perf_counter() - t
+        with self._lock:
+            self.stats["errors" if not ok else "sent"] += 1
+            self.stats["worst_ms"] = max(self.stats["worst_ms"], took * 1000)
+        return ok and took < STALL_S
 
-    def _run(self, blocks: list[bytes]) -> None:
+    def _run(self, blocks: list[bytes], stop: threading.Event) -> None:
         token = _latency_critical(True)
         try:
-            self._stream(blocks)
+            self._stream(blocks, stop)
         finally:
             _latency_critical(False, token)
 
-    def _stream(self, blocks: list[bytes]) -> None:
+    def _stream(self, blocks: list[bytes], stop: threading.Event | None = None) -> None:
         """Absolute schedule with a small cushion: one report is sent ahead (the controller buffers ~48 frames), a
         late wake-up of up to MAX_CATCHUP periods is repaid at once (still within that buffer), and anything later
         is skipped rather than burst (the firmware dislikes bursts). A background process on macOS can oversleep
         by 10–100 ms (timer coalescing), which is what the cushion is for."""
+        stop = stop if stop is not None else self._stop
         silence = bytes(128)
         queue = blocks + [silence] * 3  # end on silence: the coils stop cleanly
         start = time.perf_counter()
         i = 0
-        while i < len(queue) and not self._stop.is_set():
+        failures = 0
+        while i < len(queue) and not stop.is_set():
             now = time.perf_counter()
             due = int((now - start) / PERIOD) + 1 + LEAD  # reports that should be out by now (incl. the cushion)
             if i >= due:
@@ -159,7 +174,17 @@ class BtHapticsPlayer:
                 i += skip
             elif behind > 0:
                 self.stats["late"] += 1
-            self._send(queue[i])
+            t = time.perf_counter()
+            if self._send(queue[i]):
+                failures = 0
+            elif time.perf_counter() - t >= STALL_S:
+                self.stats["aborted"] = "link stalled"
+                return  # sending silence into a jammed link would only queue behind the jam
+            else:
+                failures += 1
+                if failures >= MAX_ERRORS:
+                    self.stats["aborted"] = "write errors"
+                    return
             i += 1
-        if self._stop.is_set():
+        if stop.is_set():
             self._send(silence)

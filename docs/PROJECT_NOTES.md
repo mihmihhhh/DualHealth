@@ -2154,6 +2154,49 @@ incl. DPR 2; at rest 1.0 % CPU at 0 fps; idle float 9.0 % @ 15.4 fps; ready 0.81
 shown loads anyway (RSS 90 → 856 MB): create it lazily. The wheel is 84.9 MB, of which 79.9 MB are backup GLBs:
 exclude them. **Integration checklist for the app session:** RELEASE_AUDIT.md.
 
+### 32.11 Fix pass v6 (session 14, 2026-12-12)
+**Lightbar glow + fade (viewer, session 14c; the model part of this section is session 14's).** Owner on v5: close-ups
+show "small squares touching other areas of the remote", the light "reads as a harsh cut-out instead of an ambient
+cut-out", and from far "not a continuous fading out but a cut". Mute LED untouched. Log: `docs/3d/PROGRESS.md`
+(session 14c). Evidence: `<local media folder>/dualsense3d/v6/` (`lightbar_web.jpg`, `lightbar_profile.png`,
+`lightbar_v6.mp4`).
+**Causes (measured, not guessed).** (a) *Squares*: the halo was `lightbar_*_glow`, a floating shell of 32 × 15 quads
+(1.2 mm steps along, 0.25 mm off the surface) with the falloff in per-vertex COLOR_0. Gouraud over those quads gives
+blocks, and every flat quad that dips under a convex surface or hangs over a gap is depth-clipped along its triangle
+edges: hard-edged patches on the slot walls and the touchpad edge. (b) *Cut*: the strip's baked fade map kept a 15 %
+floor to the very end; × 1.25 that still saturates after tone mapping, so the strip stayed at full blue (peak 240-255)
+right up to its end and then stopped on the dark core.
+**Fix (`lights.js`, viewer only, works on the v5 and v6 GLBs).**
+- One fade for strip and halo: `LIGHTBAR_FADE` p(u) = top onset (v4 box a: dark until 9 mm before the corner, full
+  1.5 mm before) × (1 − smoothstep(u_corner, 1, u)); emission × p^1.6 (linear light, before tone mapping), 0 with zero
+  slope at the end. The diffuser's pale plastic gives way to its light where lit (base × (1 − 0.85 × p^1.6 × level)),
+  so the strip reads as saturated light all the way down instead of turning grey (`fadeStripMaterial`, `dsFade6b`).
+- Halo = `LightbarHalo`: each strip is a line light along its centreline (33 points from the strip's own UVs).
+  Per fragment, per segment: a gaussian across (0.9 mm plateau, σ 1.0 mm) × the exact integral of a gaussian along
+  the segment (erf, σ 1.6 mm) × that segment's share of the same fade, a floor of 0.2 for surfaces turned away. A sum
+  of smooth terms: no seam at the corner, no blocks, nothing past the end. It is drawn on the REAL surfaces: the
+  triangles of `body_core_black` / `body_shell_white` / `back_shell` / `touchpad` within 4 mm (+ half the triangle) of
+  a lit segment are drawn again by one additive ShaderMaterial (LessEqual + polygon offset, depthWrite off, FX layer,
+  children of their surface; 6 461 tris on v5, 6 809 on the v6 candidate, built in ~40 ms at load). Buttons, D-pad
+  and sticks are never receivers. The v2-v5 lightbar glow shells stay hidden; LED and mute glows are unchanged.
+  Levels unchanged: `LIGHT_STRENGTH.lightbar` 1.25, `GLOW_GAIN.lightbar` 0.4 (same v5 meaning: added like the v5 glow).
+- First try (dropped): the same line light patched into the receivers' own materials (pre-tone-map) cost
+  +4.5-5 ms/frame at a 3200 × 1918 close-up, since every body fragment ran it. The patch redraw costs ~0.3 ms there.
+**Numbers (rendered canvas, u-coded ID passes so only visible strip pixels count, 0.9 mm bins along u).**
+| | v5 | v6 |
+|---|---|---|
+| light the strip adds, max step between neighbouring bins incl. the end (8-bit, close-up White blue) | 126 (202 → 75 at the end) | 16 (fades to 0 by u 0.98) |
+| same, default view (Midnight Black purple / White blue) | 101 / 89 | 18 / 18 |
+| max step incl. the end, worst of all 16 views (4 cameras × 2 colourways × blue/purple) | 89-126 | 15-21 |
+| rise anywhere after the corner (all 16 views) | up to 4.6 | 0 (monotone) |
+| halo hard-edge px inside a surface (Sobel > 0.2 of halo peak/px, mesh/silhouette edges excluded), 12 close/macro views | 246-1 182 | 0-107 (only on Midnight Black: the touchpad's rounded edge by the corner catching the light, a crease) |
+| halo level near the strip (p95, White / Midnight Black) | 0.74 / 0.24 | 0.72 / 0.34 |
+| demo bench continuous motion (same load, GPU shared with a Blender job) | 59.9 fps, DPR 2: 41.0 | 59.5 fps, DPR 2: 40.8 |
+`tests/test_view3d_lightbar.py` (5): Python twins of the fade and the halo shader on the GLB's centreline (monotone,
+0 at the end, no jump: 2nd difference < 0.1 % of peak per 0.05 mm; < 2 % of peak on any button/D-pad/stick vertex) +
+the config. Open: the unlit diffuser end is the colourway's plastic colour (`lightbar_diffuser`), so on Midnight Black
+the last ~2 mm of strip read as a grey stub (a material, not light); the halo is added after tone mapping like v5's.
+
 ## 33. Speaker, microphone and lights (2026-12-12)
 
 Features F23 (speaker / headphone jack / microphone) and F24 (lightbar / player LEDs / mute LED, battery on the LEDs).
@@ -2776,3 +2819,34 @@ audio can't keep up here (needs ~50/s).
   choppily, 40 ms ones stall. 10 ms frames need 50 reports/s even in the smallest report, above this link's ~35/s.
   **Verdict for this Mac: Bluetooth speaker stays "experimental"; use USB for sound.** Retest on Windows with the
   standard 0x39 format first (the link there is usually fast enough), then the compact one.
+
+## 51. Bluetooth polish pass: review, fixes, traps (2026-12-12)
+
+Prompted by the speaker experiment freezing the controller: the GREEN variant of `tools/bt_speaker_light.py` (Opus inside
+report 0x32) jammed the link, the final restore never arrived, and the controller stayed white, ignoring buttons and
+the 10 s PS hold, invisible on USB and Bluetooth, until the **reset hole** on the back. It came back healthy (68 reports/s).
+Then a code review of everything Bluetooth (mine + an independent reviewer). Found and fixed:
+
+| # | Where | Bug | Fix |
+|---|---|---|---|
+| 1 | haptics/bt_audio.py | `opus_encoder_ctl` is variadic; on Apple Silicon ctypes passed the value in a register, so **every setting was ignored** (VBR on, complexity 9, bitrate "max"); short packets were zero-padded, which a decoder reads as part of the packet | declare the fixed args; read every setting back (VBR must be 0 or it refuses); pad with `opus_packet_pad`; frame shape checked. Likely part of the choppy speaker; retest |
+| 2 | bt_audio build_report / build_compact | a wrong-length frame silently RESIZED the report (bytearray slice assignment) and moved the CRC | length checks |
+| 3 | haptics/bt.py | `play()` cleared a shared stop flag, so a run stuck in a slow write (stop waits 1 s) resumed alongside the new one; a jammed or vanished link was hammered to the end | a stop flag per run; abort on a 0.5 s write (`STALL_S`) or 5 failed writes (`MAX_ERRORS`); `stats["aborted"]` |
+| 4 | reader.py | the 1 s rate window was only pruned when a report arrived: a stalled link kept showing its last rate forever (the Haptics gate trusted it) | prune in `stats()` too |
+| 5 | ui/hub.py | "new report" was `seq != last`: over BT the counter is 4-bit, and minimised (4 Hz tick, ~66 reports/s) it matched half the time, so real updates were dropped | compare object identity |
+| 6 | ui/pages/haptics.py, connection_compare.py | the old link's rate survived a reconnect (a half-working link looked ready; the table showed 250 on Bluetooth) | reset on connect/disconnect |
+| 7 | ui/gamepad_nav.py | Left/Right never moved focus on most pages: the page's scroll area accepted the propagated arrow | arrows go to the focused widget only (sliders still take them) |
+| 8 | calibrate_card.py, range_card.py | `keep.isVisible()` is False while the PAGE is hidden: a waiting Keep survived a disconnect and could "save" a result that was gone | `isHidden()`; pause state cleared on disconnect; a stale `_measured` ignored |
+| 9 | landing_centre.py, fine_centre.py | `_paused` could stay True after a disconnect: the next run ignored every report, with no timeout | cleared on start and on disconnect |
+| 10 | monitor/tracker.py | never read feature 0x05, so a fresh Bluetooth controller kept sending the short 0x01 report and nothing was recorded with the app closed | reads 0x05 on Bluetooth |
+| 11 | health/recorder.py | checks ran every Nth REPORT (sized for 250/s): over BT motion ran at 13 Hz, a short fall went unseen | scheduled on the controller's clock (50 Hz / 10 Hz), report count only as a frozen-clock fallback. Live BT: ~48 checks/s |
+| 12 | recorder.py, internals.link_check | 16 lost in a row wraps the 4-bit counter = counted as 0 | unwrapped with the controller's clock (learnt spacing) |
+| 13 | diagnostics/sticks.py ReturnTracker | "still for 60 samples" = 0.9 s on BT, quick flicks missed | `ReturnTracker(rate_hz)`, 0.25 s on any link |
+| 14 | diagnostics/internals.py | USB-only wording over BT ("try another cable", calibration "needs USB" as info) | BT wording; unreadable = watch |
+| 15 | ui/internal_check.py | a stopped run's memory thread could finish the next run; a drop between nudge and restore said "nothing changed" | run numbers, join before restart, says to restart the controller if the test value may remain |
+| 17 | ui/pages/sticks.py | (found by the full suite; since §48) circling the sticks for the range check also steered the app, walking focus onto the section bar and switching pages mid-check | `controller_busy()` is true while a stick check runs |
+| 16 | tools/bt_speaker_*.py | no restore on error/jam: the white light | `tools/_bt_common.py` `bt_session()`: timed writes, stop on a jam, ALWAYS restore (speaker off, blue light) |
+
+Traps: `tests/test_bt_polish_traps.py` (29) + the existing e2e range test now passes again. Full suite: 475 tests, all
+pass (the huge-folder scan limit can trip while Blender hogs the CPU; it passes alone). Still open: the 3 older `tools/bt_haptics_*` experiments don't use
+`bt_session()` yet (they only use small 0x32 reports, which never jammed). Never re-run the GREEN speaker variant.

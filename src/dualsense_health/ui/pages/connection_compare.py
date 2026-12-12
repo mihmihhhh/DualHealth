@@ -72,8 +72,13 @@ class ConnectionCompare(QWidget):
             "Windows is tested next.", "faint", Qt.AlignmentFlag.AlignLeft))
         self._rate = 0.0
         hub.stats.connect(self._on_stats)
-        hub.connected.connect(lambda _i: self.refresh())
-        hub.disconnected.connect(lambda _r: self.refresh())
+        hub.connected.connect(lambda _i: self._reset_rate())
+        hub.disconnected.connect(lambda _r: self._reset_rate())
+        self.refresh()
+
+    def _reset_rate(self) -> None:
+        """A new connection measures afresh: never show the old link's rate (250 from USB on a Bluetooth link)."""
+        self._rate = 0.0
         self.refresh()
 
     def _on_stats(self, st) -> None:
