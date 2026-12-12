@@ -2047,6 +2047,86 @@ preset: each switch lands, metallics drop the metal map, the 30th inks + logo ar
 against the real controllers or official photos; Grey Camouflage needs an overlay texture or a baked camo mask; the
 PS-logo colour boundaries are approximate; the 30th core/sticks swap textures at the start of the ease (short pop).
 
+### 32.9 Lights v5 + studio light (session 12, 2026-12-12)
+Owner on v4: "everything else seems much better"; the side lightbars are too "flashy", the mute LED "not even close to
+that strong" (docs/3d/OWNER_FEEDBACK_PENDING.md). Plus a new request: a user-controllable studio light. Viewer only, no
+model change. Log: `docs/3d/PROGRESS.md` (session 12). Evidence: `<local media folder>/dualsense3d/lights_v5/`.
+**Calibration (owner photos 11-18, private).** Densest saturated cluster per photo: mute pill sRGB ~232-239 /
+131-165 / 18-31 (photos 14, 15), purple lightbar ~182-186 / 55-60 / 231-250 (16, 18); a box around either holds 0
+near-white pixels (0-0.4 %). Every light on the real controller is a lit diffuser: saturated, no white core, almost no
+spill. v4's white core was the tone mapper: emissive strength 3 (mute 3 × 1.6) puts a saturated colour's peak channel
+at 3-4.8, and Khronos PBR Neutral desaturates anything that far over 1 toward white (purple 140,0,255 → pastel);
+the halo meshes and the mute's billboard blooms (toneMapped false) added more on top.
+**Changes (lights.js `LIGHT_STRENGTH`, `GLOW_GAIN`, `MUTE_ON`, `PILL`).**
+| light | v4 | v5 |
+|---|---|---|
+| lightbar emission (× colour, peak channel) | 3 (GLB) | **1.25** |
+| lightbar halo gain (slot + touchpad-edge tint) | 0.9 | **0.4** |
+| mute emission | 3 × 1.6 = 4.8 | **0.72** |
+| mute halo / blooms | 1.25 + billboards 0.085 / 0.06 | **0.05**, no billboards (−1 draw call) |
+| mute colour (linear) | 1, 0.42, 0.08 (GLB) | **1, 0.355, 0.012** (photo amber) |
+| mute pill shading (rim level, fall-off start) | 0.28 from 0.15 (bright centre) | **0.62 from 0.55** (evenly lit) |
+| player LEDs emission / halo | 3 / 0.75 | **1.45 / 0.42** |
+Also: a lit pill's pale base colour fades by 90 % × its level (`dimBase`; the studio key on the white plastic
+otherwise washed the amber toward yellow), and the mute halo was kept faint because pill + halo pushed red over 1
+(red clipped, green kept rising: the amber read yellow). Rendered (`/tmp/renderstats.py` logic, same cameras): mute
+pill v4 brightest sRGB 255,185,92 with 3 137 near-white px around it → v5 251,168,17 with 77 (specular on the
+surrounding black plastic, not the pill). The v4 corner fade (rear centre dark), the 0.15 s colour cross-fade, the
+smooth mute pulse and the 0.22 s gamma-2 player-LED fades are unchanged; only the levels moved. Colourways do not touch
+the light materials (the `lightbar_diffuser` group is the unlit colour), so the levels are the same on all ten.
+**Studio light (js/studio.js, new).** The v4 PMREM room (stage.js `buildEnvironment`, removed) moved into `StudioLight`
+and gained a movable key: (1) a soft key PANEL in the generated environment (the area-light look on the glossy caps,
+clearcoat and the metallic colourways; no RectAreaLight: its LTC tables are not vendored and its clearcoat support is
+partial), the v4 fill + rim strips placed relative to it, and a soft SCRIM opposite the key (what the upward faces
+mirror toward a 3/4 camera: it is what makes Midnight Black read on the dark stage); (2) two DirectionalLights, key
+(warmth-tinted) + a cool rim from behind, for form. The room is baked relative to the key (key at azimuth 0) and turned
+with `scene.environmentRotation` (three r170 looks up R(−e)·dir, so rotation.y = azimuth puts the panel at the
+key's azimuth: checked in the shader source): a sideways drag costs nothing. Elevation / intensity / warmth / preset
+changes re-bake (PMREM `fromScene`, measured 3.3-4.0 ms median incl. GPU, p90 3.9-5.1), at most every 2nd frame while
+easing and once exactly when it settles. Both lights always exist (intensity may be 0): moving the light never
+recompiles a shader. At rest: no bake, no frame (`update()` false).
+Presets (`STUDIO_PRESETS` in studio.js = `STUDIO_LIGHT_PRESETS` in state.py, a test keeps them equal):
+`studio` (default; az 28°, el 52°, warmth 0.08), `dramatic` (az 78°, el 24°, small panel, strong rim, little fill),
+`soft` (az 0°, el 62°, large panel, more fill + scrim), `top` (az 0°, el 88°, slightly cool). Azimuth 0 = from the
+player's side, +90 = from the right; elevation 5-90°; intensity 0-2 (1 = the preset's level, 0 = no key);
+warmth −1 cool .. +1 warm.
+**API.** `view.set_studio_light(azimuth=, elevation=, intensity=, warmth=, preset=, instant=False)` (eases ~0.3 s;
+explicit values on a preset or on the current values), `view.studio_light()`, signal
+`view.studioLightChanged(dict)` (+ `source` "api" / "drag"), `state.studio_light_settings(...)` validates /
+normalises a saved dict (azimuth wraps, the rest clamps, unknown preset / NaN / bool → ValueError). A user's drag
+is remembered and replayed after a page reload. JS: command `studioLight` / `studioOrb`, `dsh.studioLight()`,
+`info().studioLight` / `studioBakes`.
+**Control in the viewer.** Option/Alt + drag on the canvas orbits the LIGHT instead of the camera (0.4°/px; window
+capture-phase listeners, so OrbitControls never sees it); a small warm orb shows where the light is while Option is
+held or the drag runs (fades 0.15 s in / 0.5 s out); Option + double-click returns to the preset. Drag ease 0.07 s,
+presets 0.32 s (exponential), shortest way round.
+**Demo.** Key **L** next preset (Shift+L previous); `--studio-light NAME`; `--cycle-lights [S]`;
+`--lights-shots DIR` (before/after set + presets sheet + bake cost) and `--lights-record MP4` (canvas-only film) in
+`demo_lights.py`.
+**Perf** (`demo --bench` / `--stress`, v4 web dir vs v5, same machine, back to back; the GPU was shared with other
+apps, as in §32.7): 60 fps in every phase both ways; continuous motion 38.0 → 25.8 % of a core, active loop 30.5 →
+24.4 %, idle float 10.5 → 9.2 % @ 15.4 fps, static 1.1 → 0.8 % at 0 fps; draw calls 59 → 58 (the mute blooms); GPU
+5.97 ms/frame (timer query). Stress drops are noise (the v4 re-run dropped as much: EVERYTHING 14 vs 10). Light drag
+(`drag_bench.json`): sideways 0 bakes, 60 fps; diagonal ~1 bake per 2 frames, 60 fps, 0 dropped, JS p95 5.4 ms;
+0 frames in the 3 s after it. The load-time bakes averaged 21 ms (`info().studioBakes` before any drag: the PMREM
+programs compile on first use), once per page load.
+**Evidence** (`<local media folder>/dualsense3d/lights_v5/`): `before/` (v4) + `after/` (v5) from `demo --lights-shots`,
+`pairs/*.jpg` (lightbar purple/blue front + corner on white, mute on white + Midnight Black, all lights, player LEDs),
+`after/presets_sheet.jpg` (4 presets × white, Midnight Black, Sterling Silver, 30th Anniversary), `compare_web.jpg`
+(2430 × 2396), `lights_v5_demo.mp4` (23.8 s, 1024 × 640, 60 fps, canvas only: colour + LED fades, mute pulse, an
+Option-drag with the orb, the presets, Midnight Black + a second drag; 58.9 fps / 19 dropped while recording = the
+in-page recorder's own cost), `bench_*.json`, `stress_*.json`, `drag_bench.json`, `after/bake_cost.json`.
+**Verification:** `tests/test_view3d_studio.py` 25 (Python presets / validation / widget command + replay, JS = Python
+presets, demo flags, and the REAL studio.js under node with a stub renderer: presets land and aim the key, eases then
+rests with 0 bakes, clamps / wraps / short way round, drag eases faster, intensity 0 keeps both lights, unknown preset
+throws, the orb fades); the v4 viewer test now asserts the v5 levels. view3d tests 106 passed; full suite 475 passed (768 s); ruff clean; every web JS
+passes `node --check`; smoke (`--ambient --studio-light dramatic --cycle-lights 1 --cycle-colourways 1.5`, and
+themes × 4 + presets + drag + reload replay): 0 JS errors.
+**Open:** the level calibration is against web/owner photos (camera exposure unknown) - a side-by-side with the real
+controller in a dim room would pin the lightbar level (±15 %); the drag is mouse/trackpad only (no touch gesture, no
+on-screen orb handle to grab: the orb is an indicator); the app does not yet save the light (`studioLightChanged` is
+the hook; pages/ belong to the app session); RectAreaLight not used (not vendored).
+
 ## 33. Speaker, microphone and lights (2026-12-12)
 
 Features F23 (speaker / headphone jack / microphone) and F24 (lightbar / player LEDs / mute LED, battery on the LEDs).

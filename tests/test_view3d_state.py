@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import struct
 from dataclasses import replace
 from pathlib import Path
@@ -576,4 +577,9 @@ def test_v4_viewer_quiet_triggers_glass_caps_mute_and_led_fades():
     assert "premultipliedAlpha = true" in glass and "clearcoatSpecularDirect" in glass
     lights = (WEB / "js/lights.js").read_text()
     assert "LED_FADE_S = 0.22" in lights and "perceptual: true" in lights
-    assert "MUTE_EMISSION_BOOST" in lights and "MUTE_BLOOM" in lights
+    # v5 (owner, §32.9): the v4 mute boost + blooms are gone; every light's peak channel sits at ~1 (no white core)
+    assert "MUTE_EMISSION_BOOST" not in lights and "MUTE_BLOOM" not in lights
+    m = re.search(r"LIGHT_STRENGTH = \{ lightbar: ([\d.]+), led: ([\d.]+), mute: ([\d.]+) \}", lights)
+    assert m and all(0.5 <= float(x) <= 1.5 for x in m.groups()), "lights must stay under the tone mapper's knee"
+    g = re.search(r"GLOW_GAIN = \{ lightbar: ([\d.]+), led: ([\d.]+), mute: ([\d.]+) \}", lights)
+    assert g and float(g.group(3)) <= 0.1 and float(g.group(1)) <= 0.5  # faint mute halo, soft lightbar spill
