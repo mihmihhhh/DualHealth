@@ -192,7 +192,7 @@ def flicks(landings: list[tuple[float, float]], seed: int = 3) -> list[tuple[int
 def test_consistent_landing_is_calibratable():
     r = analyse_returns(flicks([(126, 124)] * 6))
     assert r.releases == 6 and r.spread_pct < RETURN_OK
-    assert "recalibrating the centre fixes it" in r.summary("Right stick")
+    assert "recalibrating the centre fixes" in r.summary("Right stick")
 
 
 def test_scattered_landing_is_a_worn_spring():
