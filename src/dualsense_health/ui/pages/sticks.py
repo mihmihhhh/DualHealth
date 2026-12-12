@@ -8,6 +8,7 @@ import time
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
+from ...diagnostics import cause as cz
 from ...diagnostics.sticks import analyse_circularity, analyse_rest
 from ...protocol.input_report import ControllerState
 from ..design import Pill, fade_in
@@ -233,10 +234,14 @@ class SticksPage(QWidget):
             moved |= r.touched
             if r.touched:
                 verdict_badge(c["rest"], "watch", "Drift · retest")
+            elif r.stuck:
+                verdict_badge(c["rest"], "bad", "Sensor fault")
             else:
                 verdict_badge(c["rest"], r.verdict.value, DRIFT_LABELS[r.verdict.value])
+            diag = cz.for_rest(side.capitalize(), r)  # hardware or not (§53)
             detail = (f"{r.summary(side.capitalize() + ' stick')}\nOffset {r.offset_pct:.1f}% · jitter "
-                      f"{r.jitter_pct:.1f}% · suggested deadzone {r.suggested_deadzone_pct}%")
+                      f"{r.jitter_pct:.1f}%" + ("" if r.stuck else f" · suggested deadzone {r.suggested_deadzone_pct}%")
+                      + (f"\n{diag.line()}" if diag.cause not in (cz.Cause.NONE, cz.Cause.UNSURE) else ""))
             c["rest"].setToolTip(detail)
             c["rest_d"].setText(detail)
             c["plot"].trail = pts
@@ -263,8 +268,10 @@ class SticksPage(QWidget):
             c["plot"].sector_radius = r.sector_radius
             verdict_badge(c["circ"], r.verdict.value, RANGE_LABELS[r.verdict.value])
             weak = f", weakest near {r.weakest_angle_deg}°" if r.weakest_angle_deg is not None else ""
+            diag = cz.for_range(side.capitalize(), r)
             detail = (f"Circularity error {r.error_pct:.1f}% · coverage {r.coverage_pct:.0f}% · "
-                      f"min reach {r.min_radius:.2f}{weak}")
+                      f"min reach {r.min_radius:.2f}{weak}"
+                      + (f"\n{diag.line()}" if diag.cause is not cz.Cause.NONE else ""))
             c["circ"].setToolTip(detail)
             c["circ_d"].setText(detail)
 

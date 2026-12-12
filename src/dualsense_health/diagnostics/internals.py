@@ -75,8 +75,22 @@ class Report:
             return f"Internals: {len(watch)} to keep an eye on"
         return "Internals: all healthy"
 
+    @property
+    def diagnoses(self) -> list:
+        """Hardware or not, per check (diagnostics/cause.py, §53)."""
+        from .cause import for_check
+
+        return [for_check(c) for c in self.checks]
+
+    @property
+    def hardware_summary(self) -> str:
+        from .cause import summarise
+
+        return summarise(self.diagnoses)
+
     def to_dict(self) -> dict:
-        return {"verdict": self.verdict, "headline": self.headline, "checks": [asdict(c) for c in self.checks]}
+        return {"verdict": self.verdict, "headline": self.headline, "checks": [asdict(c) for c in self.checks],
+                "hardware": self.hardware_summary, "causes": [d.to_dict() for d in self.diagnoses]}
 
 
 def _worst(*v: str) -> str:

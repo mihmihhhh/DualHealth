@@ -9,6 +9,7 @@ from collections import deque
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
+from ...diagnostics import cause as cz
 from ...diagnostics import checkup as cu
 from ...diagnostics.sticks import analyse_rest
 from ...protocol.input_report import ControllerState
@@ -21,6 +22,17 @@ from ..widgets.glyphs import OrbitView
 from .common import VerdictRow, actions_bar, hint, label
 
 
+def with_cause(detail: str, cause: str, note: str, verdict: str) -> str:
+    """A problem's explanation, led by what kind of problem it is (§53): 'Hardware: <explanation>'. When the test
+    has no explanation of its own, the cause's (why + what to do) stands in. Healthy rows stay as they are."""
+    if verdict not in ("watch", "bad") or not cause or cause == "none":
+        return detail
+    if not detail:
+        return note
+    label = cz.LABEL[cz.Cause(cause)]
+    return f"{label}: {detail[0].lower()}{detail[1:]}" if detail[:2] != detail[:2].upper() else f"{label}: {detail}"
+
+
 class ResultRow(QWidget):
     """One checkup result; problems carry a quiet 'Open <page>' that leads straight to the fix."""
 
@@ -28,7 +40,9 @@ class ResultRow(QWidget):
         super().__init__()
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(VerdictRow(item.verdict, f"{item.name}  ·  {item.result}", item.detail), 1)
+        detail = with_cause(item.detail, getattr(item, "cause", ""), getattr(item, "cause_note", ""),
+                            item.verdict)
+        lay.addWidget(VerdictRow(item.verdict, f"{item.name}  ·  {item.result}", detail), 1)
         if item.fix_page:
             b = Pill(f"Open {item.fix_page}")
             b.setObjectName("secondary")
@@ -84,6 +98,8 @@ class DashboardPage(QWidget):
         self.results_lay = QVBoxLayout(self.results)
         self.results_lay.setContentsMargins(0, 0, 0, 0)
         self.results_lay.setSpacing(0)
+        self.results_lay.setAlignment(Qt.AlignmentFlag.AlignTop)  # spare height goes below, never between rows
+        self.results.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Maximum)
         self.results.hide()
         row = QHBoxLayout()
         row.addStretch(1)
@@ -219,8 +235,16 @@ class DashboardPage(QWidget):
         unchecked = [i.name for i in result.items if i.verdict == "info"]
         if unchecked:
             self.results_lay.addWidget(VerdictRow("info", "Not checked: " + ", ".join(unchecked), quiet=True))
+        self.results_lay.addWidget(self._hardware_row(result.hardware_summary))
         self.results.show()
         fade_in(self.results)
+
+    @staticmethod
+    def _hardware_row(summary: str) -> QWidget:
+        """The closing 'Hardware or not?' answer (§53): red when a part needs a repair, otherwise calm."""
+        level = "bad" if "Hardware:" in summary else "good" if "Nothing wrong" in summary else "info"
+        head, _, rest = summary.partition("? ")
+        return VerdictRow(level, head + "?", rest)
 
     def _go(self, page: str) -> None:
         win = self.window()
@@ -264,8 +288,10 @@ class DashboardPage(QWidget):
             item = self.results_lay.takeAt(0)
             if item.widget() is not None:
                 item.widget().deleteLater()
-        for c in report.checks:  # problems keep their one-line explanation; healthy rows stay a single line
-            self.results_lay.addWidget(VerdictRow(c.verdict, f"{c.name}  ·  {c.result}", c.detail))
+        for c, d in zip(report.checks, report.diagnoses, strict=False):  # problems keep their explanation + cause
+            detail = with_cause(c.detail, d.cause.value, d.line(), c.verdict)
+            self.results_lay.addWidget(VerdictRow(c.verdict, f"{c.name}  ·  {c.result}", detail))
+        self.results_lay.addWidget(self._hardware_row(report.hardware_summary))
         self.results.show()
         fade_in(self.results)
 

@@ -9,6 +9,7 @@ import time
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from ..diagnostics import cause as cz
 from ..diagnostics import checkup as cu
 from ..diagnostics.actuators import analyse_actuator
 from ..diagnostics.sticks import analyse_circularity, analyse_rest
@@ -124,8 +125,9 @@ class CheckupRunner(QObject):
         self._rest = rest
         problems = [c for c in report.checks if c.verdict in ("watch", "bad")]
         detail = problems[0].detail if problems else ""
+        diags = sorted(report.diagnoses, key=lambda d: cz._RANK[d.cause], reverse=True)
         self.items.append(cu.Item("internals", "Internals", report.verdict,
-                                  report.headline.replace("Internals: ", ""), detail))
+                                  report.headline.replace("Internals: ", ""), detail).with_diagnosis(diags[0]))
         gyro = [math.sqrt(sum(v * v for v in r.gyro_dps)) for r in rest]
         for i, side in enumerate(("Left", "Right")):
             pts = [(r.sticks[2 * i], r.sticks[2 * i + 1]) for r in rest]
@@ -136,7 +138,8 @@ class CheckupRunner(QObject):
             text = ("moved during the check" if res.touched else
                     "centred" if res.direction == "centred" else f"{res.offset_pct:.1f}% off centre")
             self.items.append(cu.Item("drift", f"{side} stick drift", verdict, text,
-                                      "" if verdict == "good" else res.summary(f"{side} stick")))
+                                      "" if verdict == "good" else res.summary(f"{side} stick"))
+                              .with_diagnosis(cz.for_rest(side, res)))
         self._begin(1)
 
     def _rumble(self, left: int, right: int) -> None:
@@ -221,13 +224,15 @@ class CheckupRunner(QObject):
                 r = analyse_actuator(side.title(), rest, self._vib[side])
                 self.items.append(cu.Item("vibration", f"{side.title()} vibration motor", r.verdict.value,
                                           {"good": "works", "watch": "weak", "bad": "not moving"}[r.verdict.value],
-                                          "" if r.verdict.value == "good" else r.summary()))
+                                          "" if r.verdict.value == "good" else r.summary())
+                                  .with_diagnosis(cz.for_actuator(r)))
         elif phase == "motors":
             for side in ("l2", "r2"):
                 r = analyse_motor(side.upper(), self._motor_steps[side])
                 self.items.append(cu.Item("motor", f"{side.upper()} trigger motor", r.verdict.value,
                                           f"reached {r.reached} of {len(r.steps)} positions",
-                                          "" if r.verdict.value == "good" else r.summary()))
+                                          "" if r.verdict.value == "good" else r.summary())
+                                  .with_diagnosis(cz.for_motor(r)))
         elif phase == "sticks":
             for side in ("left", "right"):
                 r = analyse_circularity(self._points[side])
@@ -238,7 +243,8 @@ class CheckupRunner(QObject):
                                               f"weakest reach {r.min_radius * 100:.0f}%",
                                               "" if r.verdict.value == "good" else
                                               "The stick doesn't reach its full edge everywhere. Sticks → Fix → "
-                                              "Recalibrate range can restore it."))
+                                              "Recalibrate range can restore it.")
+                                      .with_diagnosis(cz.for_range(side.title(), r)))
         elif phase == "buttons":
             self.items.append(cu.buttons_item(self._pressed, skipped))
         elif phase == "triggers":
@@ -250,7 +256,8 @@ class CheckupRunner(QObject):
                 r = analyse_trigger(vals, side.upper())
                 self.items.append(cu.Item("triggers", f"{side.upper()} range", r.verdict.value,
                                           f"{r.min_value} → {r.max_value}",
-                                          "" if r.verdict.value == "good" else r.summary()))
+                                          "" if r.verdict.value == "good" else r.summary())
+                                  .with_diagnosis(cz.for_trigger(r)))
         if self.index + 1 < len(cu.STEPS):
             self._begin(self.index + 1)
         else:

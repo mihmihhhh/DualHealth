@@ -2235,6 +2235,52 @@ Evidence: `<local media folder>/dualsense3d/v6/triggers_web.jpg`, `void_test_web
   (2) Triangle budget. (3) `_v6_candidate.glb` / `_v6g_test.glb` in assets/model are scratch GLBs the app session
   committed; the owner decides their removal.
 
+### 32.12 Owner fixes v7: trigger first stop, longer lightbar, no grey stub, size (session 15, 2026-12-12)
+Owner on v6: "Good light now… only the R2/L2 clipping fixes, a longer light and removing that grey stripe." Log:
+`docs/3d/PROGRESS.md` session 15; scratch `~/side-projects/dualsense-3d-src/work/s15`.
+
+- **L2/R2 = the first stop, 23°** (`common.TRIGGER_MAX_DEG`, the one travel value; GLB motion, zone table and arms
+  follow it). Measured on the ORIGINAL v5 shells (`work/s15/rim_x.py`, v5 trigger, 1° steps 0–40°): the paddle's
+  back already sits in the recess rim at rest, and up to 23° every trigger/shell contact stays within 3.0 mm of the
+  shell's open edge (the rim band; 2.6 mm at rest). From 24° the paddle cuts into the grip's outer surface (3.3, 3.5,
+  … 6.3 mm from the rim at 40°). L2 = R2. v3 was 20°, v4–v6 36° (the deep bay the owner rejected). Plain
+  "0 crossings on the uncut shell" can't define it: the open-C paddle crosses the uncut back shell at every angle
+  including 0°.
+- **Bay**: same closure (web + slot + pocket + inner skin), swept over 23° instead of 36°. The slot is still needed
+  because the paddle's back is in the rim at rest, so it can't be removed. Slot area −17 % (back shell 18 145 →
+  18 273 mm²; v5 18 912). The pocket and inner skin are QEM-decimated (0.5 / 0.3). The full-mesh sweep (white +
+  back + black core incl. liner and pocket, 0–23° at 1°) gives L2 0 / R2 0 crossings, also 0 at 28°, so the bay
+  keeps margin. The core pocket is first crossed at 30° and the back shell at 34°.
+- **Size**: `closure._decimate` QEM-collapses the dark covers (static `_vis_skins` 0.12, a part's own skins 0.3)
+  and gives every face of a collapsed cover a box-projected UV (no zero-area UVs). Skin/shell BVH overlaps barely
+  change after decimation. Pushing the cover deeper made overlaps worse, so it was dropped. v6 170 462 tris /
+  20.34 MB → v7 134 945 / 16.04 MB (v5 121 209 / 15.66 MB).
+- **Void test** (`void_test.py --each`, alone, v6 → v7): 13 poses: void 3762 → 3571, see-through holes 9 → 9,
+  interior 489 → 644, revealed vs rest 21 → 19. All 28 poses: 8338 → 7652 / 37 → 37 / 1134 → 1544 / 37 → 35.
+  triggers_50 void 271 → 380 is background between the half-pulled paddle and the grip, seen from the side (a
+  silhouette notch, not a hole). Interior +17 px in every pose comes from the coarser covers (trigger_l_below).
+- **Lightbar length** (viewer): photos 16 / 18 (= the 12 frame) / 11, strip traced by saturation with geodesic
+  distance from the corner (`work/s15/photo_lit.py`). Brightness stays ≥ 85 % of the plateau over 0.82–0.97 of the
+  visible strip, and half brightness falls at 0.97–1.00, i.e. the light runs to the end. `LIGHTBAR_FADE.tailFrom =
+  0.85` of the side leg: full brightness to 0.85, then a smoothstep tail over the last 15 % (~3.8 mm). Light is at
+  85 % at 0.88, half at 0.91 and 10 % at 0.96 of the leg, and 0 exactly at the end. In v6 the tail spanned the whole
+  leg (half at 0.40). Max step 10 sRGB levels per 0.1 mm at peak, monotone, with no cut. Rendered (close view, light
+  only) at u 0.92 / 0.96 / 0.99: v6 5 / 1 / 1 → v7 207 / 165 / 47. The halo keeps the v6 levels and shader. Its
+  glow spills 0.18 of peak at the strip's end and decays to 0.03 at +3 mm.
+- **Grey stub**: the unlit diffuser plastic was #9EA3AD (#7C808A on Midnight Black) and read as a grey insert with a
+  hard edge against the slot. In all 10 colourways `lightbar_diffuser` is now the slot's own tone (#30323D, the core
+  atlas averaged within 1.2 mm of the strip's lower leg, roughness 0.46). Anniversary uses its flat core #85868B
+  (`tools/build_colourways.py`, `white.json`). Light OFF, close view, strip end vs slot (sRGB luminance): v6 95–136
+  vs 25 → v7 26–35 vs 25. The lit look is unchanged because the base is ×0.15 where lit.
+- Checks: validator 0/0; `check_blender_glb --penetration` on a 0.5-decimated copy: PASS, 25/25. asset-QA 20
+  errors, all z-fighting (= v6), and 0 floating, non-manifold, inside-out or degenerate. view3d tests 119 passed (the
+  travel asserts now expect 23°, plus a new slot-tone test). ruff clean on the changed tests; 11/11 web JS
+  `node --check`. Demo `--stress` 9 × 2.3 s with 0 JS errors; v7_demo.mp4 with 0 JS errors.
+- Evidence `<local media folder>/dualsense3d/v7/`: lightbar_web.jpg, triggers_web.jpg (incl. 18 / 23 / 28°),
+  v7_demo.mp4 (15.5 s, 1024 × 640, 60 fps, canvas only). v6 kept as `assets/model/dualsense_blender_v6.glb`.
+- Open: the bay side-wall notch is only partly closed (−33 void px per pose vs v6, not the full 77). To change the
+  first stop, edit `TRIGGER_MAX_DEG` and rebuild. The bay is clean to 29°.
+
 ## 33. Speaker, microphone and lights (2026-12-12)
 
 Features F23 (speaker / headphone jack / microphone) and F24 (lightbar / player LEDs / mute LED, battery on the LEDs).
@@ -2920,3 +2966,22 @@ near centre, so a stuck axis leaves no rest record (it should log a "stuck" even
 Side notes: the white controller rested at RY 133 the whole time (4.3 %; after the flick calibration it read ~128):
 check again (Sticks ▸ Check drift) before recalibrating. It disconnected after ~12 min untouched with no prior gaps,
 which looks like its idle power-off, not a link fault.
+
+## 53. "Hardware or not?" on every result (owner request, 2026-12-12)
+
+After a bad result, the question people actually have is whether they can fix it here, whether it's their setup, or
+whether the controller needs a repair. `diagnostics/cause.py` answers it per result: **Fixable here** (calibration,
+restart, setting), **Not the controller** (cable, Bluetooth, computer, another app), **Hardware** (worn, broken or
+disconnected part: no setting fixes it), **Not sure yet** (moved, unfinished, a first weak result: repeat as told).
+Rules come from real controllers: a stick resting > 35 % out = dead sensor (§52); a steady offset = calibration; heavy
+jitter at rest = worn track; a spring landing somewhere different each time = wear, the same off-centre spot =
+calibration (§46); short range = range calibration first, hardware only if it stays short afterwards; a trigger motor
+that never moves = check other apps first (they can take the triggers over); bouncing contacts, a trigger that doesn't
+return, a dead actuator, memory that doesn't hold, a frozen motion axis = hardware; lost reports / slow answers = setup.
+
+Where it shows: every problem row of the internal check and the Checkup starts with its cause; both end with a
+"Hardware or not?" row that names the parts needing a repair (or says none was found). Stored with the result in the
+history (`hardware`, `causes`). The Sticks page (rest + range), Buttons (bounce), Triggers (range + motor) and Haptics
+(actuators) add the cause line under hardware findings, and the Sticks badge reads "Sensor fault" for a dead axis.
+Also fixed: the Overview's result rows spread apart with big gaps when there was spare height (now top-aligned).
+Tests: `tests/test_hardware_or_not.py` (16). Live on the white controller (USB): "Nothing wrong found".

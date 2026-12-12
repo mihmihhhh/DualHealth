@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...diagnostics import cause as cz
 from ...diagnostics.trigger_motor import ZONES, MotorStep, analyse_motor, reached
 from ...diagnostics.triggers import analyse_trigger
 from ...protocol import trigger_effects as te
@@ -302,8 +303,10 @@ class TriggersPage(QWidget):
             r = analyse_trigger([(getattr(s, side), getattr(s.buttons, side)) for s in samples], side.upper())
             u = self.ui[side]
             verdict_badge(u["verdict"], r.verdict.value, "Range · " + VERDICT_LABELS[r.verdict.value])
+            diag = cz.for_trigger(r)  # hardware or not (§53)
             u["detail"].setText(f"{r.summary()}\nLowest {r.min_value}, highest {r.max_value}, "
-                                f"{r.presses} full press(es), {r.gaps} skipped value(s).")
+                                f"{r.presses} full press(es), {r.gaps} skipped value(s)."
+                                + (f"\n{diag.line()}" if diag.cause is cz.Cause.HARDWARE else ""))
             u["verdict"].setToolTip(u["detail"].text())
         self.status.setText("")
 
@@ -366,8 +369,10 @@ class TriggersPage(QWidget):
             r = analyse_motor(side.upper(), self._steps[side])
             u = self.ui[side]
             verdict_badge(u["mverdict"], r.verdict.value, "Motor · " + VERDICT_LABELS[r.verdict.value])
-            u["mdetail"].setText(r.summary())
-            u["mverdict"].setToolTip(r.summary())
+            diag = cz.for_motor(r)
+            text = r.summary() + (f"\n{diag.line()}" if diag.cause is cz.Cause.HARDWARE else "")
+            u["mdetail"].setText(text)
+            u["mverdict"].setToolTip(text)
         self.status.setText("")
         self.motor_btn.setEnabled(True)
         self.range_btn.setEnabled(True)

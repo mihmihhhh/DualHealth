@@ -45,6 +45,12 @@ class Item:
     verdict: str  # good | watch | bad | info
     result: str
     detail: str = ""
+    cause: str = ""  # cause.Cause value: hardware | fixable | setup | unsure | none (§53)
+    cause_note: str = ""  # "Hardware: why. next step"
+
+    def with_diagnosis(self, d) -> Item:
+        self.cause, self.cause_note = d.cause.value, d.line()
+        return self
 
     @property
     def fix_page(self) -> str | None:
@@ -89,9 +95,21 @@ class Result:
             base = f"{len(problems)} to look at: {names}."
         return base + (f" {len(skipped)} not checked." if skipped else "")
 
+    @property
+    def hardware_summary(self) -> str:
+        """The closing 'Hardware or not?' line over every item (§53)."""
+        from .cause import Cause, Diagnosis, summarise
+
+        diags = []
+        for i in self.items:
+            cause = Cause(i.cause) if i.cause else (Cause.NONE if i.verdict == "good" else
+                                                    Cause.UNSURE if i.verdict == "info" else Cause.UNSURE)
+            diags.append(Diagnosis(i.name, cause))
+        return summarise(diags)
+
     def to_dict(self) -> dict:
         return {"grade": self.grade, "score": self.score, "level": self.level, "headline": self.headline,
-                "items": [asdict(i) for i in self.items]}
+                "hardware": self.hardware_summary, "items": [asdict(i) for i in self.items]}
 
 
 def missing_buttons(pressed: set[str]) -> list[str]:
@@ -99,7 +117,14 @@ def missing_buttons(pressed: set[str]) -> list[str]:
 
 
 def buttons_item(pressed: set[str], skipped: bool) -> Item:
+    from .cause import for_missing_buttons
+
     missing = missing_buttons(pressed)
+    names_all = [BUTTON_NAMES[b].split(" (")[0] for b in missing]
+    return _buttons_item(missing, skipped).with_diagnosis(for_missing_buttons(names_all, skipped))
+
+
+def _buttons_item(missing: list[str], skipped: bool) -> Item:
     n = len(REQUIRED_BUTTONS)
     if not missing:
         return Item("buttons", "Buttons", "good", f"all {n} respond")

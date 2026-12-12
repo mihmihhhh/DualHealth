@@ -10,6 +10,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from ...diagnostics import cause as cz
 from ...diagnostics.actuators import analyse_actuator, vibration_mg
 from ...haptics import audio, waveforms
 from ...protocol.constants import Transport
@@ -275,8 +276,10 @@ class HapticsPage(QWidget):
         self.status.setText("")
         rest = self._data.get("rest", [])
         lines = []
+        diags = []
         for side in ("left", "right"):
             r = analyse_actuator(side.capitalize(), rest, self._data.get(side, []))
+            diags.append(cz.for_actuator(r))  # hardware or not (§53)
             verdict_badge(self.result[side], r.verdict.value,
                           {"good": f"{side.capitalize()} · works", "watch": f"{side.capitalize()} · weak",
                            "bad": f"{side.capitalize()} · not moving"}[r.verdict.value])
@@ -289,7 +292,8 @@ class HapticsPage(QWidget):
             lines.append(f"HD {hd['left']:.0f} / {hd['right']:.0f} mg")
             self.hd_chip.set("HD haptics respond" if ok else "HD haptics weak", "good" if ok else "watch")
         lines.append(f"resting {vibration_mg(rest):.0f} mg")
-        self.detail.setText("   ·   ".join(lines))
+        hw = [d.line() for d in diags if d.cause is cz.Cause.HARDWARE]
+        self.detail.setText("   ·   ".join(lines) + ("\n" + "\n".join(hw) if hw else ""))
 
 
 __all__ = ["HapticsPage", "OutputState"]

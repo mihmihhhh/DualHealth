@@ -55,6 +55,7 @@ def main() -> None:
                 results.append(r)
                 for c in r.checks:
                     print(f"   {c.verdict:5s} {c.name}: {c.result}" + (f"  — {c.detail}" if c.detail else ""))
+                print("   " + r.hardware_summary)
             runner.finished.disconnect()
             runner.failed.disconnect()
             pump(app, 0.5)

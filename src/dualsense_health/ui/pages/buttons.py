@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
+from ...diagnostics import cause as cz
 from ...diagnostics.buttons import ButtonTracker, chatter_summary
 from ...protocol.input_report import ControllerState
 from ..design import Pill
@@ -126,4 +127,5 @@ class ButtonsPage(QWidget):
         verdict_badge(self.bounce_result, verdict, {"good": f"{NAMES.get(key, key)} · clean",
                                                     "watch": f"{NAMES.get(key, key)} · check again",
                                                     "bad": f"{NAMES.get(key, key)} · Bouncing"}[verdict])
-        self.bounce_detail.setText(text)
+        diag = cz.for_button(NAMES.get(key, key), verdict, text)  # hardware or not (§53)
+        self.bounce_detail.setText(text + (f"\n{diag.line()}" if diag.cause is cz.Cause.HARDWARE else ""))
