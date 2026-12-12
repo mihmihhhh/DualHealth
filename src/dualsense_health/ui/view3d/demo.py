@@ -1448,7 +1448,7 @@ def run_bench(app: QApplication, out_json: Path | None, phase_s: float, stress_o
     v.set_idle(True)
     v.run("idleNow")
     wait(app, 2.5)
-    results["phases"].append(measure(app, win, phase_s, "idle float (ambient 30 fps)"))
+    results["phases"].append(measure(app, win, phase_s, "idle float (ambient 15 fps, AMBIENT_FPS)"))
     v.set_idle(False)
     v.run("wake")
     win.sim_on, win.sim_t = True, 0.0

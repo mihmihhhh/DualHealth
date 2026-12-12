@@ -14,6 +14,7 @@ import time
 
 import hid
 
+from ..device import share_with_games
 from ..health.recorder import HealthRecorder
 from ..protocol.constants import (
     FEATURE_PAIRING,
@@ -48,6 +49,7 @@ class Tracker:
         for info in hid.enumerate(SONY_VID):
             if info["product_id"] in SUPPORTED_PIDS and info.get("usage") in (0, 5):
                 try:
+                    share_with_games()  # never hide the controller from games while tracking
                     d = hid.device()
                     d.open_path(info["path"])
                 except OSError:

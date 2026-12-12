@@ -135,7 +135,8 @@
   "texture_sizes": {
     "1002_normal.png": 4096,
     "1001_baseColor.png": 4096,
-    "1002_baseColor.jpeg": 1024,
+    "1002_baseColor.jpeg": 256,
+    "1011_normal.png": 512,
     "1002_metallicRoughness.png": 1024,
     "1011_metallicRoughness.png": 1024
   },
@@ -217,5 +218,6 @@
     "1011_normal.png": 95
   },
   "label_texture_px": 2048,
-  "_texture_budget_v4": "v4 audit (PROJECT_NOTES §32.7): near-uniform maps (1002 baseColor, 1002/1011 metallicRoughness: 0.03-0.09 MB PNGs at 2K) -> 1K; 1001/1011 normals PNG -> JPEG q95 4:4:4 like 1002_normal; back-label ink 4096 -> 2048 px wide. Kept: 1001_baseColor 4K (symbols), 1002_normal 4K (grip glyphs)."
+  "_texture_budget_v4": "v4 audit (PROJECT_NOTES §32.7): near-uniform maps (1002 baseColor, 1002/1011 metallicRoughness: 0.03-0.09 MB PNGs at 2K) -> 1K; 1001/1011 normals PNG -> JPEG q95 4:4:4 like 1002_normal; back-label ink 4096 -> 2048 px wide. Kept: 1001_baseColor 4K (symbols), 1002_normal 4K (grip glyphs).",
+  "_texture_budget_v5": "v5 release audit (PROJECT_NOTES §32.10): flat maps shrunk with no visible change (renders at DPR 2, worst 64-px block mean diff <= 1.04/255): 1011_normal 2048 -> 512 (std 0.4, a flat normal), 1002_baseColor 1024 -> 256 (std 1.8, one colour). GPU -25 MiB. Tested and REJECTED: 1001_baseColor 2K (symbol edges step at macro), 1002_normal 2K (grip micro-texture coarsens at macro): docs/3d/RELEASE_AUDIT.md."
 }

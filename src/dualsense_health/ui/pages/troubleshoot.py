@@ -17,6 +17,7 @@ from .. import theme
 from ..design import Pill, fade_in, focus_ring, mix, note_focus
 from ..hub import ControllerHub
 from .common import actions_bar, hint, label, verdict_badge
+from .games_check import GamesCheck
 
 CHARGE_TEST_S = 15
 
@@ -130,6 +131,11 @@ class TroubleshootPage(QWidget):
             self._rows.append((row, content))
             return lay
 
+        # 0 — the simplest test of all: does this computer, and do its games, see it? (§45)
+        c0 = section("Will games see it?", "Check this computer and your games recognise the controller")
+        self.games = GamesCheck(hub)
+        c0.addWidget(self.games)
+
         # 1 — connection
         c1 = section("Won't connect", "Not detected, blocked by another app, or no data")
         self.conn_grid = QGridLayout()
@@ -139,6 +145,7 @@ class TroubleshootPage(QWidget):
         steps = label(f"{pairing_steps()}\n\n{reset_steps()}", "faint", Qt.AlignmentFlag.AlignLeft)
         c1.addWidget(steps)
         self._conn_row = self._rows[-1][0]
+        self._conn_content = self._rows[-1][1]
 
         # 2 — stuck outputs
         c2 = section("Triggers stay stiff, or it keeps vibrating", "A game or app crashed and left an effect on")
@@ -212,8 +219,11 @@ class TroubleshootPage(QWidget):
             if row is self._conn_row:
                 self.run_connection_check()
 
+    def shutdown(self) -> None:
+        self.games.stop()
+
     def _run_from_action(self) -> None:
-        row, content = self._rows[0]
+        row, content = self._conn_row, self._conn_content
         if not content.isVisible():
             self._toggle(row, content)
         else:

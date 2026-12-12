@@ -1,0 +1,294 @@
+"""Will this game work with a DualSense? (§45) A prediction from the game's own files, never by running or changing it.
+
+Games reach controllers through a handful of libraries, and which ones a game ships with or links against says a lot:
+
+    native     works with a DualSense as-is: PlayStation's own PC library (libScePad, PlayStation Studios ports),
+               SDL 2.0.14+ or SDL 3 bundled, macOS GameController.framework, Microsoft GameInput (DualSense support
+               since its v2: haptics, later gyro; triggers only if the game added them), or the game names the
+               DualSense itself
+    steam      Steam Input API: Steam translates any controller for it (glyphs, triggers via Steam)
+    xinput     Xbox-only (XInput): needs a translator (Steam Input when launched from Steam, DSX, DS4Windows)
+    dinput     DirectInput / raw HID: the controller is seen, but buttons are often mapped oddly
+
+Limits, said plainly: a game can load its input library at runtime under any name, and a launcher folder may hold
+several programs, so the verdict is "likely", with the evidence shown. Read-only: files are opened, never changed.
+"""
+
+from __future__ import annotations
+
+import mmap
+import re
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+MAX_FILES = 400  # a big game folder: enough to find the input libraries, never a multi-minute scan
+MAX_DEPTH = 5
+SCAN_BYTES = 256 * 1024 * 1024  # per file, for the text search (a 2 GB pack file is data, not code)
+BINARY_SUFFIXES = {".exe", ".dll", ".dylib", ".so"}
+
+XINPUT_DLLS = {"xinput1_1.dll", "xinput1_2.dll", "xinput1_3.dll", "xinput1_4.dll", "xinput9_1_0.dll"}
+DINPUT_DLLS = {"dinput.dll", "dinput8.dll"}
+SDL_FILES = {"sdl2.dll": 2, "sdl3.dll": 3, "libsdl2-2.0.0.dylib": 2, "libsdl3.0.dylib": 3, "libsdl2.dylib": 2,
+             "libsdl3.dylib": 3, "libsdl2-2.0.so.0": 2, "libsdl3.so.0": 3}
+MARKERS = {  # text inside binaries
+    b"libScePad": "scepad", b"scePadOpen": "scepad", b"ScePad": "scepad",
+    b"DualSense": "dualsense", b"PS5 Controller": "dualsense",
+    b"ISteamInput": "steam_input", b"SteamInput0": "steam_input",
+    b"Windows.Gaming.Input": "wgi", b"GameInputCreate": "gameinput",
+    b"GCExtendedGamepad": "gcframework", b"GCController": "gcframework",
+}
+_SDL_VERSION = re.compile(rb"SDL[_ ]?(?:version|Version)?[^0-9]{0,8}(2\.\d{1,2}\.\d{1,2}|3\.\d{1,2}\.\d{1,2})")
+
+
+@dataclass
+class Report:
+    path: str
+    verdict: str = "unknown"  # native | steam | xinput | dinput | unknown
+    title: str = ""
+    detail: str = ""
+    tip: str = ""
+    evidence: list[str] = field(default_factory=list)
+    files_scanned: int = 0
+    found: set[str] = field(default_factory=set)
+    sdl_version: tuple[int, ...] | None = None
+
+    def to_dict(self) -> dict:
+        return {"path": self.path, "verdict": self.verdict, "title": self.title, "detail": self.detail,
+                "tip": self.tip, "evidence": self.evidence, "files_scanned": self.files_scanned}
+
+
+# ------------------------------------------------------------------------------------------------ collect
+def _binaries(root: Path) -> list[Path]:
+    if root.is_file():
+        return [root]
+    out: list[Path] = []
+    base = len(root.parts)
+    for p in sorted(root.rglob("*")):
+        if len(out) >= MAX_FILES:
+            break
+        if len(p.parts) - base > MAX_DEPTH or not p.is_file() or p.is_symlink():
+            continue
+        name = p.name.lower()
+        is_mac_exec = "/Contents/MacOS/" in str(p) or ".framework/" in str(p)
+        if p.suffix.lower() in BINARY_SUFFIXES or name in SDL_FILES or is_mac_exec:
+            if ".framework/" in str(p) and ("/Headers/" in str(p) or "/Resources/" in str(p) or "/_CodeSignature/"
+                                            in str(p)):
+                continue  # a framework's headers and resources aren't programs
+            out.append(p)
+    return out
+
+
+def _pe_imports(path: Path) -> set[str] | None:
+    """Imported DLL names (lower case) of a Windows program/library; None when it isn't one."""
+    try:
+        import pefile
+    except ImportError:
+        return None
+    try:
+        pe = pefile.PE(str(path), fast_load=True)
+    except Exception:  # noqa: BLE001 - not a PE, unreadable (pefile raises a bare Exception for that), truncated
+        return None
+    try:
+        pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"],
+                                               pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT"]])
+        names = {e.dll.decode(errors="replace").lower() for e in getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])}
+        names |= {e.dll.decode(errors="replace").lower() for e in getattr(pe, "DIRECTORY_ENTRY_DELAY_IMPORT", [])}
+        return names
+    except Exception:  # noqa: BLE001 - a damaged or packed file: no imports, keep scanning the rest
+        return set()
+    finally:
+        pe.close()
+
+
+def _macho_links(path: Path) -> set[str]:
+    if sys.platform != "darwin":
+        return set()
+    try:
+        out = subprocess.run(["otool", "-L", str(path)], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return {line.strip().split(" (")[0].lower() for line in out.splitlines()[1:] if line.strip()}
+
+
+def _sdl_major(path: Path) -> int | None:
+    """2 or 3 when this file is an SDL library (Windows/Linux file names, or a Mac SDL2/SDL3 framework binary)."""
+    name = path.name.lower()
+    if name in SDL_FILES:
+        return SDL_FILES[name]
+    if name in ("sdl2", "sdl3") and ".framework/" in str(path):
+        return int(name[-1])
+    return None
+
+
+def _sdl_version(path: Path) -> tuple[int, ...] | None:
+    """The library's own version: Windows version resource, or a Mac framework's Info.plist."""
+    if path.suffix.lower() == ".dll":
+        try:
+            import pefile
+
+            pe = pefile.PE(str(path), fast_load=True)
+            pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]])
+            fixed = getattr(pe, "VS_FIXEDFILEINFO", None)
+            pe.close()
+            if fixed:
+                ms, ls = fixed[0].FileVersionMS, fixed[0].FileVersionLS
+                return ms >> 16, ms & 0xFFFF, ls >> 16
+        except Exception:  # noqa: BLE001 - fall back to the text search
+            return None
+    if ".framework/" in str(path):
+        import plistlib
+
+        for plist in (path.parent / "Resources" / "Info.plist", path.parent / "Info.plist"):
+            try:
+                v = plistlib.loads(plist.read_bytes()).get("CFBundleShortVersionString", "")
+                return tuple(int(x) for x in v.split(".")[:3])
+            except (OSError, ValueError, plistlib.InvalidFileException):
+                continue
+    return None
+
+
+def _strings(path: Path) -> tuple[set[str], tuple[int, ...] | None]:
+    """Search the file in place (memory-mapped, nothing copied): a 1 GB game binary costs a page-cache read."""
+    found: set[str] = set()
+    version = None
+    try:
+        with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+            end = min(len(m), SCAN_BYTES)
+            for needle, key in MARKERS.items():
+                if key not in found and m.find(needle, 0, end) != -1:
+                    found.add(key)
+            if _sdl_major(path):
+                mv = _SDL_VERSION.search(m, 0, end)
+                if mv:
+                    version = tuple(int(x) for x in mv.group(1).split(b"."))
+    except (OSError, ValueError):  # empty or unreadable file
+        pass
+    return found, version
+
+
+# ------------------------------------------------------------------------------------------------ judge
+def scan(path: str | Path) -> Report:
+    root = Path(path).expanduser()
+    rep = Report(str(root))
+    if not root.exists():
+        rep.title, rep.detail = "Not found", "That file or folder doesn't exist."
+        return rep
+    files = _binaries(root)
+    rep.files_scanned = len(files)
+    for f in files:
+        name = f.name.lower()
+        major = _sdl_major(f)
+        if major:
+            rep.found.add(f"sdl{major}")
+            v = _sdl_version(f)
+            if v:
+                rep.sdl_version = v
+            rep.evidence.append(f"bundles {f.name}" + (f" {'.'.join(map(str, v))}" if v else ""))
+        if name.startswith("libscepad") or name == "scepad.dll":
+            rep.found.add("scepad")
+            rep.evidence.append(f"bundles {f.name} (PlayStation's own controller library)")
+        if name in ("steam_api.dll", "steam_api64.dll", "libsteam_api.dylib", "libsteam_api.so"):
+            rep.found.add("steam_api")
+        imports = _pe_imports(f)
+        if imports:
+            if imports & XINPUT_DLLS:
+                rep.found.add("xinput")
+                rep.evidence.append(f"{f.name} uses XInput ({', '.join(sorted(imports & XINPUT_DLLS))})")
+            if imports & DINPUT_DLLS:
+                rep.found.add("dinput")
+                rep.evidence.append(f"{f.name} uses DirectInput")
+            if "gameinput.dll" in imports:
+                rep.found.add("gameinput")
+            if {"sdl2.dll", "sdl3.dll"} & imports:
+                rep.found.add("sdl3" if "sdl3.dll" in imports else "sdl2")
+        if not major and (f.suffix == "" or ".framework/" in str(f) or f.suffix == ".dylib"):
+            links = _macho_links(f)
+            if any("gamecontroller.framework" in x for x in links):
+                rep.found.add("gcframework")
+                rep.evidence.append(f"{f.name} links Apple's GameController framework")
+            if any("sdl3" in x for x in links):
+                rep.found.add("sdl3")
+            elif any("sdl2" in x for x in links):
+                rep.found.add("sdl2")
+        markers, version = _strings(f)
+        if major:  # SDL itself names the DualSense and uses Apple's layer: that's SDL's support, not the game's own
+            markers -= {"dualsense", "scepad", "gcframework", "wgi", "gameinput"}
+        for key in markers - rep.found:
+            label = {"dualsense": f"{f.name} names the DualSense", "scepad": f"{f.name} calls PlayStation's pad "
+                     "library", "steam_input": f"{f.name} uses the Steam Input API", "wgi": f"{f.name} uses "
+                     "Windows.Gaming.Input", "gameinput": f"{f.name} uses Microsoft GameInput",
+                     "gcframework": f"{f.name} uses Apple's GameController"}.get(key)
+            if label:
+                rep.evidence.append(label)
+        rep.found |= markers
+        if version and rep.sdl_version is None:
+            rep.sdl_version = version
+            rep.evidence.append(f"SDL {'.'.join(map(str, version))}")
+    _verdict(rep)
+    return rep
+
+
+def _verdict(rep: Report) -> None:
+    f = rep.found
+    sdl_ok = "sdl3" in f or ("sdl2" in f and (rep.sdl_version is None or rep.sdl_version >= (2, 0, 14)))
+    old_sdl = "sdl2" in f and rep.sdl_version is not None and rep.sdl_version < (2, 0, 14)
+    if not rep.files_scanned:
+        rep.verdict, rep.title = "unknown", "No programs found here"
+        rep.detail = "Point this at the game's install folder (or its .exe / .app)."
+        return
+    if {"scepad", "dualsense"} & f:
+        rep.verdict, rep.title = "native", "Made for PlayStation controllers"
+        rep.detail = "The game talks to the DualSense itself: buttons, prompts and usually its triggers and haptics."
+        rep.tip = "Plug it in before launching. If Steam is running, Steam Input can stay off for this game."
+    elif sdl_ok or "gcframework" in f:
+        rep.verdict, rep.title = "native", "Works with a DualSense as-is"
+        via = "Apple's GameController" if "gcframework" in f and not sdl_ok else "SDL"
+        rep.detail = (f"It reads controllers through {via}, which knows the DualSense: buttons and PlayStation "
+                      "prompts (if the game has them). Adaptive triggers only if the game added them.")
+        rep.tip = "If it isn't picked up, run 'Does this computer see it?' in DualHealth first."
+    elif "gameinput" in f:
+        rep.verdict, rep.title = "native", "Works with a DualSense as-is"
+        rep.detail = ("It uses Microsoft GameInput, which knows the DualSense (buttons; haptics and motion when the "
+                      "game uses them). Needs Windows 10 or later.")
+        rep.tip = "If it isn't picked up, update Windows, then run 'Does this computer see it?' in DualHealth."
+    elif "steam_input" in f:
+        rep.verdict, rep.title = "steam", "Works through Steam"
+        rep.detail = "It uses Steam Input, which translates any controller, the DualSense included."
+        rep.tip = "Launch it from Steam with the controller connected."
+    elif "xinput" in f or "wgi" in f:
+        rep.verdict, rep.title = "xinput", "Xbox controllers only"
+        rep.detail = ("It speaks the Xbox controller language (XInput), which a DualSense doesn't speak by itself"
+                      + (" (it ships an SDL too old to know the DualSense)." if old_sdl else "."))
+        rep.tip = ("Launch it from Steam with Steam Input on for PlayStation controllers (add it as a non-Steam game "
+                   "if needed), or run DSX/DS4Windows. Expect Xbox button prompts.")
+    elif old_sdl:
+        v = ".".join(map(str, rep.sdl_version))
+        rep.verdict, rep.title = "dinput", "Generic controllers: buttons may be mixed up"
+        rep.detail = (f"It ships SDL {v}, older than 2.0.14, the first version that knows the DualSense: it's seen as "
+                      "a generic controller.")
+        rep.tip = "Use Steam Input (add it as a non-Steam game if needed) for a correct layout and prompts."
+    elif "dinput" in f:
+        rep.verdict, rep.title = "dinput", "Generic controllers: buttons may be mixed up"
+        rep.detail = "It uses DirectInput: the DualSense is seen, but the button layout is often wrong."
+        rep.tip = "Use Steam Input or DSX for a correct layout, or remap the buttons in the game's settings."
+    else:
+        rep.verdict, rep.title = "unknown", "No controller support found"
+        rep.detail = ("Nothing in these files reads a controller. It may load it at runtime, live in another "
+                      "folder, or be keyboard-and-mouse only.")
+        rep.tip = "Check the game's store page for 'Controller support', or try it through Steam Input."
+    if "steam_api" in f and rep.verdict in ("xinput", "dinput", "unknown"):
+        rep.tip += " It's a Steam game, so Steam Input is the easy route."
+
+
+def main(argv: list[str] | None = None) -> None:
+    import json
+
+    args = sys.argv[1:] if argv is None else argv
+    for p in args:
+        print(json.dumps(scan(p).to_dict(), indent=2))
+
+
+if __name__ == "__main__":
+    main()

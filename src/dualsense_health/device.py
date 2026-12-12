@@ -62,11 +62,33 @@ def discover() -> list[DeviceInfo]:
     return found
 
 
+def share_with_games() -> bool:
+    """macOS: hidapi opens devices EXCLUSIVELY by default, which hides the controller from every SDL-based game for
+    as long as DualHealth or its background tracker runs (found 2026-12-12: SDL saw 0 controllers while we held it,
+    1 after this). Shared mode lets games and us read the same reports. Returns True when it applied. Safe to call
+    repeatedly; a no-op on other systems or if this hidapi build lacks the switch."""
+    import sys
+
+    if sys.platform != "darwin":
+        return False
+    try:
+        import ctypes
+
+        lib = ctypes.CDLL(hid.__file__)
+        lib.hid_darwin_set_open_exclusive.argtypes = [ctypes.c_int]
+        lib.hid_darwin_set_open_exclusive(0)
+        lib.hid_darwin_get_open_exclusive.restype = ctypes.c_int
+        return lib.hid_darwin_get_open_exclusive() == 0
+    except (OSError, AttributeError):
+        return False
+
+
 class DualSense:
     """One open controller. Not thread-safe: a single reader thread should own it."""
 
     def __init__(self, info: DeviceInfo) -> None:
         self.info = info
+        share_with_games()
         self._dev = hid.device()
         try:
             self._dev.open_path(info.path)

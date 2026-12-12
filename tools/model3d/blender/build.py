@@ -416,8 +416,42 @@ def _rule_mask(ctx, ob, rule, labels):
         arr = image_array(src.image, 1024)
         e = sample_uv(arr, face_uv_centres(ob))[:, :3].max(1)
         fc = face_centres_world(ob)
-        return (labels[ob.name] == int(isl)) & (e > 0.15) & (np.sign(fc[:, 0]) == int(sign))
+        allowed = (labels[ob.name] == int(isl)) & (np.sign(fc[:, 0]) == int(sign))
+        m = allowed & (e > 0.15)
+        # v5 (session 13): a face is tested at its UV centre only, so the long thin fan triangles at the strip's lower
+        # end (centre on a dark texel) stayed in the black surround: a V notch in the strip (owner: "a little chip of
+        # black that stops the light"). Close it: claim any same-island face that shares >= 2 edges with the strip.
+        filled = _fill_notches(ob, m, allowed)
+        if filled.any():
+            log(f"{rule}: notch fill +{int(filled.sum())} faces at gl mm "
+                f"{[tuple(round(float(v) * 1000, 1) for v in (c[0], c[2], -c[1])) for c in fc[filled][:6]]}")
+        return m | filled
     raise ValueError(rule)
+
+
+def _fill_notches(ob, mask, allowed, passes=6):
+    """faces (within `allowed`, not in `mask`) enclosed by `mask` on >= 2 of their edges, grown to a fixpoint."""
+    me = ob.data
+    face_of_edge: dict = {}
+    for p in me.polygons:
+        for k in p.edge_keys:
+            face_of_edge.setdefault(k, []).append(p.index)
+    sel = mask.copy()
+    added = np.zeros_like(mask)
+    for _ in range(passes):
+        new = []
+        for p in me.polygons:
+            i = p.index
+            if sel[i] or not allowed[i]:
+                continue
+            shared = sum(1 for k in p.edge_keys if any(sel[j] for j in face_of_edge[k] if j != i))
+            if shared >= 2:
+                new.append(i)
+        if not new:
+            break
+        sel[new] = True
+        added[new] = True
+    return added
 
 
 def step_split(ctx):

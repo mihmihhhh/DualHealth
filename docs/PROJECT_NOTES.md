@@ -2544,3 +2544,43 @@ Measured (`tools/background_bench.py`, owner's controller on USB, offscreen, who
 front ~20 %, behind ~14 %, **away ~3 %** (offscreen still paints a few times a second; a real minimised or covered
 window doesn't, so less). Background tracker alone (app closed, `--tracker`): **1.5 %, 31 MB**.
 Tests: `tests/test_background.py` (7).
+
+## 45. Will games see it? Connectivity check, game scanner, translator research (owner, 2026-12-12)
+**Help ▸ "Will games see it?"** (`ui/pages/games_check.py`), two plain checks:
+- **Check this computer** (`diagnostics/system_detect.py`, a separate process, i.e. checked the way a game would, so
+  nothing of ours can make it look better): **USB** (does the system see a DualSense on USB: a charge-only cable
+  stops here; macOS `ioreg`, Linux sysfs) → **input device** (hidapi) → **games via SDL** (SDL 2.32: recognised as
+  a PS5 controller, touchpad, motion; most PC games, Steam, emulators) → **native layer** (macOS GameController; on
+  Windows XInput, which never shows a DualSense by itself, explained as normal + what to do). Then 12 s "press any
+  button": each layer reports the presses it sees. Every failing line carries one tip (another cable, a port on the
+  computer not a hub, restart the controller, re-pair, close DS4Windows/HidHide/reWASD). SDL opened with "look,
+  don't touch" hints (no rumble-mode switch, no player-light change); our output state is re-sent afterwards.
+- **Check a game…** (`diagnostics/game_support.py`, read-only): pick a game folder/.exe/.app. Evidence from the files:
+  PE imports (XInput, DirectInput, GameInput), bundled SDL2/SDL3 + its real version (Windows version resource / Mac
+  framework Info.plist), libScePad, steam_api + ISteamInput, Mac GameController links (`otool -L`), the game naming
+  the DualSense. Verdict: **works as-is** (ScePad, SDL ≥ 2.0.14 / SDL3, GameController, GameInput v2+) · **works
+  through Steam** · **Xbox controllers only** (needs Steam Input/DSX) · **buttons may be mixed up** (DirectInput,
+  SDL < 2.0.14) · **no controller support found**. SDL's own strings never count as the game's. Limits stated in the
+  UI: runtime-loaded input can't be seen; it's a prediction with the evidence listed. Caps: 400 files, depth 5,
+  256 MB searched per file in place (mmap).
+- ⛔ **Fix found on the way: we were hiding the controller from games.** hidapi opens devices EXCLUSIVELY on macOS
+  by default, so while DualHealth or the background tracker ran, SDL-based games saw **no controller**.
+  `device.share_with_games()` (hidapi's `hid_darwin_set_open_exclusive(0)`, called before every open, app and
+  tracker) fixes it. Measured (`tools/games_stress.py`, owner's controller): 25/25 checker runs saw it on every layer
+  while we kept reading at 250 reports/s (longest gap 6 ms); with the old exclusive open SDL saw nothing.
+- Tests: `tests/test_games_check.py` (31): every verdict on synthetic Windows programs (`tests/pe_builder.py` writes
+  real PE32+ files with chosen imports), real Mac programs built with clang, the real SDL2 framework; garbage/empty/
+  truncated/unreadable files, 3000-file folders (capped, < 10 s), symlink loops, 40-deep trees, a 1 GB file; ioreg
+  parsing; the UI lines and presses. Real Windows SDL2.dll 2.32.10 → works as-is; 2.0.10 → buttons may be mixed up.
+**Translator ("our own DSX"): researched, not built.** Verdict:
+- **Windows: don't build it.** A game that only speaks XInput needs a *virtual Xbox pad*, i.e. a kernel driver.
+  ViGEmBus (what DS4Windows uses) was retired and archived 2023-11-02 with no maintained successor found; shipping our
+  own driver needs an EV certificate + Microsoft attestation signing and ongoing maintenance; anti-cheat stance on
+  virtual pads/proxy DLLs is unpublished and varies per game (kernel anti-cheats may reject unknown drivers). x360ce's
+  per-game proxy `xinput1_x.dll` avoids a driver but is exactly what anti-cheat flags. Steam Input already does this
+  well and is free: point people to it (the scanner does). Sources: nefarius ViGEm end-of-life notice; Microsoft
+  driver code-signing requirements (MS Learn, 2026-08); GameInput README + DualSense helper; SDL2 WhatsNew.
+- **macOS: not needed.** Mac games use GameController.framework, which supports the DualSense natively (since 11.3).
+  A virtual pad would need Apple-granted HID virtual-device/DriverKit entitlements.
+- **Why some games "just work"** (bought or otherwise): they ship SDL ≥ 2.0.14 / SDL3, GameInput, Sony's libScePad,
+  or Steam Input support — it's in the game's own files, which is exactly what the scanner reads.
