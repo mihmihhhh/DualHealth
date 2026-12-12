@@ -270,21 +270,44 @@
         "touchpad"
       ],
       "_note_l1": "L1/R1 have no cup: their hull hangs 17.7 mm down, a cup under it cuts through L2/R2 (s14)",
-      "bumpers": {
-        "_comment": "v6 (s14b): dark inner skin behind L1/R1 (closure._bumper_skins); a pressed bumper showed the shell's inner side",
+      "vis_skin": {
+        "_comment": "v6 (s14b): dark inner skin on every static shell face seen from behind through a pressed part's seam (closure._vis_skins); L1/R1 slits looked ~50 mm into the hollow body",
         "enabled": true,
         "parts": [
           "btn_l1",
-          "btn_r1"
+          "btn_r1",
+          "btn_ps",
+          "btn_create",
+          "btn_options",
+          "btn_mute",
+          "touchpad",
+          "btn_cross",
+          "btn_circle",
+          "btn_square",
+          "btn_triangle",
+          "dpad_up",
+          "dpad_down",
+          "dpad_left",
+          "dpad_right",
+          "trigger_l2",
+          "trigger_r2"
         ],
-        "radius_mm": 5.0,
+        "n_dirs": 320,
+        "targets": 600,
+        "jitter_mm": 3.0,
+        "grow_rings": 2,
         "offset_mm": 0.15,
         "trigger_keep_mm": 1.0,
         "shells": [
           "body_shell_white",
           "back_shell",
           "body_core_black"
-        ]
+        ],
+        "radii_mm": [
+          260.0,
+          120.0
+        ],
+        "own_offset_mm": 0.1
       }
     }
   },

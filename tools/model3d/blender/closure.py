@@ -534,15 +534,16 @@ def _pocket(B, pol, S, cfg, shells_bvh, name, slot_f=None):
     return ob, stats
 
 
-def _inner_skin(B, ob, f, offset_mm, name, skip_mat=None):
+def _inner_skin(B, ob, f, offset_mm, name, skip_mat=None, with_index=False):
     """dark copy of ob's faces where f(centroid) > 0, moved offset_mm along -normal (inside the body), winding
     flipped so it faces the inside: what a view through the opening meets instead of the shell's inner side."""
     bm = bmesh.new()
     bm.from_mesh(ob.data)
     bm.transform(ob.matrix_world)
     bm.normal_update()
+    bm.faces.ensure_lookup_table()
     keep = [g for g in bm.faces if (skip_mat is None or not skip_mat(g.material_index))
-            and f(np.array(g.calc_center_median())) > 0]
+            and (f(np.array(g.calc_center_median()), g.index) if with_index else f(np.array(g.calc_center_median()))) > 0]
     verts, faces, vmap = [], [], {}
     for g in keep:
         idx = []
@@ -901,51 +902,146 @@ WELL_PARTS = (["btn_cross", "btn_circle", "btn_square", "btn_triangle", "dpad_up
                "dpad_right", "btn_ps", "btn_create", "btn_options", "btn_mute", "touchpad"])
 
 
-def _bumper_skins(ctx, B, cfg, swept, out):
-    """L1/R1 (v6, s14b): a pressed bumper (front-edge hinge, rear drops ~1 mm) opens a gap behind it; through it the
-    inner side of the white/back shell (and the L1/L2 separator) showed. A dark skin on those shells' faces within
-    radius_mm of the bumper's swept points, offset_mm inside, facing the inside (the bay's trick). Faces already
-    under a bay skin, or within trigger_keep_mm of a trigger's swept volume, are left alone (no doubled skins, no
-    skin in the trigger's path)."""
-    from mathutils.kdtree import KDTree
+def _fib_dirs(n):
+    k = np.arange(n) + 0.5
+    phi = np.arccos(1 - 2 * k / n)
+    th = math.pi * (1 + 5 ** 0.5) * k
+    return np.stack([np.cos(th) * np.sin(phi), np.sin(th) * np.sin(phi), np.cos(phi)], 1)
+
+
+def _vis_skins(ctx, B, cfg, out):
+    """v6 (s14b): VISIBILITY skin. Pressing a part opens a slit at its seam; a view through it can cross the hollow
+    body and meet the inner side of a shell far away (L1/R1: ~50 mm). For every moving part at 0 / 50 / 100 % of
+    its press, rays from n_dirs directions (radius_mm away, aimed at the part's vertices +-jitter_mm) are cast at
+    the whole device (one BVH); every static shell face hit from BEHIND (a back face, not the dark liner) is
+    collected, grown by grow_rings face rings, and gets a dark inner skin (offset_mm inside, facing the inside: the
+    bay's trick). Faces already under a bay skin or within trigger_keep_mm of a trigger's sweep are left alone."""
     if not cfg or not cfg.get("enabled", True):
         return []
-    fields = getattr(ctx, "bay_fields", [])
-    rad = cfg.get("radius_mm", 5.0) * MM
-    keep = cfg.get("trigger_keep_mm", 1.0)
+    rng = np.random.default_rng(14)
     dark = _dark(B)
-    new = []
-    for n in cfg.get("parts", ["btn_l1", "btn_r1"]):
-        if n not in swept:
+    static = [n for n in cfg.get("shells", ["body_shell_white", "back_shell", "body_core_black"]) if n in ctx.parts]
+    skip = ("glow", "_arm", "lightbar", "player_led", "mute_led")
+    occl = [o for n, o in ctx.parts.items() if o is not None and o.type == "MESH" and not any(k in n for k in skip)]
+    moving = [n for n in cfg.get("parts", []) if n in ctx.parts]
+    dirs = _fib_dirs(cfg.get("n_dirs", 96))
+    radii = [r * MM for r in cfg.get("radii_mm", [260.0])]
+    jit = cfg.get("jitter_mm", 2.0) * MM
+    ntar = cfg.get("targets", 500)
+    # static geometry once (world), with face -> (object, local face, dark?)
+    def tris(ob, M=None):
+        bm = bmesh.new()
+        bm.from_mesh(ob.data)
+        bm.transform(M if M is not None else ob.matrix_world)
+        bmesh.ops.triangulate(bm, faces=bm.faces[:])
+        bm.faces.ensure_lookup_table()
+        V = np.array([v.co for v in bm.verts])
+        F = np.array([[v.index for v in f.verts] for f in bm.faces])
+        mats = [m.name if m else "" for m in ob.data.materials]
+        dk = np.array([bool(mats) and mats[f.material_index] == dark.name for f in bm.faces])
+        bm.free()
+        return V, F, dk
+    # map a triangle back to its source polygon: triangulate keeps polygon order? no -> use centroid lookup
+    base = {o.name: tris(o) for o in occl}
+    poly_bvh = {n: B.bvh_of([ctx.parts[n]]) for n in static}
+    hit_faces = {n: set() for n in static}
+    own_faces = {n: set() for n in moving}                   # a part's OWN back faces (open underside)
+    stats = {}
+    for n in moving:
+        ob = ctx.parts[n]
+        poses, _ = _press_poses(B, ctx, n, ob)
+        L = np.array([v.co for v in ob.data.vertices])
+        for M in [ob.matrix_world] + poses:
+            Vs, Fs, Ds, owner = [], [], [], []
+            off = 0
+            for o in occl:
+                V, F, dk = tris(o, M if o is ob else None) if o is ob else base[o.name]
+                Vs.append(V); Fs.append(F + off); Ds.append(dk); owner += [o.name] * len(F)
+                off += len(V)
+            V = np.concatenate(Vs); F = np.concatenate(Fs); D = np.concatenate(Ds)
+            bvh = BVHTree.FromPolygons([tuple(v) for v in V], [tuple(f) for f in F], all_triangles=True)
+            W = L @ np.array(M)[:3, :3].T + np.array(M)[:3, 3]
+            T = W[rng.choice(len(W), min(ntar, len(W)), replace=False)]
+            T = T + rng.uniform(-jit, jit, T.shape)
+            c = W.mean(0)
+            Mi = np.array(M.inverted())
+            own_bvh = BVHTree.FromPolygons([tuple(x) for x in L], [tuple(pg.vertices) for pg in ob.data.polygons])
+            nb = 0
+            for d in dirs:
+                for R in radii:
+                    cam = c + d * R
+                    for t in T:
+                        v = t - cam
+                        dist = float(np.linalg.norm(v))
+                        h = bvh.ray_cast(Vector(cam), Vector(v / dist), dist + 0.1)
+                        if h[0] is None or D[h[2]] or h[1].dot(Vector(v)) <= 0:
+                            continue                          # nothing, the dark liner, or a front face: fine
+                        if owner[h[2]] == n:                  # its own inside: map to the part's local polygon
+                            q = Mi[:3, :3] @ np.array(h[0]) + Mi[:3, 3]
+                            co, _, fi, dd = own_bvh.find_nearest(Vector(q))
+                            if fi is not None and dd < 2e-4:
+                                own_faces[n].add(fi)
+                                nb += 1
+                            continue
+                        if owner[h[2]] not in hit_faces:
+                            continue
+                        co, _, fi, dd = poly_bvh[owner[h[2]]].find_nearest(h[0])
+                        if fi is not None and dd < 2e-4:
+                            hit_faces[owner[h[2]]].add(fi)
+                            nb += 1
+            stats.setdefault(n, []).append(nb)
+    fields = getattr(ctx, "bay_fields", [])
+    keep = cfg.get("trigger_keep_mm", 1.0)
+    new, info = [], {"rays_backface": stats}
+    for sh in static:
+        ob = ctx.parts[sh]
+        sel = set(hit_faces[sh])
+        if not sel:
             continue
-        Sw = swept[n]
-        kd = KDTree(len(Sw))
-        for i, p in enumerate(Sw):
-            kd.insert(Vector(p), i)
-        kd.balance()
+        me = ob.data
+        # grow by face rings (shared vertices)
+        vf = {}
+        for pg in me.polygons:
+            for vi in pg.vertices:
+                vf.setdefault(vi, []).append(pg.index)
+        for _ in range(cfg.get("grow_rings", 2)):
+            sel |= {g for fi in list(sel) for vi in me.polygons[fi].vertices for g in vf[vi]}
+        mats = [m.name if m else "" for m in me.materials]
+        sel = {fi for fi in sel if not (mats and mats[me.polygons[fi].material_index] == dark.name)}
 
-        def f(c, kd=kd):
-            if kd.find(Vector(c))[2] > rad:
+        def f(cen, fi):
+            if fi not in sel:
                 return -1.0
             for fld, fsk in fields:
-                if fsk(c) > 0 or fld(c) > -keep:
+                if fsk(cen) > 0 or fld(cen) > -keep:
                     return -1.0
             return 1.0
-
-        info = {}
-        for sh in cfg.get("shells", ["body_shell_white", "back_shell", "body_core_black"]):
-            ob = ctx.parts[sh]
-            if sh == "body_core_black":                     # only its own (non-liner) faces
-                mats = [m.name if m else "" for m in ob.data.materials]
-                skin, nf = _inner_skin(B, ob, f, cfg.get("offset_mm", 0.15), f"{n}_skin_{sh}",
-                                       skip_mat=lambda mi: mats[mi] == dark.name)
-            else:
-                skin, nf = _inner_skin(B, ob, f, cfg.get("offset_mm", 0.15), f"{n}_skin_{sh}")
-            info[sh] = nf
-            if skin is not None:
-                new.append(skin)
-        out[n + "_skin"] = info
-        B.log(f"wells {n} skin: {info}")
+        skin, nf = _inner_skin(B, ob, f, cfg.get("offset_mm", 0.15), f"vis_skin_{sh}", with_index=True)
+        info[sh] = {"hit": len(hit_faces[sh]), "grown": len(sel), "skin": nf}
+        if skin is not None:
+            new.append(skin)
+    # a moving part's own open underside: a dark inner skin JOINED to the part (it moves with it)
+    for n in moving:
+        sel = set(own_faces[n])
+        if not sel:
+            continue
+        ob = ctx.parts[n]
+        me = ob.data
+        vf = {}
+        for pg in me.polygons:
+            for vi in pg.vertices:
+                vf.setdefault(vi, []).append(pg.index)
+        for _ in range(cfg.get("grow_rings", 2)):
+            sel |= {g for fi in list(sel) for vi in me.polygons[fi].vertices for g in vf[vi]}
+        mats = [m.name if m else "" for m in me.materials]
+        sel = {fi for fi in sel if not (mats and mats[me.polygons[fi].material_index] == dark.name)}
+        skin, nf = _inner_skin(B, ob, lambda cen, fi: 1.0 if fi in sel else -1.0, cfg.get("own_offset_mm", 0.1),
+                               f"{n}_vis_skin", with_index=True)
+        if skin is not None:
+            ctx.parts[n] = B.join([ob, skin], n)
+        info[n] = {"hit": len(own_faces[n]), "skin": nf}
+    out["vis_skin"] = info
+    B.log(f"wells vis_skin: {info}")
     return new
 
 
@@ -986,6 +1082,6 @@ def step_wells(ctx, B):
             new.append(sock)
         out[n] = info
         B.log(f"wells {n}: {info}")
-    new += _bumper_skins(ctx, B, cfg.get("bumpers", {}), swept, out)
+    new += _vis_skins(ctx, B, cfg.get("vis_skin", {}), out)
     ctx.parts["body_core_black"] = B.join([ctx.parts["body_core_black"]] + new, "body_core_black")
     ctx.info["wells"] = out

@@ -38,9 +38,9 @@ QA = (
      "Help ▸ Triggers stay stiff resets them. The Triggers page tests both motors."),
     ("Vibration or haptics: what's the difference?",
      "The DualSense has two voice-coil actuators instead of old rumble motors, so it can play textures as well as "
-     "buzz. The Haptics page tests both sides. HD haptics work over USB and Bluetooth; over Bluetooth some computers "
-     "deliver them a little less smoothly."),
-    ("USB or Bluetooth?", None),  # the live comparison table
+     "buzz. The Haptics page tests both sides. HD haptics work over USB and Bluetooth; over Bluetooth on a Mac "
+     "they're a little less smooth."),
+    ("USB or Bluetooth, Mac or Windows: what works where?", None),  # the live comparison table
     ("Will my games work with it?",
      "Help ▸ Will games see it? checks this computer the way games do, and Check a game… reads a game's files to tell "
      "you whether it supports the DualSense as-is or needs Steam Input."),
@@ -52,6 +52,10 @@ QA = (
     ("Can I use the app with the controller?",
      "Yes: L1 and R1 change page, the D-pad or left stick moves between buttons, ✕ presses, ○ goes back. "
      "It pauses while a test needs your buttons, like the Buttons page or the Checkup."),
+    ("Does the controller's speaker work over Bluetooth?",
+     "Over USB, fully. Over Bluetooth it's experimental: on a Mac the link only lets a little data through each "
+     "second, so sound arrives choppy. Use the cable for the speaker, headphones and microphone tests; Windows is "
+     "tested next and is usually faster."),
     ("The sounds are too loud or too quiet.",
      "Settings ▸ Volume has separate sliders for sounds and music (50 % is the designed level). Ctrl+M turns all "
      "sound off or on."),

@@ -129,3 +129,30 @@ def test_faq_opens_one_answer_at_a_time(d):
     assert a1.isHidden() and not a2.isHidden()
     usb_bt = next(a for q, a in faq.items if "Bluetooth" in q.text_)
     assert usb_bt.__class__.__name__ == "ConnectionCompare", "the live table lives inside the answer"
+
+
+def test_compare_table_highlights_this_computer_and_connection(d, monkeypatch):
+    import sys
+
+    from dualsense_health.protocol.constants import Transport
+    from dualsense_health.ui.pages import connection_compare as cc
+
+    faq = d.page("Help").faq
+    table = next(a for q, a in faq.items if isinstance(a, cc.ConnectionCompare))
+    assert [h.text() for h in table.heads] == list(cc.COLUMNS)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert table.active_column() == 0  # the simulator is on USB
+    class Bt:
+        transport = Transport.BLUETOOTH
+
+    real = d.hub.ds
+    try:
+        d.hub.ds = Bt()
+        assert table.active_column() == 1
+        monkeypatch.setattr(sys, "platform", "win32")
+        assert table.active_column() == 3
+    finally:
+        d.hub.ds = real
+        monkeypatch.setattr(sys, "platform", "darwin")
+    speaker = next(r for r in cc.ROWS if r[0].startswith("Speaker"))
+    assert speaker[2] == "experimental", "Mac Bluetooth speaker is marked experimental"

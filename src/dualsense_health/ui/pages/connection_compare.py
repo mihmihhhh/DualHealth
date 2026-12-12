@@ -1,10 +1,14 @@
-"""Help ▸ "USB or Bluetooth?" (§47): what changes with the connection, live for the one in use.
+"""Help ▸ Questions ▸ "USB or Bluetooth?" (§47, §50): what works on Mac and Windows, over USB and Bluetooth, with the
+column for this computer and connection highlighted, plus a live line for the controller in use.
 
-Rates and response times measured on the owner's controller (2026-12-12, Mac): USB 250 reports/s, commands answered in
-~11 ms; Bluetooth ~67 reports/s on this Mac (Windows usually gets more), ~30 ms. The live line shows this controller.
+Mac values measured on the owner's controller (2026-12-12): USB 250 reports/s, ~11 ms command response; Bluetooth
+~65 reports/s, ~30 ms; Bluetooth output link ~5 KB/s, so HD haptics play slightly patchy and speaker audio choppy.
+Windows hasn't been tested yet ("to test"); the Windows phase fills these in (PROJECT_NOTES, Windows to-do list).
 """
 
 from __future__ import annotations
+
+import sys
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGridLayout, QLabel, QVBoxLayout, QWidget
@@ -12,18 +16,21 @@ from PySide6.QtWidgets import QGridLayout, QLabel, QVBoxLayout, QWidget
 from ...protocol.constants import Transport
 from .common import label
 
-YES, NO, LATER = "✓", "—", "not yet"
-ROWS = (  # what, USB, Bluetooth
-    ("Buttons, sticks, triggers, motion", YES, YES),
-    ("Vibration and adaptive triggers", YES, YES),
-    ("Light bar, player lights, mute light", YES, YES),
-    ("Health check and Checkup", YES, YES),
-    ("Calibrate (fine-tune, from flicks)", YES, YES),
-    ("Keep a calibration permanently", YES, "cable"),
-    ("Speaker, headphones, microphone", YES, "experimental"),
-    ("HD haptics (audio-driven rumble)", YES, YES),
-    ("Charges while you play", YES, NO),
+YES, NO, TODO = "✓", "—", "to test"
+COLUMNS = ("Mac · USB", "Mac · Bluetooth", "Windows · USB", "Windows · Bluetooth")
+ROWS = (  # what, then one value per column
+    ("Buttons, sticks, triggers, motion", YES, YES, TODO, TODO),
+    ("Vibration and adaptive triggers", YES, YES, TODO, TODO),
+    ("Light bar, player lights, mute light", YES, YES, TODO, TODO),
+    ("Health check and Checkup", YES, YES, TODO, TODO),
+    ("Calibrate (fine-tune, from flicks)", YES, YES, TODO, TODO),
+    ("Keep a calibration permanently", YES, "cable", TODO, "cable"),
+    ("HD haptics", YES, "✓ patchy", TODO, TODO),
+    ("Speaker, headphones, microphone", YES, "experimental", TODO, TODO),
+    ("Charges while you play", YES, NO, YES, NO),
+    ("Updates a second (measured)", "250", "~65", TODO, TODO),
 )
+QUIET = (NO, TODO, "cable", "experimental", "✓ patchy")
 
 
 class ConnectionCompare(QWidget):
@@ -36,25 +43,33 @@ class ConnectionCompare(QWidget):
         self.live = label("", "muted", Qt.AlignmentFlag.AlignLeft)
         lay.addWidget(self.live)
         grid = QGridLayout()
-        grid.setHorizontalSpacing(18)
+        grid.setHorizontalSpacing(14)
         grid.setVerticalSpacing(4)
-        self.heads = []
-        for col, text in enumerate(("", "USB", "Bluetooth")):
-            h = label(text, "faint", Qt.AlignmentFlag.AlignLeft if col == 0 else Qt.AlignmentFlag.AlignCenter)
+        self.heads: list[QLabel] = []
+        grid.addWidget(label("", "faint"), 0, 0)
+        for col, text in enumerate(COLUMNS, start=1):
+            h = label(text, "faint", Qt.AlignmentFlag.AlignCenter)
+            h.setWordWrap(True)
             grid.addWidget(h, 0, col)
             self.heads.append(h)
-        for row, (what, usb, bt) in enumerate(ROWS, start=1):
+        self.cells: list[list[QLabel]] = []
+        for row, (what, *values) in enumerate(ROWS, start=1):
             grid.addWidget(label(what, "", Qt.AlignmentFlag.AlignLeft), row, 0)
-            for col, v in ((1, usb), (2, bt)):
+            line = []
+            for col, v in enumerate(values, start=1):
                 cell = QLabel(v)
                 cell.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                cell.setObjectName("muted" if v in (NO, LATER, "cable", "experimental") else "")
+                cell.setObjectName("muted" if v in QUIET else "")
                 grid.addWidget(cell, row, col)
+                line.append(cell)
+            self.cells.append(line)
         grid.setColumnStretch(0, 1)
         lay.addLayout(grid)
-        lay.addWidget(label("Bluetooth adds a little delay and sends fewer updates; you won't feel it in most games. "
-                            "Over Bluetooth the controller sends its updates less often to save battery.",
-                            "faint", Qt.AlignmentFlag.AlignLeft))
+        lay.addWidget(label(
+            "USB is the best connection: more updates, faster answers, full HD haptics and sound, and it's the one to "
+            "use for keeping a calibration. Bluetooth is fine for everything else. Over Bluetooth this Mac sends the "
+            "controller only a little data a second, so HD haptics are slightly patchy and the speaker is choppy. "
+            "Windows is tested next.", "faint", Qt.AlignmentFlag.AlignLeft))
         self._rate = 0.0
         hub.stats.connect(self._on_stats)
         hub.connected.connect(lambda _i: self.refresh())
@@ -66,18 +81,29 @@ class ConnectionCompare(QWidget):
         if self.isVisible():
             self.refresh()
 
+    def active_column(self) -> int | None:
+        """0..3 for the column matching this computer and the controller's connection, or None."""
+        ds = self.hub.ds
+        if ds is None:
+            return None
+        system = 0 if sys.platform == "darwin" else 2 if sys.platform == "win32" else None
+        if system is None:
+            return None
+        return system + (1 if ds.transport is Transport.BLUETOOTH else 0)
+
     def refresh(self) -> None:
         ds = self.hub.ds
         if ds is None:
             self.live.setText("No controller connected.")
-            active = None
         else:
             bt = ds.transport is Transport.BLUETOOTH
-            active = 2 if bt else 1
             rate = f"{self._rate:.0f} updates a second" if self._rate else "measuring…"
-            self.live.setText(f"Now: {'Bluetooth' if bt else 'USB'} · {rate}")
-        for col, h in enumerate(self.heads):
-            if col:
-                h.setObjectName("" if col == active else "faint")
+            where = "Mac" if sys.platform == "darwin" else "Windows" if sys.platform == "win32" else "this computer"
+            self.live.setText(f"Now: {where} · {'Bluetooth' if bt else 'USB'} · {rate}")
+        active = self.active_column()
+        for i, h in enumerate(self.heads):
+            name = "" if i == active else "faint"
+            if h.objectName() != name:
+                h.setObjectName(name)
                 h.style().unpolish(h)
                 h.style().polish(h)
