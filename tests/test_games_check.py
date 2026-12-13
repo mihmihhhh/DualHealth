@@ -246,15 +246,33 @@ def test_a_path_set_by_the_user_is_kept(monkeypatch, tmp_path):
     assert os.environ["PYSDL2_DLL_PATH"] == str(tmp_path)
 
 
-def test_the_mac_keeps_its_old_sdl_lookup(monkeypatch):
-    """Gated to Windows (§71): on the Mac the variable is set to "" as before, so pysdl2 finds the system SDL."""
-    monkeypatch.setattr(sd.sys, "platform", "darwin")
+@pytest.mark.parametrize("platform", ["darwin", "win32"])
+def test_bundled_sdl_is_the_default_everywhere(monkeypatch, platform):
+    """Owner, §71: the bundled copy first on both systems (a packaged Mac app needs it); pysdl2 itself falls back to
+    a system SDL2 after the given folder."""
+    sdl2dll = pytest.importorskip("sdl2dll")
+    monkeypatch.setattr(sd.sys, "platform", platform)
     monkeypatch.delenv("PYSDL2_DLL_PATH", raising=False)
     sd.use_bundled_sdl()
-    assert os.environ["PYSDL2_DLL_PATH"] == ""
+    assert os.environ["PYSDL2_DLL_PATH"] == sdl2dll.get_dllpath()
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows loads the bundled SDL2; the Mac uses a system copy")
+def test_without_pysdl2_dll_the_system_copy_is_used(monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def no_sdl2dll(name, *a, **k):
+        if name == "sdl2dll":
+            raise ImportError("not installed")
+        return real_import(name, *a, **k)
+
+    monkeypatch.setenv("PYSDL2_DLL_PATH", "")
+    monkeypatch.setattr(builtins, "__import__", no_sdl2dll)
+    sd.use_bundled_sdl()
+    assert "PYSDL2_DLL_PATH" not in os.environ  # unset: pysdl2 searches the system
+
+
 def test_sdl_loads_in_a_fresh_process():
     """The games check's SDL layer must start on every system (fresh process: sdl2 caches its library on import)."""
     code = ("import os; os.environ.pop('PYSDL2_DLL_PATH', None)\n"
