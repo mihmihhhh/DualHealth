@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -31,3 +33,42 @@ def test_platform_check_runs_with_piped_output():
     text = out.stdout.decode("utf-8", errors="replace") + out.stderr.decode("utf-8", errors="replace")
     assert "UnicodeEncodeError" not in text
     assert "check crashed" not in text
+
+
+# ------------------------------------------------------------------------------------------ reduce motion (§70)
+class _FakeUser32:
+    def __init__(self, animate: int, ok: int = 1):
+        self.animate, self.ok, self.asked = animate, ok, None
+
+    def SystemParametersInfoW(self, action, _param, pvparam, _winini):  # noqa: N802 - the Win32 name
+        self.asked = action
+        pvparam._obj.value = self.animate
+        return self.ok
+
+
+def test_reduce_motion_follows_show_animations():
+    from dualsense_health.ui import theme
+
+    off = _FakeUser32(animate=0)
+    assert theme.windows_reduce_motion(off) is True
+    assert off.asked == theme.SPI_GETCLIENTAREAANIMATION
+    assert theme.windows_reduce_motion(_FakeUser32(animate=1)) is False
+
+
+def test_reduce_motion_unknown_means_animate():
+    from dualsense_health.ui import theme
+
+    assert theme.windows_reduce_motion(_FakeUser32(animate=0, ok=0)) is False  # the call failed
+
+    class Broken:
+        def SystemParametersInfoW(self, *a):  # noqa: N802
+            raise OSError("no user32")
+
+    assert theme.windows_reduce_motion(Broken()) is False
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the real Windows call")
+def test_reduce_motion_real_windows_call_answers():
+    from dualsense_health.ui import theme
+
+    assert theme.os_reduce_motion() in (True, False)

@@ -118,12 +118,34 @@ def save_mode(mode: str) -> None:
     settings.save("theme", mode)
 
 
+SPI_GETCLIENTAREAANIMATION = 0x1042
+
+
+def windows_reduce_motion(user32=None) -> bool:
+    """Windows' "Show animations in Windows" switch (Settings ▸ Ease of Access / Accessibility ▸ Display), the same
+    on Windows 10 and 11. Off means reduce motion. False when unknown."""
+    import ctypes
+
+    try:
+        if user32 is None:
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+        animate = ctypes.c_int(1)
+        if not user32.SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, ctypes.byref(animate), 0):
+            return False
+        return not animate.value
+    except Exception:  # noqa: BLE001 - no answer: animate as usual
+        return False
+
+
 def os_reduce_motion() -> bool:
-    """The operating system's own Reduce motion setting (macOS Accessibility ▸ Display). False when unknown."""
+    """The operating system's own Reduce motion setting (macOS Accessibility ▸ Display, Windows "Show animations").
+    False when unknown."""
     import sys
 
+    if sys.platform == "win32":
+        return windows_reduce_motion()
     if sys.platform != "darwin":
-        return False  # Windows: SPI_GETCLIENTAREAANIMATION, to do in the Windows phase
+        return False
     try:
         from AppKit import NSWorkspace
 
