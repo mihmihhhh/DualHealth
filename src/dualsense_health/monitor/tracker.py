@@ -32,6 +32,11 @@ from . import lease, power, settings
 
 IDLE_POLL_S = 3.0
 CHECK_S = 1.0  # how often to re-read the on/off setting and the app lease
+# Open but no usable report for this long = the half-working link (answers, sends nothing: §47, the app's NO_DATA),
+# a short-report-only Bluetooth link, or a handle that went quiet over sleep/resume. A DualSense streams without
+# pause while connected, so silence is never normal: close and reopen (§71). Reopening re-reads feature 0x05,
+# which is what switches a Bluetooth controller to the full report. No report = no recorder = nothing written.
+NO_DATA_S = 5.0
 
 
 class Tracker:
@@ -42,6 +47,8 @@ class Tracker:
         self.cid = "unknown"
         self.product_id = 0
         self._running = True
+        self._last_report = 0.0  # monotonic time of the last usable report (or of the open)
+        self.watchdog_reopens = 0
 
     def stop(self, *_a) -> None:
         self._running = False
@@ -57,6 +64,7 @@ class Tracker:
                 except OSError:
                     return False
                 self.dev = d
+                self._last_report = time.monotonic()  # the watchdog counts silence from the open
                 self.product_id = info["product_id"]
                 cid = self._identify(d, info)
                 if cid is None:  # never file history under a made-up id: it would split from the owner's record
@@ -115,11 +123,14 @@ class Tracker:
             except (OSError, ValueError):
                 self._close()  # unplugged / switched off: ends the battery run unless it comes back soon
                 return
-            if not r:
-                continue
-            off = 1 if r[0] == INPUT_USB else 2 if r[0] == INPUT_BT_FULL else None
+            off = (1 if r[0] == INPUT_USB else 2 if r[0] == INPUT_BT_FULL else None) if r else None
             if off is None or len(r) < off + 54:
+                if time.monotonic() - self._last_report > NO_DATA_S:
+                    self.watchdog_reopens += 1
+                    self._close()  # like an unplug: the battery run carries on if reports return within RESUME_S
+                    return
                 continue
+            self._last_report = time.monotonic()
             self._feed(r, off)
 
     def _feed(self, r, off: int, now: float | None = None) -> None:

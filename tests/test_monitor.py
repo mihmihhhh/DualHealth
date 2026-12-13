@@ -324,3 +324,107 @@ def test_tracker_main_opts_out_before_running(data, monkeypatch):
     monkeypatch.setattr(tracker.Tracker, "run", lambda self: order.append("run"))
     tracker.main([])
     assert order == ["opt-out", "run"]
+
+
+# ------------------------------------------------------------------------------------------ watchdog (§71)
+class _FakeDev:
+    """A HID handle: `reports` are returned one per read, then silence (an empty read after the timeout)."""
+
+    def __init__(self, reports=()):
+        self.reports, self.closed = list(reports), False
+
+    def read(self, size, timeout_ms):
+        if self.reports:
+            return list(self.reports.pop(0))
+        import time
+
+        time.sleep(min(timeout_ms, 20) / 1000)
+        return []
+
+    def close(self):
+        self.closed = True
+
+
+def _open_with(t, dev):
+    import time
+
+    t.dev, t._last_report = dev, time.monotonic()
+
+
+def test_watchdog_reopens_a_silent_controller(data, monkeypatch):
+    """Open but nothing arrives (the half-working link, a quiet handle after resume): close, so the loop reopens."""
+    import time
+
+    from dualsense_health.monitor import tracker as tr
+
+    monkeypatch.setattr(tr, "NO_DATA_S", 0.15)
+    t = _tracker(data)
+    dev = _FakeDev()
+    _open_with(t, dev)
+    t._drain(time.monotonic() + 1.0)
+    assert dev.closed and t.dev is None and t.watchdog_reopens == 1
+    assert t.store.minutes(t.cid) == [] and t.store.controllers() == []  # a silent link writes nothing
+
+
+def test_watchdog_never_trips_while_reports_flow(data, monkeypatch):
+    import time
+
+    from dualsense_health.monitor import tracker as tr
+
+    monkeypatch.setattr(tr, "NO_DATA_S", 0.15)
+    t = _tracker(data)
+    reports = [encode_usb(RawInput(), i % 256, int(i * 0.004 * 3e6)) for i in range(200)]
+
+    class Steady(_FakeDev):
+        def read(self, size, timeout_ms):
+            time.sleep(0.004)
+            return list(self.reports.pop(0)) if self.reports else []
+
+    dev = Steady(reports)
+    _open_with(t, dev)
+    t._drain(time.monotonic() + 0.6)
+    assert not dev.closed and t.watchdog_reopens == 0 and t.recorder.m.reports > 50
+    t._close()
+
+
+def test_watchdog_counts_short_reports_as_silence(data, monkeypatch):
+    """A Bluetooth link stuck on the short 0x01 report carries no sticks or battery: reopen (re-reads 0x05)."""
+    import time
+
+    from dualsense_health.monitor import tracker as tr
+
+    monkeypatch.setattr(tr, "NO_DATA_S", 0.15)
+    t = _tracker(data)
+
+    class Short(_FakeDev):
+        def read(self, size, timeout_ms):
+            time.sleep(0.015)
+            return [0x01] + [0x80] * 9  # the short Bluetooth report
+
+    dev = Short()
+    _open_with(t, dev)
+    t._drain(time.monotonic() + 1.0)
+    assert dev.closed and t.watchdog_reopens == 1
+
+
+def test_run_loop_reopens_after_the_watchdog(data, monkeypatch):
+    from dualsense_health.monitor import lease, settings
+    from dualsense_health.monitor import tracker as tr
+
+    monkeypatch.setattr(tr, "NO_DATA_S", 0.1)
+    monkeypatch.setattr(tr, "CHECK_S", 0.05)
+    monkeypatch.setattr(lease, "app_is_open", lambda **_k: False)
+    settings.save("background_tracking", True)
+    t = _tracker(data)
+    opens = []
+
+    def fake_open():
+        opens.append(1)
+        if len(opens) >= 3:
+            settings.save("background_tracking", False)  # enough: let the loop end
+        _open_with(t, _FakeDev())
+        return True
+
+    monkeypatch.setattr(t, "_open", fake_open)
+    t.run()
+    assert len(opens) >= 3 and t.watchdog_reopens >= 2
