@@ -801,8 +801,19 @@ def test_a_good_list_is_not_reread(stale_audio, monkeypatch):
 
 def test_mac_never_marks_the_list_stale(stale_audio, monkeypatch):
     hd = stale_audio
+    assert hd.REREAD_ON == {"win32"}  # one flag; the Mac session switches darwin on after testing a replug
     hd.devices_changed("darwin")
     assert hd._stale_since is None and not hd.starting()
+
+
+def test_the_reread_works_on_any_system_once_switched_on(stale_audio, monkeypatch):
+    hd = stale_audio
+    fake = _ListSd()
+    monkeypatch.setattr(hd, "sd", fake)
+    monkeypatch.setattr(hd, "REREAD_ON", frozenset({"win32", "darwin"}))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    hd.devices_changed("darwin")
+    assert hd.pick_device("max_output_channels", 4, 4) == 0 and fake.refreshes == 1
 
 
 def test_sound_still_starting_is_said_and_retried(stale_audio, monkeypatch):

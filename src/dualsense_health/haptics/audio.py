@@ -79,15 +79,18 @@ def ranked_devices(devices, hostapis, key: str, minimum: int, same_api_as: str =
 # the restart behind Undo, Cancel and the save check) its sound devices disappear, come back 8–12 s later than the
 # controller itself (owner's PC: HID back in 1.8 s) and are renumbered: the old list then opens nothing. So a USB
 # connect marks the list stale, and the next pick re-reads it if the controller's sound no longer checks out.
+# The re-read itself is platform-neutral. Switched on per system: macOS's PortAudio also enumerates once, so it may
+# need it too; the Mac session flips it on after testing a replug there (§77).
+REREAD_ON = frozenset({"win32"})
 STARTING_S = 20.0  # after a connect, "still starting" for this long; then the missing audio is reported as missing
 _stale_since: float | None = None
 _hooks: list[tuple[weakref.WeakMethod, weakref.WeakMethod]] = []
 
 
 def devices_changed(platform: str = sys.platform) -> None:
-    """The controller (re)connected over USB. Windows only: the Mac's list was never seen to go stale (to verify)."""
+    """The controller (re)connected over USB: on a system in REREAD_ON, the next pick re-checks the device list."""
     global _stale_since
-    if platform == "win32":
+    if platform in REREAD_ON:
         _stale_since = time.monotonic()
 
 
