@@ -331,10 +331,12 @@ def _reach_of(r) -> list[float] | None:
     return [clip((128 - mnx) / 128), clip((mxx - 128) / 127), clip((128 - mny) / 128), clip((mxy - 128) / 127)]
 
 
-def analyse(store: HistoryStore, cid: str, period: str = "30d", now: float | None = None) -> Summary:
-    """Summary of one controller over a period ('7d', '30d' or 'all'). Cheap enough for a worker thread."""
+def analyse(store: HistoryStore, cid: str, period: str = "30d", now: float | None = None,
+            since: float | None = None) -> Summary:
+    """Summary of one controller over a period ('7d', '30d' or 'all'), or from `since` (the known-issues record asks
+    "since it was fixed"). Cheap enough for a worker thread."""
     now = now if now is not None else time.time()
-    since = period_since(period, now)
+    since = max(period_since(period, now), since) if since is not None else period_since(period, now)
     skipped: list[int] = []
     s = Summary(cid, short_id(cid), period, since, now)
 

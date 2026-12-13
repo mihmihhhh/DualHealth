@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import sqlite3
 import statistics
+import threading
 import time
 from collections import deque
 
@@ -56,6 +57,8 @@ STICK_OUT = 40  # displacement from 128 that counts as "the stick was pushed"
 REST_BAND = 20
 SPIKE_JUMP = 100
 SPIKE_RETURN = 10
+ISSUES_FIRST_S = 300  # the known-issues record is brought up to date 5 min after recording starts…
+ISSUES_EVERY_S = 3600  # …then hourly (health/issues.sync_history), on its own thread: reading never pauses
 MAX_TRIES = 5  # a write that fails this often (e.g. a bad row) is dropped so it can't block the rest
 ACC_PER_G = 8192
 IMPACT_HI = (0x70, 0x8F)  # accel high byte for |raw| ≥ 28672 ≈ 3.5 g: a cheap per-report test
@@ -116,6 +119,8 @@ class HealthRecorder:
                  now: float | None = None) -> None:
         now = now or time.time()
         self.store, self.cid, self.transport = store, cid, transport
+        self._issues_at = (now or time.time()) + ISSUES_FIRST_S
+        self._issues_thread: threading.Thread | None = None
         store.touch_controller(cid, product_id, now)
         self.session = store.begin_session(cid, source, transport, now)
         self.battery = BatteryTracker(store, cid, transport, now)
@@ -405,10 +410,36 @@ class HealthRecorder:
         if self.m.reports:
             self._write(self.store.add_minute, self.cid, self.session, now, self.m.as_dict(self.transport))
         self.m = _Minute()
+        if now >= self._issues_at:
+            self._issues_at = now + ISSUES_EVERY_S
+            self.sync_issues(now)
         try:
             self.battery.heartbeat(now)
         except sqlite3.Error:
             self.write_errors += 1
+
+    def sync_issues(self, now: float | None = None) -> threading.Thread | None:
+        """Bring this controller's known issues in line with History's verdicts, on a thread of its own (the
+        analysis reads up to 30 days: never on the thread that reads the controller). Never raises."""
+        if self._issues_thread is not None and self._issues_thread.is_alive():
+            return None  # the last one is still running
+
+        def run() -> None:
+            from . import issues
+
+            try:
+                issues.sync_history(self.store, self.cid, now)
+            except Exception:  # noqa: BLE001 - a health log must never stop the recording
+                pass
+            finally:
+                try:
+                    self.store.close()  # this thread's own connection
+                except Exception:  # noqa: BLE001
+                    pass
+
+        self._issues_thread = threading.Thread(target=run, name="issues-sync", daemon=True)
+        self._issues_thread.start()
+        return self._issues_thread
 
     def close(self, handover: bool = False, now: float | None = None) -> None:
         now = now or time.time()
