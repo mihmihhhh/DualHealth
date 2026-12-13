@@ -3598,7 +3598,124 @@ Screenshots: `<local media folder>/ux-fixes/menu/`.
 - Tests updated: `test_fix_sticks_round` checks centred + "only shrinks, never pushed down"; one-place-for-the-
   instruction is now measured relative to the dials.
 
-## 75. Windows 10, USB parity (checklist 7B, owner's controller, 2026-12-13)
+### §32.17 addendum (s33): relief "scratches" were cutter UVs, fixed post-export
+The v10 `_paddle_relief` boolean faces inherit the cutter's UVs (~600x the paddle texel density, whole-atlas span), so
+three.js squeezes the white-shell albedo + normal map into streaks and the exported TANGENTs are garbage. Not z-fight,
+not normals, not original grain (orig paddle albedo uniform [38,38,48]). Fix = work/s33/fixuv.py on the exported GLB:
+planar-project relief-only vertices into one uniform paddle patch of the same atlas (same material, colourway-safe) and
+recompute tangents. Rule: any boolean that adds VISIBLE faces must set their UVs (project from the source surface or a
+uniform patch) and the tangents; check with uv-density ratio new/old faces (must be ~0.05-5, not 1e5).
+
+### 32.18 Controller light profiles: engine + viewer + demos (session 34, 2026-12-13, Opus subagent)
+Owner: "add these options, since this will all be in the app for the person to decide and test." Integration
+note for the app session: **docs/3d/LIGHT_PROFILES.md** (API, per-tick OutputState mapping, send rates,
+lightbar_setup once per connection, persistence, what needs a real controller).
+- **Engine** `src/dualsense_health/lights/profiles.py` (pure, deterministic): `evaluate(profile, t) -> LightFrame`
+  (lightbar_rgb, player_leds_mask, player_brightness_level 0..2, mute_led 0/1/2); `LightFrame.output_fields()` ->
+  OutputState kwargs; `LightDriver` (rate-gated + dedup), `frame_rate_hint` (0 static / 30 slow smooth / 60 edges);
+  to_dict/from_dict with validation. Lightbar: steady, breathe, pulse, blink (duty, 2-colour alternate), cycle
+  (hue or colour list), fade_out, off. Player LEDs: static mask, player 1-5, all_on, off, sweep, blink + low/medium/
+  high. Mute: off/on/pulse. Presets: ps5_default, pairing, charging, low_battery, rainbow, stealth, sunset, focus,
+  ps5_player_2/3/4 (basis per preset in the note).
+- **Player masks** from Linux hid-playstation `dualsense_set_player_leds()`: P1 00100, P2 01010, P3 10101,
+  P4 11011, P5 11111 (symmetric: unaffected by the §33.4 bit-order assumption).
+- **Brightness byte** (byte 42): 0 high / 1 medium / 2 low per community drivers: UNVERIFIED, isolated in
+  `PLAYER_BRIGHTNESS_BYTES`.
+- **Payload** (state.py): + `player_brightness` (0..2, default 2) and `light_anim` (animation stream: no cross-fade).
+  `StateAdapter.light_anim`, `widget.update_from(..., light_anim=)`.
+- **Viewer**: lights.js `Light.set(c, instant)` for animation streams (a blink stays a blink; user colour changes
+  keep the 150 ms fade), `LED_LEVELS = [0.18, 0.45, 1.0]` (estimate). rig.js: `SmoothAnalog` no longer keeps the
+  loop at full rate for renderLag after a payload whose analog values didn't change (`Track.changes`): before it,
+  any payload stream (e.g. a 30 Hz breathe) rendered at 60 fps. Measured (native demo): static 0 fps; breathe 30 Hz
+  send -> 21.7 fps; sunset cycle 19.7; 3 Hz blink 5.9 (edges only); pulse 28.8 (before the rig fix: 60 / 59.3 /
+  27.8 / 56.6).
+- **Native demo**: G / Shift+G presets, V lightbar mode, B LED brightness, O off; `--light-preset`,
+  `--cycle-light-presets`, `--light-profiles-record`, `--light-profiles-shots` (demo_light_profiles.py).
+- **Web demo** (work/play_v10): "Controller lights" panel (preset, colour, mode, speed, LED preset, 5-bit custom mask,
+  brightness, mute; collapsible), `js/lightprofiles.js` = demo-only JS port; `test_js_parity` runs it under node
+  (every preset + mode variant, 428 instants each: masks/levels exact, RGB within ±1). lights.js/rig.js re-copied.
+- Evidence: <local media folder>/dualsense3d/lights_v10/ (light_profiles_cycle.mp4 + .json, record.log, stills/
+  player_leds_sheet.png, web/*.png). Model untouched (157,221 tris incl. non-indexed; web counter 149,856 indexed).
+
+### 32.19 Final optimisation check + package clean-up + implementation package (session 35)
+Package clean-up + final perf gate + implementation package (session 35, 2026-12-13, Opus subagent). Backup GLBs (v1-v9c, sdf_v0, _v6_candidate, _v6g_test; 8 tracked, 6 untracked) moved to ~/side-projects/dualsense-3d-src/archive/model_backups/ (README); demo.py/demo_lights.py/demo_light_profiles.py moved to src/dualsense_health_dev/view3d/ (not shipped; run: uv run python -m dualsense_health_dev.view3d.demo, new --final [JSON] --soak S gate). Wheel 209.2 MB -> 15.9 MB (sdist 209.2 -> 15.8), only dualsense.glb + CREDITS.md ship; no reference/, media, pycache or dev package. New test test_view3d_release::test_package_ships_only_what_the_3d_view_needs. Tests: 214 passed (view3d_* + light_profiles + audio_lights). Perf numbers: docs/handoff/DUALSENSE_3D_PACKAGE.md section 5 (raw: ~/side-projects/dualsense-3d-src/work/perf_final_20261213). Playable demo: JS/colourways/vendor byte-identical to the app, label -> v10f, launcher serves sha 7ff011cd; Playwright re-check NOT run (playwright module not installed in any reachable Python). Package: docs/handoff/DUALSENSE_3D_PACKAGE.md (+ README), copy <local media folder>/dualsense3d/DUALSENSE_3D_PACKAGE.md. Nothing committed: the app session commits the moves (package section 10). No pyproject change needed.
+
+## 75. UX exploration and its fixes (2026-12-13, evening)
+Report: `docs/ux-explore-2026-12-13.md`. Every page and flow was explored at 4 sizes in both themes: 33 findings
+(P1 2, P2 16, P3 15), no crashes, no tracebacks, no Qt warnings. Fixed in parallel by three helpers (brief:
+`notes-incoming/BRIEF-explore.md`; per-finding detail: `notes-incoming/explore-shell.md`, `explore-flows.md`,
+`explore-pages.md`):
+- **P1:**
+  - Help answers scroll into view; the USB/Bluetooth answer is a third shorter.
+  - A steady stick that rests off centre says "Steady · rests 5 % low" with a pointer to Fix (it used to say
+    "Drift · good"), the same line the Overview chip uses (2.5 %).
+- **Frame:**
+  - The action row is centred at the bottom; the menu label and list are centred.
+  - ACCENT is neutral ink everywhere (only GOOD/WATCH/BAD keep colour).
+  - One message pill (toast + hold cue).
+  - L1/R1 from Help/Settings go to History/Overview.
+  - Ctrl+1–9 = Overview…Help, Ctrl+, = Settings.
+  - The offline/PS4 veil and the registration sheet fully hide the page.
+  - Auto-scale from 1.25 on QHD, never on top of OS scaling.
+- **Pages:**
+  - One quiet idle line under each hero; no reserved top line.
+  - Haptics capsules labelled and filled live.
+  - Triggers: bigger glyphs, reserved rows, "start point".
+  - History: a centred 1100 px page with each dot fixed to its text; Export at the end of the page.
+  - Checkup result: "Grade A · 2 skipped".
+  - Buttons: one column; the parts still to press pulse and show their name on hover.
+  - Touch: a tilt dial beside the pad.
+- **Flows:**
+  - Card button rows centred as a group; the "Temporary" badge is gone (the footnote says it).
+  - Help/Settings centred vertically.
+  - Volume folded into the Sounds/Music rows; "Show data folder".
+  - Help reordered by need.
+  - Shorter wording; the wrong-flick message names both sticks.
+- **Sound & light** (#17) was not touched: a ready note for the Windows session is in `explore-pages.md`.
+
+## 76. Owner's polish before the 3D session (2026-12-13, late)
+- **Hover is visible.** Secondary pills fill with a soft tint and their outline turns to ink; primary pills get a
+  soft halo. Menu rows get a clear tint.
+- **Sticks "focus" kept.** The owner liked the dials stepping back when a fix card opens, so it's kept on purpose.
+  - At rest the dials are as big as the window allows.
+  - Opening a card shrinks them smoothly (`_focus` 0→1, animated); closing it restores them exactly.
+  - This replaces explore #6's "never change size".
+- **Background lines** are a bit more present (alpha ~0.085–0.09, was 0.04–0.05), still neutral and subtle (PS3
+  waves).
+- **Page list is frosted glass.** It grabs the page behind as it opens, blurs it (repeated smooth down-scaling) and
+  adds a translucent veil, a sheen and a fine edge. There is no solid colour any more.
+- **Overview "Signal … Hz" is calm.**
+  - The rate is smoothed (EMA), rounded to 10 Hz (5 under 100), and changes at most every 2 s; a state change shows
+    at once.
+  - The healthy threshold depends on the link: USB > 200, Bluetooth > 40.
+
+## 77. Hand-over to the 3D session (next session starts fresh)
+State of the app on `main` at this point:
+- §56–§76 cover everything since the Mac phase. The Windows work is on the `windows-phase` branch: USB parity done
+  on Windows 10, Bluetooth in progress, 690 reports/s. It merges `main` regularly and renumbers its notes after §77.
+- The 3D package is ready: `docs/handoff/DUALSENSE_3D_PACKAGE.md`, from the 3D session, which owns `ui/view3d/` and
+  the light profiles in `src/dualsense_health/lights/`.
+  - The Overview orbit (`widgets/glyphs.OrbitView`) is the placeholder the 3D view replaces.
+  - Keep its slot behaviour: the status chips stay centred under it, and nothing re-flows while a Checkup runs.
+- Design rules to keep:
+  - minimal, centred, symmetric;
+  - one dropdown for navigation;
+  - no hint text;
+  - neutral ink, colour only for status;
+  - one quiet idle line under each hero;
+  - action row centred at the bottom;
+  - nothing jumps; messages fade;
+  - plain words (good · worth a look · needs attention · retest);
+  - text with room to breathe (`prose()`).
+- Tools to check work: `tools/centre_check.py` (centring), `tools/frame_bench.py` (fps), `tools/screens.py`,
+  `tools/platform_check.py`.
+- Open items:
+  - The Sound & light note goes to the Windows session (#17).
+  - Audio device re-read after a controller restart: verify on the Mac (Windows already re-reads).
+  - Windows: Bluetooth speaker, range calibration over Bluetooth, background measurements (7D), games (F),
+    packaging.
+
+## 78. Windows 10, USB parity (checklist 7B, owner's controller, 2026-12-13)
 (§72 is the Mac session's hands-on feedback fixes.) Owner's white CFI-ZCT1W on the cable, Steam and DSX fully
 closed, everything run **as the owner's normal user** (checked: not elevated; started through Explorer from the
 agent's elevated terminal). The hands-off checks were run by the agent: the real app driven from a script, or the
@@ -3651,7 +3768,7 @@ that starts audio runs inside `audio_thread()`.
 - Windows-only fixes from this session: §70, §71 and above. Mac suite on the branch: 778 passed; the one real
   failure (ULONG is 8 bytes on macOS) fixed with fixed-size fields.
 
-## 76. libopus on Windows (owner's OK, 2026-12-13)
+## 79. libopus on Windows (owner's OK, 2026-12-13)
 For the speaker over Bluetooth (§50) Windows needs its own libopus. Owner's rules: no vcpkg or VS build tools; a
 prebuilt 64-bit build from a reputable packager of the official source; check version and hash; licence in CREDITS.
 - Both candidates ship the latest upstream, **Opus 1.6.1** (Xiph, released 2026-01-14): conda-forge `libopus`
@@ -3663,7 +3780,7 @@ prebuilt 64-bit build from a reputable packager of the official source; check ve
 - No code change: `bt_audio` already looks in `native/` for `libopus-0.dll`; the PyInstaller spec ships `native/`
   (a test runs its `package_files()`). Platform check: "✓ libopus (Bluetooth speaker): found".
 
-## 77. Windows audit and stress, before Bluetooth (2026-12-13)
+## 80. Windows audit and stress, before Bluetooth (2026-12-13)
 Owner: "audit everything, stress test it to see if Windows fails on things the Mac didn't, create traps; if all is
 okay and the calibration is stable, move on to Bluetooth." Everything run as the owner's normal user, controller on
 USB, flat and hands off.
@@ -3714,12 +3831,12 @@ vibration mode is fixed by the firmware. The IMU sits nearer the left motor and 
 controller lies (§28.3). Verdict "good" (13–16× resting) on a hard flat table, twice. The old-code run said
 "worth a look" only because the rest was noisy (11 mg vs 4–5): the §72 rest-quality gap.
 
-## 78. Windows 10, Bluetooth (checklist 7C, owner's controller, 2026-12-13)
+## 81. Windows 10, Bluetooth (checklist 7C, owner's controller, 2026-12-13)
 Paired with the in-app Windows 10 steps (`troubleshoot.connection.pairing_steps`, verbatim). App and tools run as
 the normal user; Steam and DSX closed. The full test suite ran in the background during these checks, so timing
 numbers here are provisional (re-measured on a quiet PC in 7D).
 
-| | Windows 10, Bluetooth | Windows USB (§75) | Mac Bluetooth |
+| | Windows 10, Bluetooth | Windows USB (§78) | Mac Bluetooth |
 |---|---|---|---|
 | Report | 0x31, 78 bytes, all distinct (no repeats, sequence steps all 1) | 0x01 | 0x31 |
 | Reports / s | **~690**, 0 lost (app's LinkStats: 697/s) | 250 | ~66 |
@@ -3769,7 +3886,7 @@ buzzing, and the controller stops them by itself **~5 s** after the last report 
 - **Corner wizard:** a stick pushed the wrong way on purpose → the warning appeared (§72 fix confirmed). Results
   twice: left 0.8 %, right 1.6 % (the right didn't improve; "7.5 % off" before once = a thumb still on it). Worse
   than the saved calibration (Checkups "centred" both), so **Undo**; calibration == saved after. Keep → save →
-  verify was already proven with Centre from flicks (§75), same save code. Once the wizard card vanished without a
+  verify was already proven with Centre from flicks (§78), same save code. Once the wizard card vanished without a
   Keep (calibration == saved); not reproduced with a 2 s screen capture running.
 - **Range calibration → bug found and fixed.** Still moving the sticks when the circling ended, the automatic
   re-centre averaged the moving thumbs in (only its last 0.4 s had to be still), wrote centres off by up to 700
@@ -3829,12 +3946,18 @@ same full report, nothing lost; the app window costs ~1.4 % of the PC at that ra
 ### Bluetooth lost count and checklist D (2026-12-13)
 History logged ~150,000 lost a minute out of ~37,000 received for one fresh Bluetooth link (20:18–20:19). The 4-bit
 counter is unwrapped with the controller's clock; at Windows' ~690/s, 16 reports are only 23 ms, and a controller
-clock that leaps ahead was read as hundreds of losses. Now (recorder._bt_unwrap, internals.link_check) a jump is only
-unwrapped when it is 100 ms+ AND the computer's own clock agrees that much time passed; the learnt spacing can't go
-under 0.5 ms. The Mac (16 reports ≈ 240 ms) keeps its 16-lost unwrap. The two bad minutes in the owner's History were
+clock that leaps ahead was read as hundreds of losses. Now (recorder._bt_step/_bt_unwrap, internals.link_check) a jump is only
+unwrapped when it is 100 ms+ AND, over the session, the controller's clock hasn't run more than 0.1 s ahead of the
+computer's (a running, slowly decaying total; a single step's computer time can't be used: a reader that fell behind
+reads a backlog in one burst, the Mac's throttled-tracker case, and a per-step check missed real losses there, caught
+by test_losing_16_bluetooth_reports_in_a_row_is_still_counted after the merge). The learnt spacing can't go under
+0.5 ms. The Mac (16 reports ≈ 240 ms) keeps its 16-lost unwrap. The two bad minutes in the owner's History were
 set to 0 lost (backup: history-backup-before-bt-fix-2026-12-13.sqlite beside it).
 Checklist D done: hand-overs 0–1 s with no gap and one battery run; login start proven by running the Run-key command
 as the normal user (the owner preferred not to sign out); tracker over Bluetooth 3 min: 116,200 reports, 2 lost.
 Gotcha for tools: `control.stop()` is the Settings switch turned OFF (it clears the setting and the login item); to
 restart a tracker, call `control.start()` afterwards.
+UI note from the merge (for the UI pass, 7G): on Windows the menu pills' "⌃" (Audio ⌃, Lights ⌃) draws as an empty
+box, though the same font draws it in a plain painter; pre-existing. Main reintroduced ✕ ○ in the Settings row and the
+Help hint; the Windows branch keeps the words (Cross, Circle) from 684ffd2 (the app's fonts lack those symbols).
 

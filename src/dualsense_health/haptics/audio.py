@@ -26,7 +26,7 @@ COINIT_APARTMENTTHREADED = 0x2
 def audio_thread(platform: str = sys.platform, ole32=None):
     """Wrap the body of any thread of ours that opens or starts an audio stream. On Windows a WASAPI stream only
     starts on a thread with COM set up: PortAudio sets up its own threads but not ours, so starting one from a worker
-    failed with "Unanticipated host error" (the speaker → mic check, §75). Nothing happens on other systems."""
+    failed with "Unanticipated host error" (the speaker → mic check, §78). Nothing happens on other systems."""
     if platform != "win32":
         yield
         return
@@ -74,13 +74,13 @@ def ranked_devices(devices, hostapis, key: str, minimum: int, same_api_as: str =
     return sorted(found, key=rank)  # stable: equal ranks keep the system's order
 
 
-# ------------------------------------------------------------------------------------ the device list goes stale (§77)
+# ------------------------------------------------------------------------------------ the device list goes stale (§80)
 # PortAudio lists the sound devices once. On Windows, every time the controller (re)connects over USB (a replug, or
 # the restart behind Undo, Cancel and the save check) its sound devices disappear, come back 8–12 s later than the
 # controller itself (owner's PC: HID back in 1.8 s) and are renumbered: the old list then opens nothing. So a USB
 # connect marks the list stale, and the next pick re-reads it if the controller's sound no longer checks out.
 # The re-read itself is platform-neutral. Switched on per system: macOS's PortAudio also enumerates once, so it may
-# need it too; the Mac session flips it on after testing a replug there (§77).
+# need it too; the Mac session flips it on after testing a replug there (§80).
 REREAD_ON = frozenset({"win32"})
 STARTING_S = 20.0  # after a connect, "still starting" for this long; then the missing audio is reported as missing
 _stale_since: float | None = None

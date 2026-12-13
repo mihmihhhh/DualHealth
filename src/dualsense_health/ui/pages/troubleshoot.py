@@ -20,12 +20,13 @@ from ..design import Pill, ask, fade_in, focus_ring, mix, note_focus
 from ..hub import ControllerHub
 from ..keys import key_text
 from .common import hint, label, verdict_badge
-from .faq import Faq
+from .faq import Faq, reveal_in_scroll
 from .games_check import FLASH_MS, GamesCheck, StateRow, flash, help_prose, set_help_prose, stop_flash
 
 CHARGE_TEST_S = 15
 RESTART_WAIT_MS = 20000  # after this long without the controller coming back, say what to try
 NEEDS_CONTROLLER = "Connect a controller to use this."
+ROW_H, ROW_GAP, COL_PAD = 64, 10, 18  # a row's height, the gap between rows, the column's top/bottom margin
 
 
 class Row(QWidget):
@@ -37,7 +38,7 @@ class Row(QWidget):
         super().__init__()
         self.title, self.subtitle, self.open = title, subtitle, False
         self._hover = 0.0
-        self.setFixedHeight(64)
+        self.setFixedHeight(ROW_H)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)  # every problem can be opened from the keyboard
         self.setAccessibleName(title)
@@ -109,13 +110,24 @@ class TroubleshootPage(QWidget):
         body = QWidget()
         scroll.setWidget(body)
         outer.addWidget(scroll)
-        centre = QHBoxLayout(body)
+        self.scroll = scroll
+        # the column sits in the vertical middle when it fits, and the page scrolls only when it doesn't (UX explore
+        # #12). The space above is worked out from the CLOSED list, so opening a row never shifts the rows above it.
+        body_lay = QVBoxLayout(body)
+        body_lay.setContentsMargins(0, 0, 0, 0)
+        body_lay.setSpacing(0)
+        self.pad = QWidget()
+        self.pad.setFixedHeight(0)
+        body_lay.addWidget(self.pad)
+        centre = QHBoxLayout()
+        body_lay.addLayout(centre)
+        body_lay.addStretch(1)
         centre.addStretch(1)
         col_w = QWidget()
         col_w.setFixedWidth(640)
         col = QVBoxLayout(col_w)
-        col.setContentsMargins(0, 18, 0, 18)
-        col.setSpacing(10)
+        col.setContentsMargins(0, COL_PAD, 0, COL_PAD)
+        col.setSpacing(ROW_GAP)
         centre.addWidget(col_w)
         centre.addStretch(1)
         self._rows: list[tuple[Row, QWidget]] = []
@@ -141,15 +153,8 @@ class TroubleshootPage(QWidget):
             return b
 
         # 0 — the simplest test of all: does this computer, and do its games, see it? (§45)
-        c0 = section("Will games see it?", "Check this computer and your games recognise the controller")
-        self.games = GamesCheck(hub)
-        c0.addWidget(self.games)
-
-        # 0b — questions people ask (§48); the USB/Bluetooth comparison lives inside one answer
-        cq = section("Questions", "Calibration, drift, triggers, haptics, Bluetooth, games, and more")
-        self.faq = Faq(hub)
-        cq.addWidget(self.faq)
-
+        # Order = how often people need it (UX explore #28): Won't connect, Questions, Reset, Restart, Battery, then the
+        # niche "Will games see it?"
         # 1 — connection: the check lives in its row, not in the page corner (UX audit P3-7)
         c1 = section("Won't connect", "Not detected, blocked by another app, or no data")
         self.conn_btn = action("Check connection")
@@ -162,6 +167,11 @@ class TroubleshootPage(QWidget):
         c1.addWidget(self.conn_steps)
         self._conn_row = self._rows[-1][0]
         self._conn_content = self._rows[-1][1]
+
+        # 1b — questions people ask (§48); the USB/Bluetooth comparison lives inside one answer
+        cq = section("Questions", "Calibration, drift, triggers, haptics, Bluetooth, games, and more")
+        self.faq = Faq(hub)
+        cq.addWidget(self.faq)
 
         # 2 — stuck outputs
         c2 = section("Triggers stay stiff, or it keeps vibrating", "A game or app crashed and left an effect on")
@@ -200,6 +210,11 @@ class TroubleshootPage(QWidget):
         self.charge_detail = help_prose("", "muted", 560)
         c4.addWidget(self.charge_detail)
 
+        # 4b — the simplest test of all, but needed least: does this computer, and do its games, see it? (§45)
+        c0 = section("Will games see it?", "Check this computer and your games recognise the controller")
+        self.games = GamesCheck(hub)
+        c0.addWidget(self.games)
+
         # 5 — everything else lives on its own page
         c5 = section("Drift, buttons, triggers, vibration or touchpad", "Go to the right test")
         links = QHBoxLayout()
@@ -210,13 +225,12 @@ class TroubleshootPage(QWidget):
             links.addWidget(b)
         links.addStretch(1)
         c5.addLayout(links)
-        col.addStretch(1)
 
         # no page-corner action any more: each row has its own (UX audit P3-7). main_window reads `page.actions`, and
         # QWidget has a method of that name, so an empty widget has to stand in for "none".
         self.actions = QWidget()
         # the shortcut reference lives here, where people look for help (UX audit P2-16, N-14)
-        self.hint = hint(key_text("Ctrl+1–8 pages · Ctrl+, Settings · Esc cancels") +
+        self.hint = hint(key_text("Ctrl+1–9 pages · Ctrl+, Settings · Esc cancels") +
                          "\nController: L1/R1 pages · Cross selects · Circle goes back")
 
         self.conn_btn.clicked.connect(self.run_connection_check)
@@ -262,13 +276,26 @@ class TroubleshootPage(QWidget):
             fade_in(content)
             if row is self._conn_row:
                 self.run_connection_check()
+            QTimer.singleShot(0, lambda: reveal_in_scroll(self, row, content))  # never opens below the fold
 
     def shutdown(self) -> None:
         self.games.stop()
 
+    def _fit_pad(self) -> None:
+        """Half of what the closed list leaves free; none when it doesn't fit (then the page scrolls)."""
+        closed = ROW_H * len(self._rows) + ROW_GAP * (len(self._rows) - 1) + 2 * COL_PAD
+        pad = max(0, (self.scroll.viewport().height() - closed) // 2)
+        if self.pad.height() != pad:
+            self.pad.setFixedHeight(pad)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._fit_pad()
+
     def showEvent(self, e) -> None:  # noqa: N802
         """A one-off message belongs to the visit that made it (brief rule 4)."""
         super().showEvent(e)
+        self._fit_pad()
         if not self._restarting:
             for lab in (self.reset_result, self.restart_result):
                 stop_flash(lab)

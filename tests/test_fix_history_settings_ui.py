@@ -94,7 +94,7 @@ def test_settings_has_no_second_dark_switch(driver):
 
 def test_tracking_state_lives_in_the_tracking_row(driver):
     _max, page = scroll_range(driver(), "Settings")
-    assert "Background tracking is off" in page.track_status.text()
+    assert page.track_status.text() == ""  # off says it once, on the switch (UX explore #26: no second sentence)
     assert page.track_row.isAncestorOf(page.track_status)  # not a separate line at the bottom (P3-8)
     assert page.status.text() == ""  # nothing else is shown until Delete history says something
 

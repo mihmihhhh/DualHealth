@@ -145,7 +145,8 @@ class AmbientStage(QWidget):
                      + amp * 0.45 * math.sin(x / w * 5.1 * math.pi - ph * 1.3))
                 path.moveTo(x, y) if s == 0 else path.lineTo(x, y)
             col = QColor(theme.TEXT)  # neutral ink, no blue: the ribbon is the one quiet movement left
-            col.setAlphaF(((0.04 if dark else 0.05) + 0.01 * math.sin(t * 0.5 + k)) * pres)
+            # a touch more present than before (owner: "a bit more noticeable, not strong", like the PS3 waves)
+            col.setAlphaF(((0.085 if dark else 0.09) + 0.02 * math.sin(t * 0.5 + k)) * pres)
             p.setPen(QPen(col, 1.0))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPath(path)

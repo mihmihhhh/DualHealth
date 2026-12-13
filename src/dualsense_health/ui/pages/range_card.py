@@ -23,7 +23,7 @@ from ..design import Pill, ask, fade_out
 from ..hub import ControllerHub
 from .common import Card, clear_badge, verdict_badge
 from .fine_centre import FineCentreRunner
-from .flow_fx import button_row, hide_fade, reserve, show_fade
+from .flow_fx import STEP_CSS, button_row, footer, hide_fade, reserve, show_fade
 from .persist import PersistCheck
 
 # dualshock-tools counts a sector above 0.80, but then a stick that stops short (the case this fixes; the owner's
@@ -69,19 +69,19 @@ class RangeCard(Card):
         intro.setObjectName("muted")
         intro.setWordWrap(True)
         self.setToolTip(intro.text())
-        self.lay.setSpacing(8)
+        self.lay.setSpacing(5)
         self.step = QLabel("")
         self.step.setWordWrap(True)
         self.step.setObjectName("instruction")
         self.step.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
-        # two lines of room, so a longer sentence never pushes the rest down (UX audit P2-2)
-        self.step.setMinimumHeight(2 * self.step.fontMetrics().lineSpacing() + 4)
+        self.step.setStyleSheet(STEP_CSS)  # one step down from the page's instruction size (UX explore #22)
+        # one line of room (the sentences are short now); a longer one grows into the page's bottom margin
+        self.step.setMinimumHeight(self.step.fontMetrics().lineSpacing() + 4)
         self.lay.addWidget(self.step)
         # said on the card, not only in a tooltip (UX audit P2-1)
         self.note = QLabel("Temporary until you press Keep. Unplugging undoes it.")
         self.note.setObjectName("faint")
         self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lay.addWidget(self.note)
         # progress and result share one cell: the bars while circling, the numbers afterwards, nothing moves (P2-2).
         # Each bar has its own label ("Left · 2 of 4 circles"): the theme's bars are bare 2 px lines with no text
         # (UX audit P2-7).
@@ -129,10 +129,11 @@ class RangeCard(Card):
         self.cancel_btn.setObjectName("secondary")
         self.cancel_btn.clicked.connect(self.cancel)
         self.cancel_btn.hide()
-        self.lay.addLayout(button_row(self.go, [self.cancel_btn, self.undo], [self.keep, self.badge]))
+        self.lay.addWidget(button_row(self.cancel_btn, self.undo, self.go, self.keep))  # one centred group (#7)
+        self.lay.addWidget(footer(self.note, self.badge))
         self.keep.hide()
         self.undo.hide()
-        reserve(self.note, self.keep, self.undo, self.cancel_btn, self.badge)  # appear by opacity, move nothing
+        reserve(self.note, self.badge)  # the footnote's place never moves
         self.go.clicked.connect(self.advance)
         self.keep.clicked.connect(self.make_permanent)
         self.undo.clicked.connect(self.revert)
@@ -156,8 +157,7 @@ class RangeCard(Card):
     def set_compact(self, on: bool) -> None:
         """Short windows: one line of room for the step instead of two, tighter gaps (UX audit P2-2: the card must
         fit the page's fixed slot instead of running under the bottom bar)."""
-        self.step.setMinimumHeight((1 if on else 2) * self.step.fontMetrics().lineSpacing() + 4)
-        self.lay.setSpacing(6 if on else 8)
+        self.lay.setSpacing(3 if on else 5)
 
     def _style_bars(self) -> None:
         """Readable bars: the theme's are a bare 2 px line. Colours are read now, so a theme switch is followed."""
@@ -213,7 +213,7 @@ class RangeCard(Card):
         self._reset_tracking()
         if before:
             self.step.setText("Now circle both sticks once more, to compare.")
-        else:  # the re-centre gave up and put its starting values back (§78): say so, then carry on
+        else:  # the re-centre gave up and put its starting values back (§81): say so, then carry on
             self._recentre_note = " " + RECENTRE_SKIPPED
             self.step.setText(RECENTRE_SKIPPED + " Now circle both sticks once more, to compare.")
         self.timer.start(100)
@@ -361,7 +361,7 @@ class RangeCard(Card):
             self.step.setText("Range fixed. Keep it?" if full else "Range better, not full yet. Keep it, or try again.")
         else:
             self.step.setText("No improvement. Undo, then circle more slowly.")
-        verdict_badge(self.badge, "good" if ok else "watch", "Temporary: lost on unplug" if ok else "Not improved")
+        clear_badge(self.badge)  # the step line and the footnote say it all (UX explore #7)
         # the suggested answer is the filled pill: Keep after a good result, Undo after a worse one
         self.keep.setObjectName("" if ok else "secondary")
         self.undo.setObjectName("secondary" if ok else "")

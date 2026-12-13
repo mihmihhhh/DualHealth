@@ -42,7 +42,7 @@ class Watcher:
         return self
 
     def stop(self) -> None:
-        """Close the window and end its thread. Never raises: it runs in the tracker's cleanup (§77)."""
+        """Close the window and end its thread. Never raises: it runs in the tracker's cleanup (§80)."""
         try:
             if self.hwnd:
                 import ctypes

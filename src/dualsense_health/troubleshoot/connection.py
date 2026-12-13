@@ -33,7 +33,7 @@ def pairing_steps() -> str:
             "2. Hold PS and Create together until the lightbar flashes quickly.\n"
             f"3. Open {where} and pick 'DualSense Wireless Controller'.\n"
             "4. Turn it off once (hold PS 10 seconds), then press PS. Now it remembers this computer.\n\n"
-            # §78: a pairing is only stored by a normal power-off; a restart before that sent it back to the Mac
+            # §81: a pairing is only stored by a normal power-off; a restart before that sent it back to the Mac
             "The controller reconnects only to the last computer it was paired with. To switch computers, pair "
             "again.")
 

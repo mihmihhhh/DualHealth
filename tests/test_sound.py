@@ -189,7 +189,7 @@ def test_ctrl_m_silences_everything_and_settings_follow(tmp_path, monkeypatch):
 
 def test_never_falls_back_to_a_windows_alias_that_follows_the_default(monkeypatch):
     """Windows made the controller its default speaker: the fallback took "Microsoft Sound Mapper" (first in the
-    list), which plays wherever the default is, i.e. on the controller (§78). Same for DirectSound's alias."""
+    list), which plays wherever the default is, i.e. on the controller (§81). Same for DirectSound's alias."""
     import sounddevice as sd
 
     devices = [{"name": "Microsoft Sound Mapper - Output", "max_output_channels": 2},

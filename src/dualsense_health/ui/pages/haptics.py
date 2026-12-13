@@ -7,7 +7,7 @@ import math
 import time
 
 from PySide6.QtCore import QPointF, QPropertyAnimation, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ...diagnostics import cause as cz
@@ -18,13 +18,14 @@ from ...protocol.output_report import OutputState
 from .. import theme
 from ..design import Chip, Pill, StepDots, glow
 from ..hub import ControllerHub
-from .common import actions_bar, hint, menu_pill, prose, set_prose, verdict_badge, why
+from .common import actions_bar, menu_pill, prose, set_prose, status_slot, verdict_badge, why
 
 RUMBLE = 200
 STEP_S = 0.9
 RAMP_UP_MS = 200  # rumble eases in and out instead of slamming to 200/255 at once (UX audit P2-19)
 RAMP_DOWN_MS = 150
 RAMP_TICK_MS = 25
+IDLE_LINE = "Put it on a table, then Check actuators"
 FLASH_MS = 6000  # a one-off status message stays this long (UX audit P2-4)
 
 
@@ -34,8 +35,9 @@ class StatusFlash:
     controller reconnects, so they never sit there as a permanent headline (UX audit P2-4). The label keeps its height
     (opacity only), so nothing below it moves. Shared by the five test pages."""
 
-    def __init__(self, status: QLabel, fade_ms: int = FLASH_MS) -> None:
+    def __init__(self, status: QLabel, fade_ms: int = FLASH_MS, idle: QLabel | None = None) -> None:
         self.status = status
+        self.idle = idle  # the quiet line under the hero, shown only while `status` is empty (UX explore #5/#9)
         self.flashing = False
         self._timer = QTimer(status)
         self._timer.setSingleShot(True)
@@ -50,6 +52,11 @@ class StatusFlash:
         self.flashing = flash and bool(text)
         if self.flashing:
             self._timer.start()
+        self._sync()
+
+    def _sync(self) -> None:
+        if self.idle is not None:
+            self.idle.setVisible(bool(self.idle.text()) and not self.status.text())
 
     def clear_flash(self) -> None:
         """Page shown / controller reconnected: a stale one-off message goes (results explanations stay)."""
@@ -58,6 +65,7 @@ class StatusFlash:
             self._drop_fade()
             self.status.setText("")
             self.flashing = False
+            self._sync()
 
     def _drop_fade(self) -> None:
         if self._anim is not None:
@@ -81,10 +89,15 @@ class StatusFlash:
         self.status.setGraphicsEffect(None)
         self.status.setText("")
         self.flashing = False
+        self._sync()
 
 
 class ActuatorView(QWidget):
-    """Left and right grips as outlines; rings ripple out from the side that's vibrating."""
+    """Left and right grips as outlines, LEFT / RIGHT under each (UX explore #10). The live rumble level fills the
+    grip from the bottom; rings ripple out from the side that is vibrating. Each side's verdict sits under its own
+    name, so it is centred under the thing it describes whatever the window width (UX audit N-8)."""
+
+    GRIP_X = {"left": 0.32, "right": 0.68}
 
     def __init__(self) -> None:
         super().__init__()
@@ -93,19 +106,24 @@ class ActuatorView(QWidget):
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)  # even 60 fps pacing
         self._timer.timeout.connect(self._tick)
-        self.setMinimumSize(520, 262)
-        # each side's verdict sits right under its own grip, so it is centred under the thing it describes by
-        # construction, whatever the window width (UX audit N-8)
+        self.setMinimumSize(520, 270)
         self.result = {"left": QLabel(self), "right": QLabel(self)}
         for lab in self.result.values():
             lab.hide()
 
-    GRIP_X = {"left": 0.32, "right": 0.68}
+    def geometry_for(self) -> tuple[float, float, float]:
+        """(centre y, grip half-height, y of the name under the grips): the grips shrink in a short window so the
+        name and the verdict below them always fit."""
+        h = self.height()
+        half = max(56.0, min(92.0, (h - 100) / 2))
+        cy = (h - 76) / 2 + 4 if h < 380 else h * 0.5 - 20
+        return cy, half, cy + half + 14
 
     def place_results(self) -> None:
+        _cy, _half, name_y = self.geometry_for()
         for side, lab in self.result.items():
             lab.adjustSize()
-            lab.move(round(self.width() * self.GRIP_X[side] - lab.width() / 2), round(self.height() * 0.5 + 100))
+            lab.move(round(self.width() * self.GRIP_X[side] - lab.width() / 2), round(name_y + 20))
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
@@ -129,16 +147,17 @@ class ActuatorView(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = self.width(), self.height()
+        w = self.width()
         t = time.monotonic() - self._t0
+        cy, half, name_y = self.geometry_for()
         for side, cx in ((s, w * x) for s, x in self.GRIP_X.items()):
-            c = QPointF(cx, h * 0.5)
+            c = QPointF(cx, cy)
             grip = QPainterPath()
-            r = QRectF(c.x() - 46, c.y() - 92, 92, 184)
-            grip.addRoundedRect(r, 46, 46)
+            r = QRectF(c.x() - half / 2, c.y() - half, half, half * 2)
+            grip.addRoundedRect(r, half / 2, half / 2)
             lv = self.level[side]
             if lv > 0:
-                glow(p, c, 120, theme.ACCENT, 0.18 * lv)
+                glow(p, c, half * 1.3, theme.TEXT, 0.07 * lv)
                 for k in range(3):  # ripples
                     phase = (t * 1.6 + k / 3) % 1.0
                     col = QColor(theme.TEXT)
@@ -146,7 +165,14 @@ class ActuatorView(QWidget):
                     p.setPen(QPen(col, 1))
                     p.setBrush(Qt.BrushStyle.NoBrush)
                     grow = 10 + phase * 70
-                    p.drawRoundedRect(r.adjusted(-grow, -grow * 0.8, grow, grow * 0.8), 46 + grow, 46 + grow)
+                    p.drawRoundedRect(r.adjusted(-grow, -grow * 0.8, grow, grow * 0.8), half / 2 + grow,
+                                      half / 2 + grow)
+                p.save()  # the live level, inside the grip: it fills from the bottom like the trigger glyphs
+                p.setClipPath(grip)
+                fill = QColor(theme.TEXT)
+                fill.setAlphaF(0.16)
+                p.fillRect(QRectF(r.left(), r.bottom() - r.height() * lv, r.width(), r.height() * lv), fill)
+                p.restore()
             jitter = math.sin(t * 90) * 1.6 * lv
             p.save()
             p.translate(jitter, 0)
@@ -154,6 +180,11 @@ class ActuatorView(QWidget):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPath(grip)
             p.restore()
+            f = theme.label_font(11)
+            f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2)
+            p.setFont(f)
+            p.setPen(QColor(theme.MUTED))
+            p.drawText(QRectF(cx - 60, name_y, 120, 18), Qt.AlignmentFlag.AlignCenter, side.upper())
 
 
 def centred(lab: QLabel) -> QWidget:
@@ -180,15 +211,20 @@ class HapticsPage(QWidget):
         super().__init__()
         self.hub = hub
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 4, 0, 0)
+        lay.setContentsMargins(0, 22, 0, 0)  # air under the health note (#30), no reserved top line (#5)
         lay.setSpacing(8)
+        self.view = ActuatorView()
+        self.result = self.view.result
+        lay.addWidget(self.view, 1)
+        # ONE instruction line under the hero, the same place on every page (UX explore #5/#9): progress and results
+        # use it, and when it is empty a quiet line says what to do
         self.status = QLabel("")
         self.status.setObjectName("instruction")
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.status.setWordWrap(True)
-        self.status.setMinimumHeight(36)  # one 18 px line, so text appearing moves nothing
-        self.flash = StatusFlash(self.status)
-        lay.addWidget(self.status)
+        slot, idle = status_slot(self.status, IDLE_LINE)
+        self.flash = StatusFlash(self.status, idle=idle)
+        lay.addWidget(slot)
         # step dots for the longer check; the slot keeps its height so showing them moves nothing (P3-12)
         self.dots = StepDots(3)
         self.dots.setVisible(False)
@@ -196,14 +232,11 @@ class HapticsPage(QWidget):
         dots_row.addStretch(1)
         dots_row.addWidget(self.dots)
         dots_row.addStretch(1)
-        slot = QWidget()
-        slot.setLayout(dots_row)
-        slot.setFixedHeight(10)
+        dots_slot = QWidget()
+        dots_slot.setLayout(dots_row)
+        dots_slot.setFixedHeight(10)
         dots_row.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(slot)
-        self.view = ActuatorView()
-        self.result = self.view.result
-        lay.addWidget(self.view, 1)
+        lay.addWidget(dots_slot)
         # the HD chip gets its own centred row, fixed height so it appearing moves nothing (N-8)
         hd_row = QHBoxLayout()
         hd_row.setContentsMargins(0, 0, 0, 0)
@@ -227,7 +260,6 @@ class HapticsPage(QWidget):
         self.feel_btn = menu_pill("Feel", feel)
         self.feel_btn.menu_.setToolTipsVisible(True)
         self.actions = actions_bar(self.feel_btn, self.check_btn)
-        self.hint = hint("Put the controller on a table for the check.\nHD haptics work best on the USB cable.")
 
         self.check_btn.clicked.connect(self.start_check)
         hub.disconnected.connect(self._on_disconnected)
@@ -251,6 +283,7 @@ class HapticsPage(QWidget):
         self._bt_player = None
         self._bt_player_ds = None
         self._link_rate = 0.0
+        self._hd_tried = False
         self.hub.stats.connect(self._on_stats)
         self._update_hd_chip()
 
@@ -319,7 +352,8 @@ class HapticsPage(QWidget):
         elif self.hub.ds is None:
             self.hd_chip.set("", "")
         elif self.hub.simulate is not None:
-            self.hd_chip.set("HD haptics: not simulated", "")
+            # a dev detail: said only once someone tries HD, never on the idle page (UX explore #10)
+            self.hd_chip.set("HD haptics: not simulated" if self._hd_tried else "", "")
         elif self.hub.ds.transport is Transport.BLUETOOTH:
             self.hd_chip.set("HD haptics: Bluetooth link not ready", "watch")
         else:
@@ -370,6 +404,8 @@ class HapticsPage(QWidget):
         self._stop_timer.start(int(seconds * 1000) + RAMP_UP_MS)
 
     def hd(self, name: str) -> None:
+        self._hd_tried = True
+        self._update_hd_chip()
         wave = waveforms.PATTERNS[name]()
         if self._hd_ready() and self.hub.ds.transport is Transport.BLUETOOTH:
             from ...haptics import bt
@@ -479,7 +515,7 @@ class HapticsPage(QWidget):
 
     def _check_hd(self, left, right) -> None:
         """The check's HD step: report 0x32 over Bluetooth (the pattern buttons' player), the USB audio device
-        otherwise. It played USB audio only, so over Bluetooth nothing moved and the check said "weak" (§77)."""
+        otherwise. It played USB audio only, so over Bluetooth nothing moved and the check said "weak" (§80)."""
         if self.hub.ds is not None and self.hub.ds.transport is Transport.BLUETOOTH:
             from ...haptics import bt
 

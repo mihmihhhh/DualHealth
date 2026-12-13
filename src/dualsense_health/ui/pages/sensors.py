@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ...diagnostics.motion import analyse_motion
@@ -13,26 +13,27 @@ from ...protocol.input_report import ControllerState
 from .. import theme
 from ..design import Chip, Pill, glow
 from ..hub import ControllerHub
-from .common import actions_bar, hint, label, prose, set_prose, verdict_badge
+from .common import actions_bar, label, prose, set_prose, status_slot, verdict_badge
 from .haptics import RESULT_WORDS, StatusFlash, centred
 
+IDLE_LINE = "Touch the pad"
 MOTION_SECONDS = 5
 JITTER_SECONDS = 3
 
 
 class PadView(QWidget):
+    """The touchpad, drawn to fill its own rectangle (16:9). PadWithDial sizes it, so pad and dial can sit as one
+    centred pair."""
+
     def __init__(self) -> None:
         super().__init__()
         self.coverage = TouchCoverage()
         self.fingers: list[tuple[int, int]] = []
-        self.setMinimumSize(380, 190)  # the pad keeps its proportions inside whatever room it gets
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w = min(self.width() - 20, (self.height() - 40) * 16 / 9)
-        h = w * 9 / 16
-        box = QRectF((self.width() - w) / 2, 8, w, h)
+        box = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         p.setPen(QPen(QColor(theme.OUTLINE), 1))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(box, 26, 26)
@@ -55,10 +56,78 @@ class PadView(QWidget):
                 p.drawEllipse(QPointF(box.left() + c * cw, box.top() + r * ch), 1.1, 1.1)
         for x, y in self.fingers:
             c = QPointF(box.left() + x / TOUCHPAD_WIDTH * box.width(), box.top() + y / TOUCHPAD_HEIGHT * box.height())
-            glow(p, c, 34, theme.ACCENT, 0.45)
+            glow(p, c, 34, theme.TEXT, 0.18)  # ink, not blue (UX explore #8)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.ACCENT))
+            p.setBrush(QColor(theme.TEXT))
             p.drawEllipse(c, 5, 5)
+
+
+class TiltDial(QWidget):
+    """How the controller is tilted, as a bubble in a ring (UX explore #27). Fed by the accelerometer in g; the raw
+    numbers live in the tooltip, not on the page."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.tilt = (0.0, 0.0)  # (right-left, front-back) in g
+        self._shown = (0.0, 0.0)
+        self.setMinimumSize(110, 130)
+
+    def set_tilt(self, x: float, z: float) -> None:
+        self.tilt = (max(-1.0, min(1.0, x)), max(-1.0, min(1.0, z)))
+        # follow gently, repaint only when the bubble really moved
+        nx = self._shown[0] + (self.tilt[0] - self._shown[0]) * 0.4
+        nz = self._shown[1] + (self.tilt[1] - self._shown[1]) * 0.4
+        if abs(nx - self._shown[0]) > 0.004 or abs(nz - self._shown[1]) > 0.004:
+            self._shown = (nx, nz)
+            self.update()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        d = min(self.width(), self.height() - 22) - 2
+        c = QPointF(self.width() / 2, 1 + d / 2)
+        p.setPen(QPen(QColor(theme.OUTLINE), 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(c, d / 2, d / 2)
+        p.setPen(QPen(QColor(theme.HAIRLINE), 1))
+        p.drawLine(QPointF(c.x() - d / 2 + 8, c.y()), QPointF(c.x() + d / 2 - 8, c.y()))
+        p.drawLine(QPointF(c.x(), c.y() - d / 2 + 8), QPointF(c.x(), c.y() + d / 2 - 8))
+        b = QPointF(c.x() + self._shown[0] * (d / 2 - 12), c.y() + self._shown[1] * (d / 2 - 12))
+        glow(p, b, 20, theme.TEXT, 0.14)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(theme.TEXT))
+        p.drawEllipse(b, 5, 5)
+        f = theme.label_font(10)
+        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2)
+        p.setFont(f)
+        p.setPen(QColor(theme.MUTED))
+        p.drawText(QRectF(0, self.height() - 18, self.width(), 16), Qt.AlignmentFlag.AlignCenter, "TILT")
+
+
+class PadWithDial(QWidget):
+    """The touchpad and the tilt dial as ONE centred pair: the block of both is centred, the pad as wide as the room
+    allows (16:9), the dial beside it (UX explore #27)."""
+
+    GAP = 48
+
+    def __init__(self, pad: PadView, dial: TiltDial) -> None:
+        super().__init__()
+        self.pad, self.dial = pad, dial
+        pad.setParent(self)
+        dial.setParent(self)
+        self.setMinimumSize(520, 190)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        w, h = self.width(), self.height()
+        dd = max(110, min(190, round(h * 0.45)))
+        pad_w = min(w - dd - self.GAP - 8, (h - 8) * 16 / 9)
+        pad_w = max(240.0, pad_w)
+        pad_h = pad_w * 9 / 16
+        x0 = (w - (pad_w + self.GAP + dd)) / 2
+        self.pad.setGeometry(round(x0), round((h - pad_h) / 2), round(pad_w), round(pad_h))
+        dh = dd + 22
+        self.dial.setGeometry(round(x0 + pad_w + self.GAP), round((h - dh) / 2), dd, dh)
 
 
 class SensorsPage(QWidget):
@@ -66,14 +135,16 @@ class SensorsPage(QWidget):
         super().__init__()
         self.hub = hub
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 8, 0, 0)
-        lay.setSpacing(14)
-        self.status = label("", "instruction")
-        self.status.setMinimumHeight(36)  # one 18 px line, so text appearing moves nothing
-        self.flash = StatusFlash(self.status)
-        lay.addWidget(self.status)
+        lay.setContentsMargins(0, 22, 0, 0)  # air under the health note (#30), no reserved top line (#5)
+        lay.setSpacing(12)
         self.pad = PadView()
-        lay.addWidget(self.pad, 1)
+        self.dial = TiltDial()
+        lay.addWidget(PadWithDial(self.pad, self.dial), 1)
+        # ONE instruction line under the hero, the same place on every page (UX explore #5/#9)
+        self.status = label("", "instruction")
+        slot, idle = status_slot(self.status, IDLE_LINE)
+        self.flash = StatusFlash(self.status, idle=idle)
+        lay.addWidget(slot)
 
         chips = QHBoxLayout()
         chips.setSpacing(36)
@@ -105,9 +176,6 @@ class SensorsPage(QWidget):
         self.motion_detail = prose("", "faint", align=Qt.AlignmentFlag.AlignHCenter)
         self.motion_detail.setMinimumHeight(46)  # a line reserved (a prose line is ~35 px + its 10 px paragraph gap)
         lay.addWidget(centred(self.motion_detail))
-        self.live_motion = label("", "faint")
-        self.live_motion.setMinimumHeight(20)
-        lay.addWidget(self.live_motion)
 
         clear = Pill("Clear")
         clear.setObjectName("secondary")
@@ -116,7 +184,6 @@ class SensorsPage(QWidget):
         self.motion_btn = Pill("Check motion")
         self.motion_btn.setToolTip("Controller flat on a table, hands off.")
         self.actions = actions_bar(clear, self.jitter_btn, self.motion_btn)
-        self.hint = hint("Paint the whole pad with one finger.\nCheck motion: controller flat, hands off.")
 
         clear.clicked.connect(self.clear)
         self.jitter_btn.clicked.connect(lambda: self._timed("jitter", JITTER_SECONDS))
@@ -157,14 +224,27 @@ class SensorsPage(QWidget):
         self.pad.update()
         self._update_pad_info()
         cal = self.hub.info.calibration if self.hub.info else None
-        if not (cal and getattr(self, "_mode", None) == "motion"):
-            if self.live_motion.text():
-                self.live_motion.setText("")  # raw numbers only while the motion test runs: otherwise just noise
-        else:
-            g = cal.gyro_dps(s.gyro_raw)
+        if cal is not None:
             a = cal.accel_g(s.accel_raw)
-            self.live_motion.setText(f"gyro {g[0]:5.1f}  {g[1]:5.1f}  {g[2]:5.1f} °/s      "
-                                     f"accel {a[0]:4.2f}  {a[1]:4.2f}  {a[2]:4.2f} g")
+            self.dial.set_tilt(a[0], a[2])
+            self._frame = getattr(self, "_frame", 0) + 1
+            if self._frame % 8 == 0:  # the raw numbers, for those who ask: in the tooltip, not on the page (#27)
+                g = cal.gyro_dps(s.gyro_raw)
+                tip = (f"Tilt. Gyro {g[0]:.1f}  {g[1]:.1f}  {g[2]:.1f} °/s\nAccelerometer {a[0]:.2f}  {a[1]:.2f}  "
+                       f"{a[2]:.2f} g")
+                self.dial.setToolTip(tip)
+                self.pad.setToolTip("")
+
+    RESERVE_BIAS = 44  # px: the rows reserved below the content (results, explanation) are empty at rest
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        """On a tall window, lower the content by half of that empty reserve, so what you see is centred rather than
+        the reserve (UX explore #5). A short window needs every pixel and gets none."""
+        super().resizeEvent(e)
+        top = 22 + (self.RESERVE_BIAS if self.height() >= 560 else 0)
+        m = self.layout().contentsMargins()
+        if m.top() != top:
+            self.layout().setContentsMargins(0, top, 0, m.bottom())
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)

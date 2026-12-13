@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import sys
 
-from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QPainter
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
-from ..design import fade_in, focus_ring, note_focus
+from .. import theme
+from ..design import eased, fade_in, focus_ring, note_focus, run
 from ..keys import key_text
 from .games_check import help_prose
 
@@ -89,7 +90,7 @@ QA = (
      "It pauses while a test needs your buttons, like the Buttons page or the Checkup."),
     ("Are there keyboard shortcuts?",
      "Yes.\n\n"
-     "1. Ctrl+1 to Ctrl+8 open the pages (⌘ on a Mac).\n"
+     "1. Ctrl+1 to Ctrl+9 open the pages, Overview to Help (⌘ on a Mac).\n"
      "2. Ctrl+, opens Settings.\n"
      "3. Ctrl+M turns all sound off or on.\n"
      "4. Esc closes the page list or a note, and cancels a running calibration."),
@@ -201,3 +202,41 @@ class Faq(QWidget):
             question.set_open(True)
             answer.show()
             fade_in(answer)
+            QTimer.singleShot(0, lambda: self.reveal(question, answer))
+
+    def reveal(self, question: QWidget, answer: QWidget) -> None:
+        """An answer that opens below the fold scrolls into view, so a click is never silent (UX explore #1)."""
+        if answer.isVisible():
+            reveal_in_scroll(self, question, answer)
+
+
+def reveal_in_scroll(owner: QWidget, first: QWidget, last: QWidget) -> None:
+    """Scroll the page that holds `owner` so `first`..`last` is in view: all of it when it fits the window, else its
+    top (`first`) at the top edge. A smooth glide, a plain jump with reduced motion. Nothing moves when it is already
+    in view."""
+    area = owner.parentWidget()
+    while area is not None and not isinstance(area, QScrollArea):
+        area = area.parentWidget()
+    if area is None:
+        return
+    body = area.widget()
+    body.layout().activate()  # the open part's height must be counted before the scroll range is read
+    bar = area.verticalScrollBar()
+    view = area.viewport().height()
+    top = first.mapTo(body, first.rect().topLeft()).y() - 14
+    bottom = last.mapTo(body, last.rect().bottomLeft()).y() + 14
+    here = bar.value()
+    if bottom - top > view or top < here:
+        target = top
+    elif bottom > here + view:
+        target = bottom - view
+    else:
+        return
+    target = max(0, target)
+    if theme.REDUCED_MOTION:
+        bar.setValue(target)
+        return
+    anim = getattr(area, "_reveal_anim", None)
+    if anim is None:
+        anim = area._reveal_anim = eased(area, lambda v: bar.setValue(round(v)), theme.DURATION)
+    run(anim, float(here), float(target))  # the range may still be growing: setValue follows it each step

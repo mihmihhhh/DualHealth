@@ -37,7 +37,7 @@ def _silent() -> bool:
 
 
 # Windows aliases that play on whatever Windows' default is: after a plug-in Windows often makes the controller the
-# default speaker, and the fallback below took "Microsoft Sound Mapper" (first in the list), i.e. the controller (§78)
+# default speaker, and the fallback below took "Microsoft Sound Mapper" (first in the list), i.e. the controller (§81)
 FOLLOWS_DEFAULT = ("microsoft sound mapper", "primary sound driver")
 
 
@@ -86,7 +86,7 @@ class Player:
         try:
             from ..haptics import audio as hd_audio
 
-            hd_audio.on_refresh(self._before_refresh, self._after_refresh)  # §77: re-reading devices closes streams
+            hd_audio.on_refresh(self._before_refresh, self._after_refresh)  # §80: re-reading devices closes streams
         except Exception:  # noqa: BLE001 - no audio backend: nothing to refresh
             pass
 
@@ -135,7 +135,7 @@ class Player:
 
     def _before_refresh(self) -> None:
         """The sound device list is about to be re-read (a sound test after the controller reconnected): close our
-        stream now; it reopens right after (a short pause in the music, §77)."""
+        stream now; it reopens right after (a short pause in the music, §80)."""
         self._paused_for_refresh = self._stream is not None
         self.shutdown()
 

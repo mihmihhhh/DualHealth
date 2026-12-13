@@ -36,7 +36,7 @@ def running_pid() -> int | None:
 def windows_flags() -> int:
     """No console window, its own process group. DETACHED_PROCESS left the venv launcher without a console, so the
     real Python it starts got a NEW, visible console window: closing that black window killed the tracker on the spot
-    with no trace (owner's PC, twice, §78). CREATE_NO_WINDOW gives a console with no window, inherited by the child."""
+    with no trace (owner's PC, twice, §81). CREATE_NO_WINDOW gives a console with no window, inherited by the child."""
     return 0x08000000 | 0x00000200  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
 
 

@@ -1,6 +1,6 @@
 """Which sound devices Windows uses by default, so the app can say when Windows switched them to the controller.
 
-Owner's PC (§78): plugging the controller into a USB port Windows hadn't seen it on makes new sound devices, and
+Owner's PC (§81): plugging the controller into a USB port Windows hadn't seen it on makes new sound devices, and
 Windows then made the controller its default microphone and communications speaker (sometimes the main speaker too).
 Every program then records from the controller, and anything following the default plays on it. The app never
 changes Windows' choice (that is a Windows setting); it only reads it, through Core Audio (IMMDeviceEnumerator),

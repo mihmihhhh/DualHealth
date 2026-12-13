@@ -159,11 +159,21 @@ class SettingRow(QWidget):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
+    def add_below(self, widget: QWidget) -> None:
+        """A control under the explanation (the volume slider); clicks on it are its own, not the row's."""
+        self.text.addWidget(widget)
+        self._below = widget
+        self.layout().setAlignment(self.switch, Qt.AlignmentFlag.AlignTop)  # the switch stays beside the title
+        self.layout().setAlignment(self.text, Qt.AlignmentFlag.AlignTop)
+
     def fit(self, col: int) -> None:
         for lab in (self.sub, *self.extra):
             lab.fit(col - self.beside)
 
-    def mousePressEvent(self, _e) -> None:  # noqa: N802
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        below = getattr(self, "_below", None)
+        if below is not None and below.geometry().contains(e.position().toPoint()):
+            return  # a slider click must not flip the switch
         self.switch.set_on(not self.switch.on, emit=True)
 
 
@@ -195,46 +205,58 @@ class PlainRow(QWidget):
             lab.fit(col - self.extra_beside)
 
 
-class VolumeRow(PlainRow):
-    """Two quiet sliders, Sounds and Music, 0–100 %, under their title. 50 % is the designed level and the default
-    (§46)."""
+class VolumeControl:
+    """The Sounds and Music sliders, 0-100 %, each inside its own row under its switch and dimmed while the switch is
+    off (UX explore #26). 50 % is the designed level and the default (§46)."""
 
     def __init__(self, sounds: float, music: float) -> None:
-        super().__init__("Volume", "50 % is how they were made to sound.")
-        from PySide6.QtWidgets import QGridLayout, QSlider
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QSlider
 
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(2)
-        grid.setColumnStretch(1, 1)
-        self.sliders = {}
-        self.values = {}
-        for row, (key, name, value) in enumerate((("sound_volume", "Sounds", sounds), ("music_volume", "Music",
-                                                                                         music))):
+        self.sliders: dict[str, QSlider] = {}
+        self.values: dict[str, QLabel] = {}
+        self.boxes: dict[str, QWidget] = {}
+        for key, name, value in (("sound_volume", "Sounds", sounds), ("music_volume", "Music", music)):
             s = QSlider(Qt.Orientation.Horizontal)
             s.setRange(0, 100)
             s.setSingleStep(5)
             s.setPageStep(10)
-            s.setMaximumWidth(320)
+            s.setMaximumWidth(260)
             s.setMinimumHeight(28)
             s.setValue(round(value * 100))
             s.setAccessibleName(f"{name} volume")
+            s.setToolTip("50 % is the level they were made for.")
             v = label(f"{s.value()} %", "faint", Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             v.setFixedWidth(44)
-            n = label(name, "muted", Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            n.setFixedWidth(60)
-            grid.addWidget(n, row, 0)
-            grid.addWidget(s, row, 1)
-            grid.addWidget(v, row, 2)
+            box = QWidget()
+            box.setMaximumWidth(330)  # the level sits right after the slider, not at the far end of the column
+            h = QHBoxLayout(box)
+            h.setContentsMargins(0, 2, 0, 0)
+            h.setSpacing(10)
+            h.addWidget(s, 1)
+            h.addWidget(v)
+            h.addStretch(0)
             s.valueChanged.connect(lambda val, k=key: self._changed(k, val))
             s.sliderReleased.connect(lambda k=key: self._released(k))
-            self.sliders[key], self.values[key] = s, v
-        self.outer.addLayout(grid)
-        from PySide6.QtCore import QTimer
-
+            self.sliders[key], self.values[key], self.boxes[key] = s, v, box
         self._pending: dict[str, float] = {}
-        self._save_timer = QTimer(self, singleShot=True, interval=300)
+        self._save_timer = QTimer(singleShot=True, interval=300)
         self._save_timer.timeout.connect(self._save)
+
+    def dim_with(self, key: str, switch: Switch) -> None:
+        """The slider follows its switch: faint and not draggable while the sound is off."""
+        from PySide6.QtWidgets import QGraphicsOpacityEffect
+
+        box = self.boxes[key]
+        effect = QGraphicsOpacityEffect(box)
+        box.setGraphicsEffect(effect)
+
+        def follow(on: bool) -> None:
+            box.setEnabled(on)
+            effect.setOpacity(1.0 if on else 0.35)
+
+        switch.toggled.connect(follow)
+        follow(switch.on)
 
     def _save(self) -> None:
         for key, value in self._pending.items():
@@ -277,7 +299,8 @@ class SettingsPage(QWidget):
         outer.addStretch(1)
         self.wrap = wrap = QWidget()
         wrap.setFixedWidth(900)  # follows the window in resizeEvent: wide but never wider than a comfortable page
-        outer.addWidget(wrap)
+        # centred between the top and the bottom when it fits; when it doesn't, the page scrolls (UX explore #12)
+        outer.addWidget(wrap, 0, Qt.AlignmentFlag.AlignVCenter)
         outer.addStretch(1)
         # two groups side by side: the single list of 12 rows scrolled at every size (UX audit N-10)
         cols = QHBoxLayout(wrap)
@@ -304,7 +327,7 @@ class SettingsPage(QWidget):
         self.motion = Switch(cfg["reduced_motion"])
         self.sounds = Switch(cfg["sounds"])
         self.music = Switch(cfg["music"])
-        self.volume = VolumeRow(cfg.get("sound_volume", 0.5), cfg.get("music_volume", 0.5))
+        self.volume = VolumeControl(cfg.get("sound_volume", 0.5), cfg.get("music_volume", 0.5))
 
         left.addWidget(_heading("Tracking"))
         left.addWidget(self.track_row)
@@ -312,17 +335,22 @@ class SettingsPage(QWidget):
         left.addSpacing(20)
         left.addWidget(_heading("This app"))
         left.addWidget(SettingRow("Intro", "The short opening titles and music when the app starts.", self.intro))
-        left.addWidget(SettingRow("Use the controller here", "L1 / R1 change page, D-pad moves, Cross selects, "
-                                  "Circle goes back. Works only in this window.", self.pad))
+        left.addWidget(SettingRow("Use the controller here", "L1 / R1 change page, Options opens the page list, "
+                                  "D-pad moves, Cross selects, Circle goes back. Works only in this window.", self.pad))
         left.addWidget(SettingRow("Reduce motion", "Stops the moving background and idle animations.", self.motion))
         left.addStretch(1)
 
         right.addWidget(_heading("Sound"))
-        right.addWidget(SettingRow("Sounds", "Soft ticks and chimes. Ctrl+M (⌘M on a Mac) mutes all sound.",
-                                   self.sounds))
-        right.addWidget(SettingRow("Music", "A slow ambient background. It fades out when the app isn't in front.",
-                                   self.music))
-        right.addWidget(self.volume)
+        self.sounds_row = SettingRow("Sounds", "Soft ticks and chimes. Ctrl+M (⌘M on a Mac) mutes all sound.",
+                                     self.sounds)
+        self.music_row = SettingRow("Music", "A slow ambient background. It fades out when the app isn't in front.",
+                                    self.music)
+        for row, key, switch in ((self.sounds_row, "sound_volume", self.sounds),
+                                 (self.music_row, "music_volume", self.music)):
+            row.add_below(self.volume.boxes[key])  # the level lives with its switch (UX explore #26)
+            self.volume.dim_with(key, switch)
+        right.addWidget(self.sounds_row)
+        right.addWidget(self.music_row)
         right.addSpacing(20)
         right.addWidget(_heading("You"))
         right.addWidget(self._controller_row())
@@ -400,7 +428,7 @@ class SettingsPage(QWidget):
     def _data_row(self) -> QWidget:
         """Everything stays on this computer; show where, and let the owner wipe it."""
         row = PlainRow("Your data", "History and calibrations stay on this computer. Nothing is sent anywhere.")
-        show = Pill("Show")
+        show = Pill("Show data folder")
         show.setObjectName("secondary")
         show.setToolTip(str(data_dir()))
         show.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(data_dir()))))
@@ -411,13 +439,14 @@ class SettingsPage(QWidget):
         buttons.setSpacing(8)
         buttons.addWidget(show)
         buttons.addWidget(wipe)
-        buttons.addSpacing(8)
-        # one-off result of Delete history, beside the buttons so it needs no extra row; clears itself (brief rule 4)
-        self.status = _sub("", min_h=20)
-        buttons.addWidget(self.status, 1, Qt.AlignmentFlag.AlignVCenter)
+        buttons.addStretch(1)
         row.outer.addLayout(buttons)
+        # one-off result of Delete history, under the buttons (beside them it squeezed the two pills in a narrow
+        # window); its line is reserved, so the message appearing moves nothing; clears itself (brief rule 4)
+        self.status = _sub("", min_h=20)
+        row.outer.addWidget(self.status)
         row.extra.append(self.status)
-        row.extra_beside = 240
+        row.extra_beside = 0
         return row
 
     def _delete_history(self) -> None:
@@ -481,7 +510,8 @@ class SettingsPage(QWidget):
             return
         pid = control.running_pid()
         if not pid:
-            self._set_track_status("Background tracking is off." if not self.track.on else "Starting…")
+            # the switch already says "off": no second sentence for it (UX explore #26)
+            self._set_track_status("" if not self.track.on else "Starting…")
             return
         try:
             p = psutil.Process(pid)

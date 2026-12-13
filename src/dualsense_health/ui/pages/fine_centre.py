@@ -14,7 +14,7 @@ from ..hub import ControllerHub
 SETTLE_REPORTS = 100  # 0.4 s at 250 Hz
 MEASURE_REPORTS = 400  # 1.6 s
 MAX_PASSES = 4
-# Owner's PC (§78): after the range calibration, thumbs still moving went into the "rest" average (only the last
+# Owner's PC (§81): after the range calibration, thumbs still moving went into the "rest" average (only the last
 # 0.4 s had to be still), a large wrong correction was written, the sticks then rested far off and the step waited
 # forever. Now: the whole window must be still, a correction is never bigger than a fine-tune could need, and it
 # gives up after GIVE_UP_S, putting back the values it started from.

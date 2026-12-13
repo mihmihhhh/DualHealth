@@ -1,4 +1,4 @@
-"""The automatic re-centre (after a range calibration, and Quick fine-tune) on the owner's PC (§78): thumbs still
+"""The automatic re-centre (after a range calibration, and Quick fine-tune) on the owner's PC (§81): thumbs still
 moving went into the "rest" average, a large wrong correction was written (centres moved by up to 700) and the step
 then waited forever. These recreate it."""
 

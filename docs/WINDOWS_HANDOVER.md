@@ -179,7 +179,7 @@ Status:
 | Tracker priority | Interactive ProcessType (Background dropped 0.7–13 % of reports) | none | **measure**: Windows 11 "efficiency mode" / power throttling may throttle a background process; if reports drop, opt out (SetProcessInformation ProcessPowerThrottling) |
 | `ui/theme.os_reduce_motion()` | NSWorkspace accessibilityDisplayShouldReduceMotion | returns False | **stub** → read SPI_GETCLIENTAREAANIMATION |
 | `haptics/bt.py _latency_critical()` | NSProcessInfo latency-critical activity while streaming | no-op | maybe: timeBeginPeriod(1) during BT haptics streaming if pacing is late |
-| `haptics/bt_audio._libopus()` | Homebrew libopus.dylib | looks for `opus.dll` on PATH | **done (§76)**: `native/libopus-0.dll` (MSYS2 Opus 1.6.1, x64) shipped in the package; full paths only |
+| `haptics/bt_audio._libopus()` | Homebrew libopus.dylib | looks for `opus.dll` on PATH | **done (§79)**: `native/libopus-0.dll` (MSYS2 Opus 1.6.1, x64) shipped in the package; full paths only |
 | `haptics/audio.find_device()` / `diagnostics/audio.py` | DualSense = Core Audio device, 4 out / 2 in | must find "Wireless Controller"/"DualSense" with ≥ 4 out (WASAPI/MME/DirectSound list it differently) | **verify** channel count per host API; HD haptics need 4 output channels (ch 3/4) |
 | `sound/mixer.pick_output()` | default output unless it's the DualSense | same | verify |
 | `diagnostics/audio.MIC_BLOCKED` text | names macOS privacy settings | same text | **missing**: Windows text (Settings → Privacy → Microphone → "Let desktop apps access your microphone") |
@@ -270,38 +270,38 @@ Do it on **Windows 10 first** (the owner's PC), then Windows 11.
   tests: file encoding), 10 skipped)
 
 **B. USB**
-- [x] Every page with live input. (§75)
-- [x] Checkup: grade A on the healthy controller. (§75)
-- [x] Internal check. (§75)
-- [x] Drift and range checks. (§75)
-- [x] Centre wizard → Keep permanently → verified after the restart. (§75: Keep + verify via Centre from flicks;
-  §78: corner wizard retested, warning works, result worse than saved so undone)
-- [x] Range calibration → Keep. (§78: re-centre hang found and fixed; kept, verified, centred)
-- [x] Fine-tune; centre from flicks; restore; Undo; Cancel/Esc mid-wizard. (§75; restore §77)
-- [x] Buttons: all 19 inputs; bounce test. (§75: bounce covered by 0 drops)
-- [x] Triggers: effects, motor test, range. (§75)
-- [x] Haptics: rumble and HD haptics. (§75, WASAPI)
-- [ ] Sound & light: speaker, headphones, mic loopback, lights, mute. (§75: all but headphones: none to hand;
+- [x] Every page with live input. (§78)
+- [x] Checkup: grade A on the healthy controller. (§78)
+- [x] Internal check. (§78)
+- [x] Drift and range checks. (§78)
+- [x] Centre wizard → Keep permanently → verified after the restart. (§78: Keep + verify via Centre from flicks;
+  §81: corner wizard retested, warning works, result worse than saved so undone)
+- [x] Range calibration → Keep. (§81: re-centre hang found and fixed; kept, verified, centred)
+- [x] Fine-tune; centre from flicks; restore; Undo; Cancel/Esc mid-wizard. (§78; restore §80)
+- [x] Buttons: all 19 inputs; bounce test. (§78: bounce covered by 0 drops)
+- [x] Triggers: effects, motor test, range. (§78)
+- [x] Haptics: rumble and HD haptics. (§78, WASAPI)
+- [ ] Sound & light: speaker, headphones, mic loopback, lights, mute. (§78: all but headphones: none to hand;
   loopback fixed)
-- [x] Touch & motion. (§75)
+- [x] Touch & motion. (§78)
 
 **C. Bluetooth**
-- [x] Pair using the in-app steps (Windows 10 wording). (§78)
-- [x] Report rate (compare with the Mac's ~66/s). (§78: ~690/s, 0 lost)
+- [x] Pair using the in-app steps (Windows 10 wording). (§81)
+- [x] Report rate (compare with the Mac's ~66/s). (§81: ~690/s, 0 lost)
 - [ ] Everything in B that is ✅ for BT in section 4.
-- [x] HD haptics over BT: % of reports skipped. (§78: 0 %; the check's HD step fixed)
-- [x] BT speaker (standard 0x39 first). (§78: heard; 89 reports, 0 late) **Never run the GREEN variant of `tools/bt_speaker_light.py`** (it jammed
+- [x] HD haptics over BT: % of reports skipped. (§81: 0 %; the check's HD step fixed)
+- [x] BT speaker (standard 0x39 first). (§81: heard; 89 reports, 0 late) **Never run the GREEN variant of `tools/bt_speaker_light.py`** (it jammed
   the controller until the reset hole, §51).
-- [x] Classic rumble latch: does the app leave the pad latched? (§78: no; a crash buzzes ~5 s)
+- [x] Classic rumble latch: does the app leave the pad latched? (§81: no; a crash buzzes ~5 s)
 - [ ] Range calibration over BT (new).
 
 **D. Background**
-- [x] Enable tracking. (Fixed: the switch's tracker had a black console window; closing it killed it, §78.)
+- [x] Enable tracking. (Fixed: the switch's tracker had a black console window; closing it killed it, §81.)
 - [x] Quit the app → the tracker takes over (time it). 0–1 s over Bluetooth.
 - [x] Use the pad 3 min.
 - [x] Reopen the app → it takes over again. 0 s.
 - [x] History: no gap; ONE battery run across the hand-over (the §64 fix). One run across app → tracker → app →
-      tracker. (Found and fixed: impossible Bluetooth lost counts, §78.)
+      tracker. (Found and fixed: impossible Bluetooth lost counts, §81.)
 - [x] Log off and on → the tracker starts at login. Owner preferred not to sign out: the exact Run-key command was
       run as the normal user (pythonw, no window, ~2 % of one core, 23 MB); Windows running the Run key itself is
       standard (DSX starts the same way). A real sign-out stays worth doing once.

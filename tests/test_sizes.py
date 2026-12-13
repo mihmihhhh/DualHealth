@@ -95,7 +95,7 @@ def test_auto_scale_factor():
             return self.s
 
     assert mw.auto_scale_factor(App(1366, 728)) == 1.0
-    assert mw.auto_scale_factor(App(2560, 1400)) == 1.0  # 1440p at 100 % is the normal desktop size
+    assert mw.auto_scale_factor(App(2560, 1400)) == 1.25  # 1440p at 100 %: a gentle step up (UX explore #32)
     assert mw.auto_scale_factor(App(3840, 2120)) == 1.5  # 4K with no OS scaling: would be tiny
     assert mw.auto_scale_factor(App(5120, 2840)) == 2.0
     assert mw.auto_scale_factor(App(1920, 1040)) == 1.0  # a 4K screen the OS already scales to 1920

@@ -179,7 +179,7 @@ class RegisterSheet(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         bg = QColor(theme.BG)
-        bg.setAlphaF(0.98)  # the page behind (chips, numbers) must not read through the form (N-7)
+        bg.setAlphaF(1.0)  # the page behind (chips, pills) must not read through the form (N-7, UX explore #25)
         p.fillRect(self.rect(), bg)
 
 

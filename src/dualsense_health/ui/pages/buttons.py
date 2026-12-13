@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+import math
+import time
+
+from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import QLabel, QSizePolicy, QToolTip, QVBoxLayout, QWidget
 
 from ...diagnostics import cause as cz
 from ...diagnostics.buttons import ButtonTracker, chatter_summary
 from ...protocol.input_report import ControllerState
+from .. import theme
 from ..design import Pill
 from ..hub import ControllerHub
-from ..widgets.glyphs import InputConstellation
-from .common import actions_bar, clear_badge, hint, label, prose, set_prose, verdict_badge
-from .haptics import RESULT_WORDS, StatusFlash, centred
+from ..widgets.glyphs import DPAD, FACE, H, InputConstellation, W
+from .common import actions_bar, clear_badge, label, prose, set_prose, status_slot, verdict_badge
+from .haptics import StatusFlash, centred
 
 BUTTONS = [
     ("cross", "Cross"), ("circle", "Circle"), ("square", "Square"), ("triangle", "Triangle"),  # words (§71)
@@ -27,24 +32,157 @@ WORDS = {"cross": "Cross", "circle": "Circle", "square": "Square", "triangle": "
 CHATTER_TAPS = 20
 
 
+def _part_boxes() -> dict[str, QRectF]:
+    """Where each input is drawn in the constellation's own 1000×520 space (same numbers as its paintEvent), so a
+    part can be named on hover and pulsed while it is still untested (UX explore #19)."""
+    boxes = {"l2": (230, 55, 44, 35), "r2": (770, 55, 44, 35), "l1": (230, 114, 54, 8), "r1": (770, 114, 54, 8),
+             "create": (362, 165, 6, 15), "options": (638, 165, 6, 15), "touchpad": (500, 194, 108, 54),
+             "l3": (410, 340, 50, 50), "r3": (590, 340, 50, 50), "ps": (500, 318, 11, 11), "mute": (500, 355, 16, 5)}
+    for name, (dx, dy) in DPAD.items():
+        boxes[name] = (230 + dx * 38, 236 + dy * 38, 22, 22)
+    for name, (dx, dy) in FACE.items():
+        boxes[name] = (770 + dx * 46, 236 + dy * 46, 21, 21)
+    return {k: QRectF(cx - hw, cy - hh, hw * 2, hh * 2) for k, (cx, cy, hw, hh) in boxes.items()}
+
+
+PART_BOXES = _part_boxes()
+ART_H = 410.0  # the drawing ends at y≈395 of the constellation's 520: the rest is empty padding, cropped (below)
+
+
+class Cropped(QWidget):
+    """Shows the top ART_H of a constellation, so the counter sits right under the drawing instead of ~100 px lower
+    (UX explore #19): the child is laid out at full height and the bottom, which is empty, is clipped."""
+
+    def __init__(self, inner: QWidget) -> None:
+        super().__init__()
+        self.inner = inner
+        inner.setParent(self)
+        self.setMinimumSize(420, 200)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        scale = min(self.width() / W, self.height() / ART_H)
+        full = round(H * scale)
+        self.inner.setGeometry(0, round((self.height() - ART_H * scale) / 2), self.width(), full)
+
+
+class LabelledConstellation(InputConstellation):
+    """The controller drawing, plus: hover a part to read its name; the last few untested parts pulse gently (instead
+    of a text list of names nobody can find on the drawing: PS, Mute, Create…)."""
+
+    PULSE_MAX = 4
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.missing: list[str] = []
+        self._hover: str | None = None
+        self._t0 = time.monotonic()
+        self._pulse = QTimer(self)
+        self._pulse.timeout.connect(self.update)
+        self.setMouseTracking(True)
+
+    def set_missing(self, keys: list[str]) -> None:
+        keys = keys if 0 < len(keys) <= self.PULSE_MAX else []
+        if keys != self.missing:
+            self.missing = keys
+            self._sync_timer()
+            self.update()
+
+    def _sync_timer(self) -> None:
+        if self.missing and self.isVisible() and not theme.REDUCED_MOTION:
+            if not self._pulse.isActive():
+                self._pulse.start(50)
+        else:
+            self._pulse.stop()
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        self._sync_timer()
+
+    def hideEvent(self, e) -> None:  # noqa: N802
+        self._pulse.stop()
+        super().hideEvent(e)
+
+    def _map(self) -> tuple[float, float, float]:
+        scale = min(self.width() / W, self.height() / H)
+        return scale, (self.width() - W * scale) / 2, (self.height() - H * scale) / 2
+
+    def _part_at(self, x: float, y: float) -> str | None:
+        scale, ox, oy = self._map()
+        px, py = (x - ox) / scale, (y - oy) / scale
+        best, best_d = None, 1e9
+        for key, r in PART_BOXES.items():
+            if r.adjusted(-8, -8, 8, 8).contains(px, py):
+                d = math.hypot(px - r.center().x(), py - r.center().y())
+                if d < best_d:
+                    best, best_d = key, d
+        return best
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        key = self._part_at(e.position().x(), e.position().y())
+        if key != self._hover:
+            self._hover = key
+            self.update()
+        if key is None:
+            QToolTip.hideText()
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        if self._hover is not None:
+            self._hover = None
+            self.update()
+        super().leaveEvent(e)
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        super().paintEvent(e)
+        if not self.missing and self._hover is None:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        scale, ox, oy = self._map()
+        p.translate(ox, oy)
+        p.scale(scale, scale)
+        wave = 0.5 + 0.5 * math.sin((time.monotonic() - self._t0) * 2.8)
+        alpha = 0.3 if theme.REDUCED_MOTION else 0.12 + 0.3 * wave  # a slow breath, never a flash
+        for key in self.missing:
+            r = PART_BOXES[key].adjusted(-6, -6, 6, 6)
+            col = QColor(theme.TEXT)
+            col.setAlphaF(alpha)
+            p.setPen(QPen(col, 1.6))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(r, min(r.width(), r.height()) / 2, min(r.width(), r.height()) / 2)
+        if self._hover is not None:
+            r = PART_BOXES[self._hover]
+            text = NAMES.get(self._hover, self._hover)
+            if self._hover in ("l2", "r2", "l1", "r1"):
+                text = self._hover.upper()
+            f = theme.ui_font(14)
+            p.setFont(f)
+            tw = p.fontMetrics().horizontalAdvance(text) + 8
+            above = r.center().y() > 150
+            y = r.top() - 30 if above else r.bottom() + 8
+            tr = QRectF(r.center().x() - tw / 2, y, tw, 22)
+            p.setPen(QColor(theme.TEXT))
+            p.drawText(tr, Qt.AlignmentFlag.AlignCenter, text)
+        p.end()
+
+
 class ButtonsPage(QWidget):
     def __init__(self, hub: ControllerHub) -> None:
         super().__init__()
         self.hub = hub
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 8, 0, 8)
+        lay.setContentsMargins(0, 22, 0, 8)  # air under the health note (#30), no reserved top line (#5)
         lay.setSpacing(6)
-        self.instruction = label("", "instruction")
-        self.instruction.setMinimumHeight(36)  # one 18 px line, so text appearing moves nothing
-        self.flash = StatusFlash(self.instruction)
-        lay.addWidget(self.instruction)
-        self.ctrl = InputConstellation()
-        lay.addWidget(self.ctrl, 1)
+        # one centred column, all close together: drawing → counter → instruction → verdict (UX explore #19)
+        self.ctrl = LabelledConstellation()
+        lay.addWidget(Cropped(self.ctrl), 1)
         self.count = label("0 / 19", "eyebrow")
         lay.addWidget(self.count)
-        self.missing = label("", "faint")
-        self.missing.setMinimumHeight(20)  # reserved: the "still to press" line appearing moves nothing
-        lay.addWidget(self.missing)
+        self.instruction = label("", "instruction")  # the bounce test's prompt; its idle line is the counter above
+        slot, _idle = status_slot(self.instruction)
+        self.flash = StatusFlash(self.instruction)
+        lay.addWidget(slot)
         self.bounce_result = QLabel("")
         self.bounce_result.setMinimumHeight(28)  # reserved for the verdict (opacity only)
         self.bounce_detail = prose("", "muted", 600, align=Qt.AlignmentFlag.AlignHCenter)
@@ -57,7 +195,6 @@ class ButtonsPage(QWidget):
         reset.setObjectName("secondary")
         reset.clicked.connect(self.reset_all)
         self.actions = actions_bar(reset, self.bounce_btn)
-        self.hint = hint("Press every button once; untested ones stay dim.\nHold L1 or R1 to change page.")
 
         self.bounce_btn.clicked.connect(self.toggle_bounce)
         self._bounce: ButtonTracker | None = None
@@ -71,6 +208,17 @@ class ButtonsPage(QWidget):
 
     def _say(self, text: str, flash: bool = False) -> None:
         self.flash.say(text, flash)
+
+    RESERVE_BIAS = 36  # px: the rows reserved below the content (results, explanation) are empty at rest
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        """On a tall window, lower the content by half of that empty reserve, so what you see is centred rather than
+        the reserve (UX explore #5). A short window needs every pixel and gets none."""
+        super().resizeEvent(e)
+        top = 22 + (self.RESERVE_BIAS if self.height() >= 560 else 0)
+        m = self.layout().contentsMargins()
+        if m.top() != top:
+            self.layout().setContentsMargins(0, top, 0, m.bottom())
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
@@ -96,9 +244,12 @@ class ButtonsPage(QWidget):
                 else "ALL 19 WORK")
         if self.count.text() != text:
             self.count.setText(text)
-        left = [name for key, name in BUTTONS if key not in self._seen]
-        self.missing.setText(("Still to press:  " + "   ".join(left)) if 0 < len(left) <= 4 else "")
-        self.count.setToolTip(self._details())
+        left = [key for key, _name in BUTTONS if key not in self._seen]
+        self.ctrl.set_missing(left if done else [])  # the last few untested parts pulse on the drawing
+        tip = self._details()
+        if 0 < len(left) <= 4:
+            tip = "Still to press: " + ", ".join(NAMES[k] for k in left) + ("\n" + tip if tip else "")
+        self.count.setToolTip(tip)
 
     def _details(self) -> str:
         rows = []
@@ -150,12 +301,17 @@ class ButtonsPage(QWidget):
         key = max(stats, key=lambda k: stats[k].presses)  # the button you were testing
         name = WORDS.get(key, NAMES.get(key, key))
         verdict, text = chatter_summary(name, CHATTER_TAPS, stats[key])
+        others = [k for k in stats if k != key and stats[k].presses >= 2]
+        if others and verdict != "bad":  # a second button was heard: the test is void, not "worth a look"
+            verdict = "watch"
+            text = f"{name} and {WORDS.get(others[0], NAMES.get(others[0], others[0]))} were both tapped."
+        # "watch" here always means "not enough to judge": say retest, like the other pages (UX explore #19)
         verdict_badge(self.bounce_result, verdict, {"good": f"{name} · clean",
-                                                    "watch": f"{name} · {RESULT_WORDS['watch']}",
+                                                    "watch": f"{name} · retest",
                                                     "bad": f"{name} · bouncing"}[verdict])
         diag = cz.for_button(name, verdict, text)  # hardware or not (§53)
-        plain = {"good": "Every tap counted once.", "watch": "A few taps counted more than once. Check it again.",
-                 "bad": "Some taps counted twice."}[verdict]
+        plain = {"good": "Every tap counted once.", "watch": "Not enough to judge. Tap just one button, then check "
+                 "again.", "bad": "Some taps counted twice."}[verdict]
         if diag.cause is cz.Cause.HARDWARE:
             plain += " Cleaning the contact can help; a worn one needs replacing."
         self._detail(plain)

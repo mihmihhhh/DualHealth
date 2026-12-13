@@ -226,7 +226,7 @@ def test_opus_missing_text_fits_the_system():
 
 
 def test_every_opus_message_names_the_file_we_ship():
-    """The build script and two messages still asked for "opus.dll" after libopus-0.dll was shipped (§77)."""
+    """The build script and two messages still asked for "opus.dll" after libopus-0.dll was shipped (§80)."""
     from dualsense_health.haptics import bt_audio
 
     shipped = "libopus-0.dll"
@@ -297,12 +297,13 @@ def test_table_notes_keep_the_mac_text_on_the_mac():
 
 
 def test_windows_columns_hold_only_measured_facts():
-    """Every Windows cell is either measured on Windows (§70: USB 262/s), a physical fact, or "to be measured"."""
+    """Every Windows cell is either measured on Windows (§78 USB 250/s, §81 Bluetooth ~690/s), a physical fact, or
+    "to be measured"."""
     from dualsense_health.ui.pages import connection_compare as cc
 
-    measured = {("Updates a second (measured)", 3): "~260"}
+    measured = {("Updates a second", 3): "250", ("Updates a second", 4): "~690"}
     facts = {("Charges while you play", 3): cc.YES, ("Charges while you play", 4): cc.NO,
-             ("Keep a calibration permanently", 4): "cable"}  # cable-only by choice on every system (§47)
+             ("Keep a calibration", 4): "cable"}  # cable-only by choice on every system (§47)
     for what, *values in cc.ROWS:
         for col in (3, 4):
             v = values[col - 1]
@@ -430,7 +431,7 @@ def test_no_playstation_symbols_as_text_and_hints_name_this_systems_keys():
         assert not found, found
         help_hint = d.page("Help").hint.text()
         assert "Cross selects · Circle goes back" in help_hint
-        assert key_text("Ctrl+1–8 pages") in help_hint
+        assert key_text("Ctrl+1–9 pages") in help_hint
         assert key_text("Ctrl+M") in d.page("Settings").hint.text()
     finally:
         d.close()
@@ -511,7 +512,7 @@ def test_help_texts_say_only_the_dpad_moves_the_focus():
     assert "D-pad moves" in row and "stick" not in row.lower()
 
 
-# ------------------------------------------------------------------------------------------ audio threads (§75)
+# ------------------------------------------------------------------------------------------ audio threads (§78)
 class _FakeOle32:
     def __init__(self, hr=0):
         self.hr, self.calls = hr, []
@@ -618,7 +619,7 @@ def test_a_wasapi_stream_starts_from_a_worker_thread():
     assert result == ["ok"]
 
 
-# ------------------------------------------------------------------------------------------ libopus (§76)
+# ------------------------------------------------------------------------------------------ libopus (§79)
 OPUS_DLL_SHA256 = "e602e0f79080e988df0ab1c9ce2ec9c11325c3d808fbae3230ad1cfd4942acc4"
 
 
@@ -662,7 +663,7 @@ def test_the_packaged_app_carries_opus_and_its_licence():
     assert "LICENSE-opus.txt" in shipped
 
 
-# ------------------------------------------------------------------------------------------ hand-edited files (§77)
+# ------------------------------------------------------------------------------------------ hand-edited files (§80)
 @pytest.mark.parametrize("raw, expected", [
     ('{"nick": "Comando do João"}'.encode("cp1252"), {"nick": "Comando do João"}),  # Notepad "ANSI"
     ("﻿" + '{"nick": "Ação ✓"}', {"nick": "Ação ✓"}),  # UTF-8 with BOM
@@ -708,7 +709,7 @@ def test_settings_and_notices_survive_an_ansi_file(tmp_path, monkeypatch):
     assert notices._load() == {"k": "ã"}
 
 
-# ------------------------------------------------------------------------------------------ quit hook (§77)
+# ------------------------------------------------------------------------------------------ quit hook (§80)
 def test_quit_hook_is_windows_only():
     """aboutToQuit → the tidy close was asked for Windows only; the Mac's quit path must not change."""
     from dualsense_health.ui.main_window import MainWindow
@@ -734,7 +735,7 @@ def test_quit_hook_is_windows_only():
     assert Probe().hook_quit(None, platform="win32") is False
 
 
-# ------------------------------------------------------------------------------------------ stale sound list (§77)
+# ------------------------------------------------------------------------------------------ stale sound list (§80)
 class _ListSd:
     """PortAudio as seen after a controller restart: the old list refuses, a re-read finds it (or not yet)."""
 
@@ -780,7 +781,7 @@ def stale_audio(monkeypatch):
 
 
 def test_reconnect_on_windows_rereads_a_stale_sound_list(stale_audio, monkeypatch):
-    """After Undo/Cancel/a replug every sound test failed until the app restarted (§77)."""
+    """After Undo/Cancel/a replug every sound test failed until the app restarted (§80)."""
     hd = stale_audio
     fake = _ListSd()
     monkeypatch.setattr(hd, "sd", fake)
@@ -879,7 +880,7 @@ def test_only_a_real_usb_connect_marks_the_list(monkeypatch, tmp_path):
     assert marks == []
 
 
-# ------------------------------------------------------------------------------ Windows' sound defaults (§78)
+# ------------------------------------------------------------------------------ Windows' sound defaults (§81)
 def test_switched_roles_and_words():
     from dualsense_health.diagnostics import windows_audio as wa
 
@@ -941,10 +942,10 @@ def test_the_simulator_never_reads_windows_sound(tmp_path, monkeypatch):
         d.close()
 
 
-# ------------------------------------------------------------------------------------------ pairing sticks (§78)
+# ------------------------------------------------------------------------------------------ pairing sticks (§81)
 def test_pairing_steps_say_how_to_make_it_stick():
     """A fresh pairing is stored only by a normal power-off; a restart before that sent the controller back to the
-    Mac, blinking forever on the PC (§78)."""
+    Mac, blinking forever on the PC (§81)."""
     from dualsense_health.troubleshoot.connection import pairing_steps
 
     text = pairing_steps()
@@ -969,7 +970,7 @@ def test_faq_says_we_work_with_steam_input_and_dsx_not_replace_them():
     assert "hasn't been measured yet" not in text and "hasn't been tried yet" not in text
 
 
-# ------------------------------------------------------------------------------------------ tracker window (§78)
+# ------------------------------------------------------------------------------------------ tracker window (§81)
 def test_tracker_starts_without_a_console_window_flag():
     from dualsense_health.monitor import control
 
@@ -1015,7 +1016,7 @@ def test_a_python_started_like_the_tracker_shows_no_window(tmp_path):
 
 
 def test_internal_check_ignores_fast_bluetooth_pauses():
-    """The internal check's Bluetooth unwrap had the same flaw as History's (§78)."""
+    """The internal check's Bluetooth unwrap had the same flaw as History's (§81)."""
     from dualsense_health.diagnostics.internals import RestSample, link_check
 
     samples, seq, ts = [], 0, 0

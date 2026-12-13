@@ -183,7 +183,7 @@ LOG_KEEP = 200  # lines
 
 def note(text: str) -> None:
     """One line in tracker.log beside the pidfile: why a tracker started, skipped or ended. It runs with no window,
-    so without this a tracker that quietly ended left no trace (owner's PC, §78). Never raises."""
+    so without this a tracker that quietly ended left no trace (owner's PC, §81). Never raises."""
     import os
     import time as _t
 
@@ -206,7 +206,7 @@ def claim_single_instance() -> bool:
 
     pid = control.running_pid()
     # From source on Windows, .venv\Scripts\python(w).exe is a small launcher that runs the real Python as a child
-    # with the same arguments: control.start() wrote the LAUNCHER's pid, which is this process's parent (§77)
+    # with the same arguments: control.start() wrote the LAUNCHER's pid, which is this process's parent (§80)
     if pid and pid not in (os.getpid(), os.getppid()):
         note(f"not started: another tracker is running (pid {pid})")
         return False

@@ -22,13 +22,13 @@ from ..design import Pill, ask, fade_out
 from ..hub import ControllerHub
 from .common import Card, clear_badge, verdict_badge
 from .fine_centre import FineCentreRunner
-from .flow_fx import button_row, hide_fade, reserve, show_fade
+from .flow_fx import STEP_CSS, button_row, footer, hide_fade, reserve, show_fade
 from .landing_centre import LandingCentreRunner
 from .persist import PersistCheck
 
 MEASURE_MS = 3000
 # Over Bluetooth a restart can come back slowly, or connect to another computer the controller is paired with (the
-# owner's went to the Mac, §78): after this long, say what to do instead of "Restarting…" forever.
+# owner's went to the Mac, §81): after this long, say what to do instead of "Restarting…" forever.
 NOT_BACK_MS = 8000
 NOT_BACK_TEXT = ("The controller hasn't come back yet. Press PS to turn it on. If it keeps blinking, it went back to "
                  "the last computer it was paired with: remove it in Bluetooth settings and pair it again here.")
@@ -59,19 +59,19 @@ class CalibrateCard(Card):
         intro.setObjectName("muted")
         intro.setWordWrap(True)
         self.setToolTip(intro.text())
-        self.lay.setSpacing(8)
+        self.lay.setSpacing(5)
         self.step = QLabel("")
         self.step.setWordWrap(True)
         self.step.setObjectName("instruction")
         self.step.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
-        # two lines of room, so a longer sentence never pushes the rest down (UX audit P2-2)
-        self.step.setMinimumHeight(2 * self.step.fontMetrics().lineSpacing() + 4)
+        self.step.setStyleSheet(STEP_CSS)  # one step down from the page's instruction size (UX explore #22)
+        # one line of room (the sentences are short now); a longer one grows into the page's bottom margin
+        self.step.setMinimumHeight(self.step.fontMetrics().lineSpacing() + 4)
         self.lay.addWidget(self.step)
         # what a calibration does, said once on the card itself (it used to be a tooltip only: UX audit P2-1)
         self.note = QLabel("Temporary until you press Keep. Unplugging undoes it.")
         self.note.setObjectName("faint")
         self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lay.addWidget(self.note)
         self.result = QLabel("")
         self.result.setObjectName("muted")
         self.result.setWordWrap(True)
@@ -92,10 +92,11 @@ class CalibrateCard(Card):
         self.cancel_btn.clicked.connect(self.cancel)
         self.cancel_btn.hide()
         self.fine.hide()
-        self.lay.addLayout(button_row(self.go, [self.cancel_btn, self.undo], [self.keep, self.badge]))
+        self.lay.addWidget(button_row(self.cancel_btn, self.undo, self.go, self.keep))  # one centred group (#7)
+        self.lay.addWidget(footer(self.note, self.badge))
         self.keep.hide()
         self.undo.hide()
-        reserve(self.note, self.keep, self.undo, self.cancel_btn, self.badge)  # appear by opacity, move nothing
+        reserve(self.note, self.badge)  # the footnote's place never moves
         self._again = None  # the flow that "Again" repeats (fine-tune, centre from flicks); None = the wizard
         self.go.clicked.connect(self._go)
         self.fine.clicked.connect(self.start_fine)
@@ -140,8 +141,7 @@ class CalibrateCard(Card):
     def set_compact(self, on: bool) -> None:
         """Short windows: one line of room for the step instead of two, tighter gaps (UX audit P2-2: the card must
         fit the page's fixed slot instead of running under the bottom bar)."""
-        self.step.setMinimumHeight((1 if on else 2) * self.step.fontMetrics().lineSpacing() + 4)
-        self.lay.setSpacing(6 if on else 8)
+        self.lay.setSpacing(3 if on else 5)
 
     def _clear_result(self) -> None:
         self.result.setText("")
@@ -223,7 +223,7 @@ class CalibrateCard(Card):
         self._clear_result()
         if touched and self.hub.ds is not None:
             self.revert()
-            self.step.setText("Cancelled. Restarting the controller with its saved calibration…")
+            self.step.setText("Cancelled. Restarting with the saved calibration…")
         else:
             self.step.setText("Cancelled. Nothing was changed.")
             QTimer.singleShot(2500, self.close_quietly)
@@ -240,8 +240,8 @@ class CalibrateCard(Card):
             self.step.setText("Connect the controller first.")
             return
         if ds.transport is not Transport.USB:
-            self.step.setText("This one needs the USB cable for now. Over Bluetooth, use Fix ▸ Quick fine-tune "
-                              "or Centre from flicks.")
+            # a forced line break, so a long word never splits mid-hyphen on the way (UX explore #22)
+            self.step.setText("Over Bluetooth this needs the USB cable.\nUse Quick fine-tune or Centre from flicks.")
             return
         try:
             if self._stage in ("idle", "done"):
@@ -280,7 +280,7 @@ class CalibrateCard(Card):
     def _check_settled(self) -> None:
         if not self._settled():
             if time.monotonic() - self._settle_t0 > SETTLE_TIMEOUT_S:
-                self.step.setText("Let go of both sticks. It samples by itself once they're still.")
+                self.step.setText("Let go of both sticks. Sampling once they are still.")
             return
         self._settle.stop()
         ds = self.hub.ds
@@ -321,10 +321,8 @@ class CalibrateCard(Card):
             return
         wrong = [side for side, st in status.items() if st not in ("waiting", "ok")]
         if wrong:  # let go after a flick the wrong way: say where it went, and let that stick try again
-            side = wrong[0]
-            went = direction_name(self._peak[side][1], self._peak[side][2])
-            self.step.setText(f"The {side} stick went {went}. Flick it to the {corner} and let go "
-                              "(it doesn't have to be exact).")
+            self.step.setText(wrong_flick_text({s: direction_name(self._peak[s][1], self._peak[s][2]) for s in wrong},
+                                               corner))
             for side in wrong:
                 self._peak[side] = (0.0, 0.0, 0.0)
             self._wrong_said |= set(wrong)  # keep that message up until the stick moves again
@@ -393,8 +391,7 @@ class CalibrateCard(Card):
             f"{line('Left stick', bl, left)}\n{line('Right stick', br, right)}\n"
             ""
         )
-        verdict_badge(self.badge, "good" if improved else "watch", "Temporary: lost on unplug" if improved
-                      else "Not centred yet")
+        clear_badge(self.badge)  # the step line and the footnote say it all (UX explore #7)
         show_fade(self.keep)
         show_fade(self.undo)
 
@@ -425,6 +422,7 @@ class CalibrateCard(Card):
         hide_fade(self.undo)
         clear_badge(self.badge)
         self._clear_result()
+        self.step.setToolTip("It doesn't have to be exact: about two-thirds out is enough, any direction.")
         self._landing.start()
 
     def _landing_done(self, ok: bool, before: dict, after: dict, original: dict) -> None:
@@ -459,7 +457,7 @@ class CalibrateCard(Card):
             f"{after['RX']:.0f}/{after['RY']:.0f}.")
         self.step.setText("Both sticks rest at the centre. Keep it?" if ok else
                           "Closer, not exact. Thumbs off and run it again.")
-        verdict_badge(self.badge, "good" if ok else "watch", "Temporary: lost on unplug" if ok else "Run again")
+        clear_badge(self.badge)
         show_fade(self.keep)
         show_fade(self.undo)
 
@@ -509,8 +507,8 @@ class CalibrateCard(Card):
         self._log_after = {"left": round(left.offset_pct, 1), "right": round(right.offset_pct, 1)}
         self.result.setText(f"Left stick   {left.offset_pct:.1f}% off\nRight stick   {right.offset_pct:.1f}% off")
         self.step.setText("The earlier calibration is back. Keep it?" if ok else
-                          "The earlier calibration is back, but off centre. Keep it and fine-tune, or undo.")
-        verdict_badge(self.badge, "good" if ok else "watch", "Temporary: lost on unplug")
+                          "The earlier calibration is back, but off centre. Keep it or undo.")
+        clear_badge(self.badge)
         show_fade(self.keep)
         show_fade(self.undo)
 
@@ -542,7 +540,7 @@ class CalibrateCard(Card):
             hide_fade(self.undo)
             clear_badge(self.badge)
             self._clear_result()
-            self.step.setText("The controller restarted, so the temporary calibration is gone. Nothing was changed.")
+            self.step.setText("Restarted: the temporary calibration is gone. Nothing was changed.")
             return
         if self._stage in ("idle", "done"):
             return
@@ -638,6 +636,17 @@ def direction_name(x: float, y: float) -> str:
     names = ["to the right", "to the top-right", "up", "to the top-left", "to the left", "to the bottom-left",
              "down", "to the bottom-right"]
     return names[int((ang + 22.5) // 45) % 8]
+
+
+def wrong_flick_text(went: dict[str, str], corner: str) -> str:
+    """Say where each wrong stick went; both sticks are named when both went wrong (UX explore #23)."""
+    if len(went) == 2:
+        if went["left"] == went["right"]:
+            return f"Both sticks went {went['left']}. Flick them to the {corner} and let go."
+        left, right = (w.removeprefix("to the ") for w in (went["left"], went["right"]))
+        return f"Left went {left}, right went {right}. Flick both to the {corner}."
+    (side, where), = went.items()
+    return f"The {side} stick went {where}. Flick it to the {corner} and let go."
 
 
 def flick_status(peak: tuple[float, float, float], corner: str) -> str:

@@ -120,7 +120,7 @@ def test_haptics_page_plays_over_bluetooth_only_on_a_working_link(tmp_path, monk
 
 
 def test_the_actuator_check_drives_hd_over_bluetooth(tmp_path, monkeypatch):
-    """The check's HD step played USB audio only: over Bluetooth nothing moved and it said "HD haptics weak" (§77).
+    """The check's HD step played USB audio only: over Bluetooth nothing moved and it said "HD haptics weak" (§80).
     Now it goes out as report 0x32, left step on the left channel only; never through the USB audio device."""
     pytest.importorskip("PySide6")
     monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))

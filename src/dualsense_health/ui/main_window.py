@@ -1,13 +1,13 @@
-"""Main window: one empty stage, chrome in the four corners (as in the inspiration video), pages fade in the middle.
+"""Main window: one empty stage, chrome at the edges, pages fade in the middle. Everything on the centre line.
 
 ┌───────────────────────────────────────────────────────────┐
-│ DualSense                                          (◐)    │
-│ Wireless Controller · USB · 90–100%                      │
+│ DualHealth              [ STICKS  ⌄ ]               (◐)   │
+│ 90–100% · USB                                             │
 │                                                           │
 │                  [ page hero, centred ]                   │
 │                                                           │
-│ hint                ◯ ◯ ◯ ◯ ◯ ◯          [page actions]   │
-│                        Sticks                             │
+│                 ( toast / hold cue pill )                 │
+│                  [ page actions, centred ]                │
 └───────────────────────────────────────────────────────────┘
 """
 
@@ -54,14 +54,14 @@ from .register import RegisterSheet
 
 PAGES = ("Overview", "Sticks", "Buttons", "Triggers", "Haptics", "Sound & light", "Touch & motion", "History", "Help",
          "Settings")
-CORNER = ("Help", "Settings")  # opened from the round buttons top right, not the section names
+CORNER = ("Help", "Settings")  # listed after the hairline in the page menu; L1/R1 skip them
 NOTICE_ROW = 46  # the health note's own row under the navigation
 MIN_HEIGHT = 600
 # window chrome per density (§40): 0 = roomy (≥ 1240 px wide), 1 = tighter, 2 = narrow (shorter nav names)
 DENSITY = ({"margin": 44, "top": 34, "bottom": 28, "side": 180},
            {"margin": 32, "top": 26, "bottom": 22, "side": 150},
            {"margin": 20, "top": 20, "bottom": 16, "side": 140})
-SIDE_W = 180  # brand (left) and round buttons (right) frame the centred nav; the window never squeezes below them
+SIDE_W = 180  # brand (left) and the theme button (right) frame the centred menu pill; never squeezed below them
 
 
 class _MoreBelow(QWidget):
@@ -120,6 +120,15 @@ class _FitArea(QScrollArea):
         self.more.sync()
 
 
+def _centred(bar: QWidget) -> QWidget:
+    """A page's action row, centred: `actions_bar` puts its stretch first (right-aligned), so one is added after the
+    pills too. Done here, once, so every page's row centres the same way (UX explore #3)."""
+    lay = bar.layout()
+    if isinstance(lay, QHBoxLayout) and lay.count() and lay.itemAt(lay.count() - 1).spacerItem() is None:
+        lay.addStretch(1)
+    return bar
+
+
 def fit(page: QWidget) -> QScrollArea:
     """A page in a frameless, transparent scroll area: it fills the space normally and scrolls only when the window
     is too short for it (never squashed or clipped), with a soft fade where more is below."""
@@ -135,7 +144,7 @@ def fit(page: QWidget) -> QScrollArea:
     return area
 
 
-SOUND_DEFAULTS_DELAY_MS = 15000  # Windows sets the controller's sound up 8–12 s after it connects (§77)
+SOUND_DEFAULTS_DELAY_MS = 15000  # Windows sets the controller's sound up 8–12 s after it connects (§80)
 
 
 class MainWindow(QMainWindow):
@@ -160,7 +169,7 @@ class MainWindow(QMainWindow):
         root.setSpacing(0)
         self.root = root
 
-        # top-left: name + live status line; top-right: round buttons
+        # top-left: name + live status line; top centre: the page menu; top-right: light/dark
         top = QHBoxLayout()
         brand_w = QWidget()
         brand_w.setFixedWidth(SIDE_W)
@@ -185,7 +194,7 @@ class MainWindow(QMainWindow):
         self.theme_btn.clicked.connect(self.toggle_theme)
         self.corner_btns = {}
         right = QHBoxLayout()
-        right.setContentsMargins(0, 0, 0, 0)  # the round buttons line up with the glass nav
+        right.setContentsMargins(0, 0, 0, 0)  # the theme button lines up with the page menu pill
         right.setSpacing(10)
         right.addStretch(1)
         right.addWidget(self.theme_btn, 0, Qt.AlignmentFlag.AlignTop)
@@ -214,7 +223,9 @@ class MainWindow(QMainWindow):
         self.bottom_gap.setFixedHeight(14)
         root.addWidget(self.bottom_gap)
 
-        # bottom: hint (left) · swatch nav (centre) · page actions (right)
+        # bottom: the page's action pills, CENTRED (UX explore #3). Each page's bar is right-aligned by its own
+        # `actions_bar`, so a stretch is added after it here: the row is then centred whatever the page puts in it, and
+        # its anchor (centre line, bottom edge) is the same on every page
         bottom = QHBoxLayout()
         self.hints = QStackedWidget()
         self.actions = QStackedWidget()
@@ -224,24 +235,31 @@ class MainWindow(QMainWindow):
             hint.setWordWrap(True)
             self.hints.addWidget(hint)
             acts = getattr(page, "actions", None)  # QWidget.actions is also a method: only a widget counts
-            self.actions.addWidget(acts if isinstance(acts, QWidget) else QWidget())
-        # the hint takes what's left (up to 360 px); the actions always get the room their pills need
+            self.actions.addWidget(_centred(acts) if isinstance(acts, QWidget) else QWidget())
+        # the actions always get the room their widest row needs; hiding them (veil, sheet) keeps the row's height,
+        # so nothing above it ever moves
         self.actions.setMinimumWidth(max(self.actions.widget(i).sizeHint().width()
                                          for i in range(self.actions.count())))
+        keep = self.actions.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)
+        self.actions.setSizePolicy(keep)
         bottom.addWidget(self.hints, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft)
         bottom.addStretch(1)
-        bottom.addWidget(self.actions, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignRight)
+        bottom.addWidget(self.actions, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter)
+        bottom.addStretch(1)
         root.addLayout(bottom)
-        # no bottom-left hint text any more (owner, 2026-12-13: "it reads too AI"): what it said now lives where it
-        # is needed (tooltips on the actions, the test's own instruction, Help ▸ Questions); passing messages use
-        # the soft pill at the bottom centre (self.toast)
+        # no hint text any more (owner, 2026-12-13: "it reads too AI"): what it said now lives where it is needed
+        # (tooltips on the actions, the test's own instruction, Help ▸ Questions); passing messages use the soft pill
+        # above the actions (self.toast)
         self.hints.hide()
         self.setCentralWidget(stage)
         self.menu_panel = MenuPanel(self.nav, stage)
 
-        for i in range(min(len(PAGES), 9)):
-            QShortcut(f"Ctrl+{i + 1}", self, activated=lambda i=i: self.nav.select(i))
-        QShortcut("Ctrl+,", self, activated=lambda: self.go("Settings"))
+        # Ctrl+1 … Ctrl+9 = Overview … Help (the nine pages before Settings), Ctrl+, = Settings (UX explore #20: the
+        # FAQ now says exactly this); nothing happens while the registration sheet is open (#25)
+        for i in range(min(len(PAGES) - 1, 9)):
+            QShortcut(f"Ctrl+{i + 1}", self, activated=lambda i=i: self._shortcut_page(i))
+        QShortcut("Ctrl+,", self, activated=lambda: self._shortcut_page(PAGES.index("Settings")))
         QShortcut("Ctrl+M", self, activated=self.toggle_all_sound)
         QShortcut("Esc", self, activated=self._escape)
 
@@ -261,7 +279,7 @@ class MainWindow(QMainWindow):
         from .hold_hint import HoldHint
 
         self.hold_hint = HoldHint(stage)  # "hold R1 to go to …" on the Buttons page (owner, 2026-12-13)
-        self.toast_pill = HoldHint(stage)  # passing messages (export saved, …) in the same soft pill
+        self.toast_pill = self.hold_hint  # ONE pill for the cue and the toast, queued (UX explore #15)
         self.register = RegisterSheet(stage)  # first connection of a controller: optional registration (§23, §41)
         self.register.done.connect(self._after_register)
         self.hub.connected.connect(lambda _i: self._set_offline(False))
@@ -302,7 +320,7 @@ class MainWindow(QMainWindow):
 
     def hook_quit(self, app, platform: str = sys.platform) -> bool:
         """Windows: app.quit() skips closeEvent, so aboutToQuit runs the same tidy close (§71). Windows only, as the
-        owner decided: the Mac's quit path stays exactly as it was (§77)."""
+        owner decided: the Mac's quit path stays exactly as it was (§80)."""
         if app is None or platform != "win32":
             return False
         app.aboutToQuit.connect(self._quitting)
@@ -334,21 +352,29 @@ class MainWindow(QMainWindow):
         return PAGES[self.stack.currentIndex()]
 
     def toast(self, text: str, seconds: float = 4.0) -> None:
-        """A passing message, bottom centre, fades by itself."""
+        """A passing message, bottom centre above the actions, fades by itself (waits while a hold cue is on)."""
         self.toast_pill.show_text(text, int(seconds * 1000))
 
     def neighbour(self, delta: int) -> str:
         """The section name L1 (-1) / R1 (+1) would open from here, for the hold cue on Buttons."""
+        return PAGES[self._stepped(delta)]
+
+    def _stepped(self, delta: int) -> int:
+        """Where L1 (-1) / R1 (+1) lead. Help and Settings are outside the cycle: from them L1 goes to the last
+        section (History) and R1 to the first (Overview), instead of both landing on Overview (UX explore #21)."""
         count = len(self.nav.items)
         i = self.stack.currentIndex()
-        return PAGES[0 if i >= count else (i + delta) % count]
+        if i >= count:
+            return count - 1 if delta < 0 else 0
+        return (i + delta) % count
 
     def step_page(self, delta: int) -> None:
-        """L1/R1: the previous/next section name (Help and Settings are reached from the round buttons)."""
-        count = len(self.nav.items)
-        i = self.stack.currentIndex()
-        i = 0 if i >= count else (i + delta) % count
-        self.nav.select(i)
+        """L1/R1: the previous/next section name (Help and Settings are in the page menu, not in this cycle)."""
+        self.nav.select(self._stepped(delta))
+
+    def _shortcut_page(self, i: int) -> None:
+        if not self.register.isVisible():
+            self.nav.select(i)
 
     def _escape(self) -> None:
         """Esc: cancel a running calibration on the page in front (UX audit P2-8), otherwise close the health note."""
@@ -441,10 +467,6 @@ class MainWindow(QMainWindow):
         self.bottom_gap.setFixedHeight(8 if short else 14)
         self.nav.set_density(level)
         self.density = level
-        # the hint gets a real width (up to 360 px) instead of its narrow size hint, so two short lines stay two lines
-        # with no orphan word (UX audit N-9); the page actions always keep the room their pills need
-        room = width - 2 * m["margin"] - self.actions.minimumWidth() - 48
-        self.hints.setFixedWidth(max(180, min(360, room)))
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         self.apply_density(e.size().width(), e.size().height())
@@ -478,7 +500,20 @@ class MainWindow(QMainWindow):
             self.register.setGeometry(self._veil_rect())
         live = PAGES[self.stack.currentIndex()] not in ("History", "Help", "Settings")
         settled = time.monotonic() - getattr(self, "_offline_since", 0.0) >= VEIL_WAIT_MS / 1000
-        self.offline.set_shown(getattr(self, "_offline", False) and live and settled, self._veil_rect())
+        veiled = getattr(self, "_offline", False) and live and settled
+        self.offline.set_shown(veiled, self._veil_rect())
+        self._cover_actions(veiled, "veil")
+        self._cover_actions(hasattr(self, "register") and self.register.isVisible(), "sheet")
+
+    def _cover_actions(self, covered: bool, who: str) -> None:
+        """The page's action pills are hidden (not just dimmed) while a veil or the registration sheet covers the
+        page, and can't be tabbed to either (UX explore #24, #25). The row keeps its size: nothing moves."""
+        owners = getattr(self, "_covering", set())
+        owners.add(who) if covered else owners.discard(who)
+        self._covering = owners
+        self.actions.setVisible(not owners)
+        if hasattr(self, "nav"):
+            self.nav.setEnabled("sheet" not in owners)  # the menu pill can't be reached under the sheet
 
     def _veil_rect(self):
         top = self.notice_slot.geometry().bottom() + 1
@@ -510,7 +545,7 @@ class MainWindow(QMainWindow):
 
     def check_sound_defaults(self, read=None) -> str:
         """Windows: say once if Windows made the controller the PC's speaker or microphone (it does after a plug-in
-        on a new port, §78). Only read, never changed; said again only if what Windows chose changes."""
+        on a new port, §81). Only read, never changed; said again only if what Windows chose changes."""
         from ..diagnostics import windows_audio
 
         roles = windows_audio.switched_to_controller(*(() if read is None else (read,)))
@@ -535,9 +570,13 @@ class MainWindow(QMainWindow):
         if self.register.isVisible() and self.register.mac == info.mac:
             return  # already open (a reconnect): keep what's been typed
         if force or registry.needs_asking(info.mac):
+            if self.nav.is_open():
+                self.menu_panel.close_menu(back_to_pill=False)
             self.register.open_for(info.mac, info.firmware.hw_info if info.firmware else None, self._veil_rect())
+            self._cover_actions(True, "sheet")  # the page behind is hidden whole, and the menu pill is off (#25)
 
     def _after_register(self) -> None:
+        self._update_veil()  # the sheet is gone: the pills and the menu pill come back
         info = self.hub.info
         if info is not None:
             self._controller_name = registry.display_name(info.mac, "")
@@ -591,7 +630,11 @@ class MainWindow(QMainWindow):
             self.subtitle.setStyleSheet(f"color: {theme.WATCH};" if low else "")
 
     def _say(self, text: str) -> None:
-        """A status from the hub (errors, "PS4 pad: not supported"): never clipped mid-word in the 140–150 px line."""
+        """A status from the hub (errors, "PS4 pad: not supported"): never clipped mid-word in the 140–150 px line.
+        An older pad is just "DualShock 4 found": the veil in the middle says the rest, once (UX explore #24)."""
+        other = getattr(self.hub, "other_pad", None)
+        if other and text.endswith("not supported"):
+            text = f"{other.split(' (')[0]} found"
         fm = self.subtitle.fontMetrics()
         self.subtitle.setText(fm.elidedText(text, Qt.TextElideMode.ElideRight, max(60, self.brand_w.width() - 4)))
         self.subtitle.setToolTip(text)
@@ -679,13 +722,18 @@ def initial_size(minimum: tuple[int, int]) -> tuple[int, int]:
 
 def auto_scale_factor(app: QApplication) -> float:
     """A 4K screen at 100 % OS scaling gives 3840 logical pixels: everything would be tiny. Scale the whole UI up
-    so it looks like the 1440p layout (§40). Normal screens, and screens the OS already scales, stay at 1."""
+    so it looks like the 1440p layout (§40). A plain 1440p screen (2560 × 1440 at 100 %) gets a gentle 1.25, so
+    captions are not 10–12 px (UX explore #32). The OS scale is never doubled: when the screen already reports a
+    device pixel ratio above 1 (Windows 125–200 %, any Retina Mac), Qt has scaled the layout and the factor is 1.
+    Normal screens (≤ 1920 wide) stay at 1."""
     screen = app.primaryScreen()
     if screen is None:
         return 1.0
+    if getattr(screen, "devicePixelRatio", lambda: 1.0)() > 1.05:
+        return 1.0  # the operating system is already scaling this screen
     g = screen.availableGeometry()
     ratio = min(g.width() / 1920, g.height() / 1080)
-    return 1.0 if ratio < 1.6 else 1.5 if ratio < 2.4 else 2.0
+    return 1.0 if ratio < 1.25 else 1.25 if ratio < 1.6 else 1.5 if ratio < 2.4 else 2.0
 
 
 def restart_with_scale(factor: float) -> None:

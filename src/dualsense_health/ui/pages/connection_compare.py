@@ -22,16 +22,16 @@ from .games_check import help_prose, set_help_prose
 YES, NO, TODO = "✓", "—", "to be measured"
 COLUMNS = ("Mac · USB", "Mac · Bluetooth", "Windows · USB", "Windows · Bluetooth")
 ROWS = (  # what, then one value per column
-    ("Buttons, sticks, triggers, motion", YES, YES, TODO, TODO),
-    ("Vibration and adaptive triggers", YES, YES, TODO, TODO),
-    ("Light bar, player lights, mute light", YES, YES, TODO, TODO),
-    ("Health check and Checkup", YES, YES, TODO, TODO),
-    ("Calibrate (fine-tune, from flicks)", YES, YES, TODO, TODO),
-    ("Keep a calibration permanently", YES, "cable", TODO, "cable"),
+    ("Buttons, sticks, motion", YES, YES, TODO, TODO),
+    ("Vibration and triggers", YES, YES, TODO, TODO),
+    ("Lights", YES, YES, TODO, TODO),
+    ("Health check, Checkup", YES, YES, TODO, TODO),
+    ("Calibrate", YES, YES, TODO, TODO),
+    ("Keep a calibration", YES, "cable", TODO, "cable"),
     ("HD haptics", YES, "✓ patchy", TODO, TODO),
-    ("Speaker, headphones, microphone", YES, "speaker: tested once", TODO, TODO),
+    ("Speaker and mic", YES, "speaker: tested once", TODO, TODO),
     ("Charges while you play", YES, NO, YES, NO),
-    ("Updates a second (measured)", "250", "~65", "~260", TODO),  # Windows 10 USB: 262/s (§70)
+    ("Updates a second", "250", "~65", "250", "~690"),  # measured (§78, §81): Windows BT link is faster
 )
 QUIET = (NO, TODO, "cable", "experimental", "✓ patchy")
 
@@ -62,7 +62,7 @@ class ConnectionCompare(QWidget):
         lay.addWidget(self.live)
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
-        grid.setVerticalSpacing(6)
+        grid.setVerticalSpacing(4)
         self.heads: list[QLabel] = []
         grid.addWidget(label("", "faint"), 0, 0)
         for col, text in enumerate(COLUMNS, start=1):
