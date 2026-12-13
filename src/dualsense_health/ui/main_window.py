@@ -615,6 +615,21 @@ def auto_scale_factor(app: QApplication) -> float:
     return 1.0 if ratio < 1.6 else 1.5 if ratio < 2.4 else 2.0
 
 
+def restart_with_scale(factor: float) -> None:
+    """Start this app again with QT_SCALE_FACTOR set, then leave. On Windows os.execv doesn't replace the process (it
+    starts a new one and returns to the shell at once) and splits arguments with spaces, such as C:\\Program Files:
+    there the new process is a child and this one waits and passes its exit code on (§70)."""
+    import os
+
+    os.environ["QT_SCALE_FACTOR"] = f"{factor:g}"
+    argv = [sys.executable, *sys.orig_argv[1:]]
+    if sys.platform == "win32":
+        import subprocess
+
+        sys.exit(subprocess.call(argv))
+    os.execv(sys.executable, argv)
+
+
 def main() -> None:
     import os
 
@@ -622,8 +637,7 @@ def main() -> None:
     if "QT_SCALE_FACTOR" not in os.environ and os.environ.get("DSH_NO_AUTOSCALE") != "1":
         factor = auto_scale_factor(app)
         if factor > 1.0:  # Qt reads the factor once at start: restart ourselves with it (no window shown yet)
-            os.environ["QT_SCALE_FACTOR"] = f"{factor:g}"
-            os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
+            restart_with_scale(factor)
     app.setApplicationName(APP_NAME)
     theme.apply(app)
     app.setFont(theme.ui_font(13, QFont.Weight.Normal))

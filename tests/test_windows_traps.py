@@ -221,3 +221,44 @@ def test_opus_missing_text_fits_the_system():
 
     assert "brew" not in bt_audio.opus_missing_text("win32") and "opus.dll" in bt_audio.opus_missing_text("win32")
     assert "brew install opus" in bt_audio.opus_missing_text("darwin")
+
+
+# ------------------------------------------------------------------------------------------ 4K restart (§70)
+def test_scale_restart_on_windows_waits_for_a_child(monkeypatch):
+    """os.execv on Windows returned to the shell at once and split paths with spaces: a child process instead."""
+    import subprocess
+
+    import pytest as _pytest
+
+    from dualsense_health.ui import main_window
+
+    calls = []
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "executable", r"C:\Program Files\DualHealth\python.exe")
+    monkeypatch.setattr(sys, "orig_argv", ["python", "-m", "dualsense_health"])
+    monkeypatch.setattr(subprocess, "call", lambda argv: calls.append(argv) or 3)
+    monkeypatch.setattr(os, "execv", lambda *a: _pytest.fail("execv on Windows"))
+    monkeypatch.setenv("QT_SCALE_FACTOR", "x")  # recorded, so the value set below is undone after the test
+    monkeypatch.delenv("QT_SCALE_FACTOR")
+    with _pytest.raises(SystemExit) as ended:
+        main_window.restart_with_scale(2.0)
+    assert ended.value.code == 3  # the child's exit code is passed on
+    assert calls == [[r"C:\Program Files\DualHealth\python.exe", "-m", "dualsense_health"]]  # one argument, spaces kept
+    assert os.environ["QT_SCALE_FACTOR"] == "2"
+
+
+def test_scale_restart_elsewhere_replaces_the_process(monkeypatch):
+    from dualsense_health.ui import main_window
+
+    seen = []
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "orig_argv", ["python", "-m", "dualsense_health"])
+    monkeypatch.setattr(os, "execv", lambda exe, argv: seen.append(argv))
+    monkeypatch.setenv("QT_SCALE_FACTOR", "x")  # recorded, so the value set below is undone after the test
+    monkeypatch.delenv("QT_SCALE_FACTOR")
+    main_window.restart_with_scale(1.5)
+    assert seen and seen[0][1:] == ["-m", "dualsense_health"] and os.environ["QT_SCALE_FACTOR"] == "1.5"
+
+
+def test_scale_factor_does_not_leak_into_later_tests():
+    assert "QT_SCALE_FACTOR" not in os.environ
