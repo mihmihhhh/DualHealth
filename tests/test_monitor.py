@@ -535,3 +535,25 @@ def test_a_different_tracker_still_blocks(data, monkeypatch):
     monkeypatch.setattr(control, "running_pid", lambda: other)
     assert tracker.claim_single_instance() is False
 
+
+
+def test_session_watcher_stop_never_raises():
+    """It runs in the tracker's cleanup: a handle with its high bit set (ctypes ArgumentError with untyped calls), a
+    thread that never started, or no user32 at all (macOS) must not raise out of it (§75)."""
+    from dualsense_health.monitor import session_end as se
+
+    w = se.Watcher(lambda: None)
+    w.hwnd = 0xFFFFFFFF80001234  # sign-extended HWND
+    w.stop()  # thread never started, a handle that isn't a window
+    w.hwnd = 0
+    w.stop()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a real hidden Windows window")
+def test_session_watcher_stop_closes_a_real_window_and_its_thread():
+    from dualsense_health.monitor import session_end as se
+
+    w = se.watch(lambda: None)
+    assert w is not None and w._thread.is_alive()
+    w.stop()
+    assert not w._thread.is_alive() and w.hwnd == 0

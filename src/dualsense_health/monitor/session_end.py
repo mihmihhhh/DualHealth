@@ -42,11 +42,19 @@ class Watcher:
         return self
 
     def stop(self) -> None:
-        if self.hwnd:
-            import ctypes
+        """Close the window and end its thread. Never raises: it runs in the tracker's cleanup (§75)."""
+        try:
+            if self.hwnd:
+                import ctypes
+                from ctypes import wintypes
 
-            ctypes.windll.user32.PostMessageW(self.hwnd, WM_CLOSE, 0, 0)
-        self._thread.join(2)
+                user32 = ctypes.WinDLL("user32", use_last_error=True)  # own copy: typed, not windll's shared one
+                user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+                user32.PostMessageW.restype = wintypes.BOOL
+                user32.PostMessageW(self.hwnd, WM_CLOSE, 0, 0)
+            self._thread.join(2)
+        except Exception:  # noqa: BLE001 - a window we can't close dies with the process anyway
+            pass
 
     def _run(self) -> None:
         import ctypes
