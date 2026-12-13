@@ -119,10 +119,16 @@ class HistoryStore:
         db = getattr(self._local, "db", None)
         if db is None:
             db = sqlite3.connect(self.path, timeout=5, isolation_level=None)  # autocommit; tiny writes
-            # switching a brand-new file to WAL ignores the busy timeout: the app and the tracker starting at the
-            # same moment got "database is locked" here (measured: 5 of 20 tries), so retry it ourselves
-            _retry_locked(lambda: db.execute("PRAGMA journal_mode=WAL"))
-            db.execute("PRAGMA synchronous=FULL")  # a power cut can't take back a saved minute (one write/minute)
+            try:
+                # switching a brand-new file to WAL ignores the busy timeout: the app and the tracker starting at the
+                # same moment got "database is locked" here (measured: 5 of 20 tries), so retry it ourselves
+                _retry_locked(lambda: db.execute("PRAGMA journal_mode=WAL"))
+                db.execute("PRAGMA synchronous=FULL")  # a power cut can't take back a saved minute (one write/min)
+            except sqlite3.Error:
+                # a damaged file fails right here: close this handle, or Windows refuses to move the file aside
+                # and the restore from a backup can't happen (found by CI on Windows, 2026-12-13)
+                db.close()
+                raise
             self._local.db = db
         return db
 
