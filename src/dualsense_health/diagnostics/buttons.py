@@ -81,17 +81,21 @@ class ButtonTracker:
             self.stats.clear()
 
 
+MIN_TAPS = 10  # fewer taps than this can't show a bounce reliably: ask for more instead of judging
+
+
 def chatter_summary(name: str, expected: int, st: ButtonStats | None) -> tuple[str, str]:
-    """Result of 'press this button N times quickly'. Returns (verdict, sentence)."""
+    """Result of 'press this button N times quickly'. Returns (verdict, sentence).
+    Judged on what the contact did (bounces, impossibly short presses), never on whether the person tapped exactly
+    `expected` times: nobody counts their taps (owner, 2026-12-13). Too few taps = "retest", with the count shown."""
     got = st.presses if st else 0
     chatter = st.chatter if st else 0
     short = st.too_short if st else 0
     if got == 0:
-        return "watch", f"{name} wasn't pressed. Start the test and tap it {expected} times."
-    if chatter or short or got > expected + 2:
-        return "bad", (f"{name}: you tapped about {expected} times but it registered {got}, with {chatter} bounce(s) "
-                       f"and {short} impossibly short press(es). The contact may be dirty or worn.")
-    if got < expected - 2:
-        return "watch", (f"{name} registered {got} of about {expected} taps. If you really tapped {expected} times, "
-                         "some presses were missed; retest.")
+        return "watch", f"{name} wasn't pressed. Start the test and tap it about {expected} times."
+    if chatter or short:
+        return "bad", (f"{name}: {got} presses registered, with {chatter} bounce(s) and {short} impossibly short "
+                       "press(es). The contact may be dirty or worn.")
+    if got < MIN_TAPS:
+        return "watch", f"Only {got} taps of {name}: not enough to judge. Tap it about {expected} times and retest."
     return "good", f"{name} works: {got} taps registered cleanly, no bouncing."

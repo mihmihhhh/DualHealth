@@ -6,6 +6,7 @@ store (temporary) → measure again → before/after → keep permanently, or un
 
 from __future__ import annotations
 
+import math
 import time
 from collections import deque
 
@@ -31,6 +32,14 @@ SETTLE_REPORTS = 100  # 0.4 s at 250 Hz
 SETTLE_SPAN = 2  # max change per axis while "settled" (allows the normal ±1 flicker)
 SETTLE_NEAR = 20  # counts from 128: the stick has returned to the middle
 SETTLE_TIMEOUT_S = 4.0
+# Corner flicks (owner, 2026-12-13: "human error cannot precisely send to the same corner, and it never says when a
+# stick went the wrong way"). The firmware only needs each stick to spring back from four different sides, so a flick
+# counts when that stick passed FLICK_REACH of its travel and its furthest point lies within CORNER_TOLERANCE_DEG of
+# the named corner: a wide 135° wedge, so a slightly-off thumb is fine. Each stick is judged on its own and the card
+# says which one still needs it, or where it went instead.
+FLICK_REACH = 0.6
+CORNER_TOLERANCE_DEG = 67.5
+CORNER_VECTORS = {"top-left": (-1, -1), "top-right": (1, -1), "bottom-left": (-1, 1), "bottom-right": (1, 1)}
 
 
 class CalibrateCard(Card):
@@ -114,6 +123,8 @@ class CalibrateCard(Card):
         self._settle.timeout.connect(self._check_settled)
         # smart flow: notice the flick to the corner, then sample by itself once the sticks settle
         self._flicked = False
+        self._peak = {"left": (0.0, 0.0, 0.0), "right": (0.0, 0.0, 0.0)}
+        self._wrong_said: set[str] = set()
         self._watch = QTimer(self)
         self._watch.timeout.connect(self._watch_flick)
         self._cancel_check = QTimer(self, interval=200)  # Cancel shows exactly while something can be cancelled
@@ -284,24 +295,53 @@ class CalibrateCard(Card):
             self._fail(str(exc))
 
     def _watch_flick(self) -> None:
+        """Each stick on its own: has it been flicked far enough, towards the named corner, and let go?"""
         if self._stage != "corners":
             self._watch.stop()
             return
         vals = list(self._recent)[-25:]
         if not vals:
             return
-        if any(max(abs(v[0] - 128), abs(v[1] - 128), abs(v[2] - 128), abs(v[3] - 128)) > 80 for v in vals):
-            self._flicked = True
-        elif self._flicked and self._settled():
+        corner = CENTER_STEPS[self._index]
+        for side, (ix, iy) in (("left", (0, 1)), ("right", (2, 3))):
+            for v in vals:
+                x, y = (v[ix] - 128) / 127.5, (v[iy] - 128) / 127.5
+                if x * x + y * y > self._peak[side][0]:
+                    self._peak[side] = (x * x + y * y, x, y)
+        status = {side: flick_status(self._peak[side], corner) for side in ("left", "right")}
+        self._wrong_said -= {side for side, st in status.items() if st != "waiting"}  # it moved again: said enough
+        self._flicked = any(st != "waiting" for st in status.values())
+        self.result.setText(flick_line(status))
+        if not self._settled():
+            return
+        wrong = [side for side, st in status.items() if st not in ("waiting", "ok")]
+        if wrong:  # let go after a flick the wrong way: say where it went, and let that stick try again
+            side = wrong[0]
+            went = direction_name(self._peak[side][1], self._peak[side][2])
+            self.step.setText(f"The {side} stick went {went}. Flick it to the {corner} and let go "
+                              "(it doesn't have to be exact).")
+            for side in wrong:
+                self._peak[side] = (0.0, 0.0, 0.0)
+            self._wrong_said |= set(wrong)  # keep that message up until the stick moves again
+            return
+        if all(st == "ok" for st in status.values()):
             self._watch.stop()
             self._flicked = False
-            self.advance()  # same path as pressing Continue
+            self.advance()  # same path as pressing "Sample now"
+        elif any(st == "ok" for st in status.values()):  # one done, the other not moved yet
+            missing = next(side for side, st in status.items() if st != "ok")
+            if missing in self._wrong_said:
+                return
+            self.step.setText(f"Now the {missing} stick too: flick it to the {corner} and let go.")
 
     def _show_corner(self) -> None:
         corner = CENTER_STEPS[self._index]
         n = f"{self._index + 1} / {len(CENTER_STEPS)}"
         self.step.setText(f"Flick both sticks to the {corner} and let go.   {n}")
         self._flicked = False
+        self._peak = {"left": (0.0, 0.0, 0.0), "right": (0.0, 0.0, 0.0)}  # (reach², x, y) furthest point per stick
+        self._wrong_said: set[str] = set()
+        self.result.setText(flick_line({"left": "waiting", "right": "waiting"}))
         self._watch.start(50)
         self.go.setText("Sample now")
         self.go.setObjectName("secondary")  # a fallback: it samples by itself after the flick
@@ -571,3 +611,27 @@ class CalibrateCard(Card):
         self._stage = "idle"
         self.go.setText("Start")
         self.go.setObjectName("")
+
+
+# ------------------------------------------------------------------------------------------------ corner flicks
+def direction_name(x: float, y: float) -> str:
+    """Where a stick went, in words: 'to the top-right', 'up', 'to the left'… (y grows downwards)."""
+    ang = (math.degrees(math.atan2(-y, x)) + 360) % 360
+    names = ["to the right", "to the top-right", "up", "to the top-left", "to the left", "to the bottom-left",
+             "down", "to the bottom-right"]
+    return names[int((ang + 22.5) // 45) % 8]
+
+
+def flick_status(peak: tuple[float, float, float], corner: str) -> str:
+    """'waiting' (not pushed far yet) · 'ok' (far enough, towards the corner) · 'wrong' (far enough, elsewhere)."""
+    reach2, x, y = peak
+    if reach2 < FLICK_REACH ** 2:
+        return "waiting"
+    cx, cy = CORNER_VECTORS[corner]
+    cos = (x * cx + y * cy) / (math.sqrt(reach2) * math.sqrt(2))
+    return "ok" if cos >= math.cos(math.radians(CORNER_TOLERANCE_DEG)) else "wrong"
+
+
+def flick_line(status: dict[str, str]) -> str:
+    mark = {"waiting": "…", "ok": "✓ done", "wrong": "try again"}
+    return f"Left {mark[status['left']]}   ·   Right {mark[status['right']]}"
