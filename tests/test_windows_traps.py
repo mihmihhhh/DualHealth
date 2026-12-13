@@ -262,3 +262,61 @@ def test_scale_restart_elsewhere_replaces_the_process(monkeypatch):
 
 def test_scale_factor_does_not_leak_into_later_tests():
     assert "QT_SCALE_FACTOR" not in os.environ
+
+
+# ------------------------------------------------------------------------------------------ wording sweep (§71)
+OLD_MAC_NOTES = (  # the table's notes before the Windows phase, word for word: the Mac must keep them
+    "USB is the best connection: more updates a second, faster answers, full HD haptics and sound. It is also "
+    "the one to use for keeping a calibration. Bluetooth is fine for everything else.\n\n"
+    "Over Bluetooth this Mac sends the controller only a little data a second, so HD haptics are slightly "
+    "patchy. The speaker plays, but the app's sound tests use the cable.\n\n"
+    "Windows is tested next.")
+
+
+def test_table_notes_keep_the_mac_text_on_the_mac():
+    from dualsense_health.ui.pages import connection_compare as cc
+
+    assert cc.notes_text("darwin") == OLD_MAC_NOTES
+    win = cc.notes_text("win32")
+    assert "this Mac" not in win and "tested next" not in win and "to be measured" in win
+
+
+def test_windows_columns_hold_only_measured_facts():
+    """Every Windows cell is either measured on Windows (§70: USB 262/s), a physical fact, or "to be measured"."""
+    from dualsense_health.ui.pages import connection_compare as cc
+
+    measured = {("Updates a second (measured)", 3): "~260"}
+    facts = {("Charges while you play", 3): cc.YES, ("Charges while you play", 4): cc.NO,
+             ("Keep a calibration permanently", 4): "cable"}  # cable-only by choice on every system (§47)
+    for what, *values in cc.ROWS:
+        for col in (3, 4):
+            v = values[col - 1]
+            assert v == measured.get((what, col), facts.get((what, col), cc.TODO)), (what, col, v)
+
+
+def test_faq_answers_fit_the_system(monkeypatch):
+    from dualsense_health.ui.pages import faq
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert faq.by_system("mac", "win") == "mac"
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert faq.by_system("mac", "win") == "win"
+
+
+def test_no_windows_reader_is_told_about_this_mac():
+    if sys.platform != "win32":
+        return
+    from dualsense_health.ui.pages import faq
+
+    text = " ".join(a for _q, a in faq.QA if a)
+    assert "this Mac" not in text and "Windows is tested next" not in text
+
+
+def test_empty_game_folder_names_this_systems_programs(tmp_path, monkeypatch):
+    from dualsense_health.diagnostics import game_support as gs
+
+    (tmp_path / "Game").mkdir()
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert ".exe)" in gs.scan(tmp_path / "Game").detail and ".app" not in gs.scan(tmp_path / "Game").detail
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert ".app)" in gs.scan(tmp_path / "Game").detail

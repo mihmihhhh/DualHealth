@@ -245,7 +245,8 @@ def _verdict(rep: Report) -> None:
     old_sdl = "sdl2" in f and rep.sdl_version is not None and rep.sdl_version < (2, 0, 14)
     if not rep.files_scanned:
         rep.verdict, rep.title = "unknown", "No programs found here"
-        rep.detail = "Point this at the game's install folder (or its .exe / .app)."
+        rep.detail = ("Point this at the game's install folder (or its .app)." if sys.platform == "darwin" else
+                      "Point this at the game's install folder (or its .exe).")
         return
     if {"scepad", "dualsense"} & f:
         rep.verdict, rep.title = "native", "Made for PlayStation controllers"

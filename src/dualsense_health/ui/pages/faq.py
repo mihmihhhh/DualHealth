@@ -3,12 +3,20 @@
 
 from __future__ import annotations
 
+import sys
+
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QFont, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..design import fade_in, focus_ring, note_focus
 from .games_check import help_prose
+
+
+def by_system(mac: str, windows: str) -> str:
+    """The answer for the computer it's read on: the Mac's wording stays on the Mac (§71)."""
+    return mac if sys.platform == "darwin" else windows
+
 
 QA = (
     ("What is the Overview showing?",
@@ -54,7 +62,9 @@ QA = (
     ("Vibration or haptics: what's the difference?",
      "The DualSense has two precise vibration units instead of old rumble motors, so it can play textures as well "
      "as buzz. The Haptics page tests both sides.\n\n"
-     "HD haptics work over USB and Bluetooth. Over Bluetooth on a Mac they are a little less smooth."),
+     + by_system("HD haptics work over USB and Bluetooth. Over Bluetooth on a Mac they are a little less smooth.",
+                 "HD haptics work over USB and Bluetooth. On a Mac, Bluetooth makes them a little less smooth; on "
+                 "Windows that hasn't been measured yet.")),
     ("USB or Bluetooth, Mac or Windows: what works where?", None),  # the live comparison table
     ("Will my games work with it?",
      "Help ▸ Will games see it? checks this computer the way games do.\n\n"
@@ -76,7 +86,9 @@ QA = (
      "Over USB, fully.\n\n"
      "Over Bluetooth the controller can play sound sent in its own format. On a Mac it came through clearly "
      "(tested once) after a fault in the app's sound encoder was fixed.\n\n"
-     "The app's speaker, headphone and microphone tests still use the cable. Windows is tested next."),
+     + by_system("The app's speaker, headphone and microphone tests still use the cable. Windows is tested next.",
+                 "The app's speaker, headphone and microphone tests still use the cable. On Windows the Bluetooth "
+                 "speaker hasn't been tried yet.")),
     ("The sounds are too loud or too quiet.",
      "Settings ▸ Volume has separate sliders for sounds and music (50 % is the designed level).\n\n"
      "Ctrl+M turns all sound off or on."),
