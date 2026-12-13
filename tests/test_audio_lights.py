@@ -705,11 +705,13 @@ def test_switching_page_mid_test_restores_the_lights(page, driver):
 
 
 def test_unplug_mid_lights_test_is_honest(page, driver):
+    seen = []  # the message is a one-off: it goes again when the controller reconnects (UX audit P2-4)
+    page.hub.disconnected.connect(lambda _r: seen.append(page.status.text()))
     page.test_lightbar()
     driver.pump(0.03)
     driver.sim.unplug()
     driver.pump(0.8)
-    assert page._task is None and "Disconnected" in page.status.text() and not page.ask_row.isVisible()
+    assert page._task is None and seen and "Disconnected" in seen[0] and not page.ask_row.isVisible()
 
 
 def test_headphone_jack_is_shown_live(page, driver):

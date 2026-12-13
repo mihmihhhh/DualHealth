@@ -40,6 +40,10 @@ def test_registration_round_trip_and_corrupt_file(data):
     registry.save(mac, registry.Registration(model_code="CFI-ZCT1W", nickname="Blue one", registered=1.0))
     assert not registry.needs_asking(mac) and registry.display_name(mac) == "Blue one"
     (data / "controllers.json").write_text("{broken")
+    # §59: a damaged file falls back to the last good copy: the controller is still remembered
+    assert not registry.needs_asking(mac) and registry.display_name(mac) == "Blue one"
+    (data / "controllers.json").write_text("{broken")
+    (data / "controllers.json.bak").write_text("{broken too")  # no good copy anywhere: asks again, never crashes
     assert registry.needs_asking(mac) and registry.get(mac) is None and registry.display_name(mac) == "DualSense"
 
 
@@ -128,7 +132,8 @@ def test_register_once_then_never_asked_again(monkeypatch):
         assert not sheet.isVisible()
         reg = registry.get(d.hub.info.mac)
         assert reg.purchase == "2025-03" and reg.model_source == "detected" and reg.nickname == "Main controller"
-        assert d.window.subtitle.text().startswith("Main controller")
+        assert "Main" in d.window.subtitle.text() and "…" not in d.window.subtitle.text()  # whole word if short
+        assert "Main controller" in d.window.subtitle.toolTip()
         assert not registry.needs_asking(d.hub.info.mac)
     finally:
         d.close()

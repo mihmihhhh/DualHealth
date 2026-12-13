@@ -11,7 +11,8 @@ from ...protocol.input_report import ControllerState
 from ..design import Pill
 from ..hub import ControllerHub
 from ..widgets.glyphs import InputConstellation
-from .common import actions_bar, clear_badge, hint, label, verdict_badge
+from .common import actions_bar, clear_badge, hint, label, prose, set_prose, verdict_badge
+from .haptics import RESULT_WORDS, StatusFlash, centred
 
 BUTTONS = [
     ("cross", "✕"), ("circle", "○"), ("square", "□"), ("triangle", "△"),
@@ -21,6 +22,8 @@ BUTTONS = [
     ("ps", "PS"), ("touchpad", "Touchpad click"), ("mute", "Mute"),
 ]
 NAMES = dict(BUTTONS)
+WORDS = {"cross": "Cross", "circle": "Circle", "square": "Square", "triangle": "Triangle"}  # in sentences, a bare
+# "✕ · check again" read like a failure mark (final audit N-12)
 CHATTER_TAPS = 20
 
 
@@ -32,26 +35,29 @@ class ButtonsPage(QWidget):
         lay.setContentsMargins(0, 8, 0, 8)
         lay.setSpacing(6)
         self.instruction = label("", "instruction")
-        self.instruction.setMinimumHeight(28)
+        self.instruction.setMinimumHeight(36)  # one 18 px line, so text appearing moves nothing
+        self.flash = StatusFlash(self.instruction)
         lay.addWidget(self.instruction)
         self.ctrl = InputConstellation()
         lay.addWidget(self.ctrl, 1)
         self.count = label("0 / 19", "eyebrow")
         lay.addWidget(self.count)
         self.missing = label("", "faint")
+        self.missing.setMinimumHeight(20)  # reserved: the "still to press" line appearing moves nothing
         lay.addWidget(self.missing)
         self.bounce_result = QLabel("")
-        self.bounce_detail = label("", "muted")
-        self.bounce_detail.setMaximumWidth(620)
+        self.bounce_result.setMinimumHeight(28)  # reserved for the verdict (opacity only)
+        self.bounce_detail = prose("", "muted", 600, align=Qt.AlignmentFlag.AlignHCenter)
+        self.bounce_detail.setMinimumHeight(46)  # a line reserved, so a short explanation moves nothing
         lay.addWidget(self.bounce_result, 0, Qt.AlignmentFlag.AlignHCenter)
-        lay.addWidget(self.bounce_detail, 0, Qt.AlignmentFlag.AlignHCenter)
+        lay.addWidget(centred(self.bounce_detail))
 
-        self.bounce_btn = Pill("Bounce test")
+        self.bounce_btn = Pill("Check bounce")
         reset = Pill("Reset")
         reset.setObjectName("secondary")
         reset.clicked.connect(self.reset_all)
         self.actions = actions_bar(reset, self.bounce_btn)
-        self.hint = hint("Press every button once.\nUntested ones stay dim.")
+        self.hint = hint("Press every button once; untested ones stay dim.\nHold L1 or R1 to change page.")
 
         self.bounce_btn.clicked.connect(self.toggle_bounce)
         self._bounce: ButtonTracker | None = None
@@ -59,11 +65,16 @@ class ButtonsPage(QWidget):
         self.progress = self.count  # compatibility (tools/tests read .progress)
         self.reset_all()
         hub.state.connect(self.on_state)
+        hub.connected.connect(lambda _i: self.flash.clear_flash())
         self.refresh = QTimer(self)
         self.refresh.timeout.connect(self._refresh_counts)  # 5×/s while the page is shown, never otherwise
 
+    def _say(self, text: str, flash: bool = False) -> None:
+        self.flash.say(text, flash)
+
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
+        self.flash.clear_flash()  # a one-off message doesn't wait for you (UX audit P2-4)
         self.refresh.start(200)
         self._refresh_counts()
 
@@ -110,22 +121,35 @@ class ButtonsPage(QWidget):
             self._bounce = ButtonTracker()
             self.hub.add_listener(self._bounce.feed)
             self.bounce_btn.setText("Done")
-            self.instruction.setText(f"Tap one button {CHATTER_TAPS} times.")
+            self._say(f"Tap one button {CHATTER_TAPS} times.")
             clear_badge(self.bounce_result)
-            self.bounce_detail.setText("")
+            self._detail("")
             return
         tracker, self._bounce = self._bounce, None
         self.hub._listeners.remove(tracker.feed)
-        self.bounce_btn.setText("Bounce test")
-        self.instruction.setText("")
+        self.bounce_btn.setText("Check bounce")
+        self._say("")
         stats = tracker.snapshot()
         if not stats:
-            self.bounce_detail.setText("No button was tapped.")
+            self._say("No button was tapped.", flash=True)
             return
         key = max(stats, key=lambda k: stats[k].presses)  # the button you were testing
-        verdict, text = chatter_summary(NAMES.get(key, key), CHATTER_TAPS, stats[key])
-        verdict_badge(self.bounce_result, verdict, {"good": f"{NAMES.get(key, key)} · clean",
-                                                    "watch": f"{NAMES.get(key, key)} · check again",
-                                                    "bad": f"{NAMES.get(key, key)} · Bouncing"}[verdict])
-        diag = cz.for_button(NAMES.get(key, key), verdict, text)  # hardware or not (§53)
-        self.bounce_detail.setText(text + (f"\n{diag.line()}" if diag.cause is cz.Cause.HARDWARE else ""))
+        name = WORDS.get(key, NAMES.get(key, key))
+        verdict, text = chatter_summary(name, CHATTER_TAPS, stats[key])
+        verdict_badge(self.bounce_result, verdict, {"good": f"{name} · clean",
+                                                    "watch": f"{name} · {RESULT_WORDS['watch']}",
+                                                    "bad": f"{name} · bouncing"}[verdict])
+        diag = cz.for_button(name, verdict, text)  # hardware or not (§53)
+        plain = {"good": "Every tap counted once.", "watch": "A few taps counted more than once. Check it again.",
+                 "bad": "Some taps counted twice."}[verdict]
+        if diag.cause is cz.Cause.HARDWARE:
+            plain += " Cleaning the contact can help; a worn one needs replacing."
+        self._detail(plain)
+        self.bounce_result.setToolTip(text)  # the tap counts, for those who want them (UX audit P2-13)
+
+    def _detail(self, text: str) -> None:
+        """The explanation under the verdict gets the height it needs; the controller drawing above gives way
+        (it was squeezed to one cut-off line at 1280×820: UX audit P2-6). Two lines are always reserved."""
+        set_prose(self.bounce_detail, text)
+        w = min(600, max(200, self.width() - 40))
+        self.bounce_detail.setMinimumHeight(max(46, self.bounce_detail.heightForWidth(w)) if text else 46)

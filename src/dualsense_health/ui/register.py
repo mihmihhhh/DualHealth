@@ -33,9 +33,10 @@ class RegisterSheet(QWidget):
         col.setSpacing(10)
         self.title = label("Register your controller", "instruction")
         col.addWidget(self.title)
-        why = label("Optional, about 30 seconds. With the model, History compares your battery with the right "
-                    "original; with the purchase month, it can remind you while the warranty still applies.", "muted")
-        why.setWordWrap(True)
+        # one honest line: it fits at the smallest window (the longer text was cut there: final audit N-7), and it
+        # promises nothing that isn't built yet (battery comparison and warranty reminder are still to do, §21.1)
+        why = label("Optional, about 30 seconds. Saved on this computer only.", "muted")
+        why.setWordWrap(False)  # one line, never squeezed under the title or broken before its last word
         col.addWidget(why)
         col.addSpacing(14)
 
@@ -109,7 +110,7 @@ class RegisterSheet(QWidget):
         self.name.setText(reg.nickname)
         self.bought.setText(_month_text(reg.purchase))
         self.bought_note.setText("")
-        self.model_note.setText(f"Detected from the firmware: {self.detected}. Change it if the label says otherwise."
+        self.model_note.setText(f"Detected: {self.detected}. Change it if the label on the back differs."
                                 if self.detected else
                                 "It's printed on the back of the controller, under the barcode.")
         self.save_btn.setText("Save" if reg.registered else "Register")
@@ -178,7 +179,7 @@ class RegisterSheet(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         bg = QColor(theme.BG)
-        bg.setAlphaF(0.94)
+        bg.setAlphaF(0.98)  # the page behind (chips, numbers) must not read through the form (N-7)
         p.fillRect(self.rect(), bg)
 
 

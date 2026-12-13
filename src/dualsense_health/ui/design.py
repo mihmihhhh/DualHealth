@@ -22,6 +22,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, Q
 from PySide6.QtWidgets import (
     QGraphicsOpacityEffect,
     QLabel,
+    QMessageBox,
     QPushButton,
     QSizePolicy,
     QStackedWidget,
@@ -30,7 +31,9 @@ from PySide6.QtWidgets import (
 
 from . import theme
 
-EASE = QEasingCurve.Type.OutCubic  # soft attack, unhurried settle: the motion twin of the sounds (§38)
+# Gentle in, gentle out: OutCubic snapped to 70 % in the first third and crawled the rest, which read as a jolt plus
+# a long tail (UX audit P3-1). InOutSine keeps the soft settle the sounds have (§38) without the jolt.
+EASE = QEasingCurve.Type.InOutSine
 
 
 def mix(a: str | QColor, b: str | QColor, t: float) -> QColor:
@@ -69,6 +72,9 @@ class _Echo:
 
     def ring(self) -> None:
         self._anim.stop()
+        if theme.REDUCED_MOTION:  # no afterglow with Reduce motion (UX audit P2-15)
+            self.value = 0.0
+            return
         self._anim.start()
 
 
@@ -145,7 +151,8 @@ class Pill(QPushButton):
 
     def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
         super().__init__(text, parent)
-        self.clicked.connect(lambda: _sound('select'))
+        # only the main action makes a sound: a tick on every Reset, Cancel or menu pill was noise (UX audit P3-14)
+        self.clicked.connect(lambda: _sound('select') if self.objectName() == "" else None)
         self._hover = 0.0
         self._press = 0.0
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -466,7 +473,8 @@ class TextNav(QWidget):
         p.setFont(self.font_)
         for i, t in enumerate(self.items):
             lit = max(self._lit(i), 0.45 if i == self._hover else 0.0)
-            p.setPen(mix(theme.SUBTLE, theme.TEXT, lit))  # inactive names stay readable (≥ 4.5:1)
+            # inactive names: MUTED, not SUBTLE: on the light nav's tinted glass SUBTLE fell to 4.3:1 (UX audit P2-17)
+            p.setPen(mix(theme.MUTED, theme.TEXT, lit))
             p.drawText(QRectF(self._left(i), 0, self._widths[i], r.height()), Qt.AlignmentFlag.AlignCenter, t.upper())
 
 
@@ -506,7 +514,7 @@ class FadeStack(QStackedWidget):
         def step(v) -> None:
             v = float(v)
             eff_new.setOpacity(v)
-            eff_old.setOpacity(1.0 - min(1.0, v * 1.6))
+            eff_old.setOpacity(1.0 - min(1.0, v * 1.25))  # out nearly as slowly as the new one comes in (P3-2)
             new.move(geo.x(), geo.y() + int(rise * (1 - v)))
 
         def settle() -> None:
@@ -552,21 +560,55 @@ def fade_out(widget: QWidget, duration: int = theme.DURATION, then=None) -> None
 
 # ------------------------------------------------------------------------------------------- status
 class Chip(QLabel):
-    """Status, not a control: a small light point + text, straight on the stage."""
+    """Status: a small light point + text, straight on the stage. With `target` set, a chip that isn't "good" becomes
+    a quiet link to where it can be looked at or fixed ("Sticks 5% off centre ›" opens Sticks: UX audit P2-20)."""
 
-    def __init__(self, text: str = "", verdict: str = "", parent: QWidget | None = None) -> None:
+    clicked = Signal()
+
+    def __init__(self, text: str = "", verdict: str = "", parent: QWidget | None = None, target: str = "") -> None:
         super().__init__(parent)
         self.verdict = verdict
+        self.target = target  # the page a non-good chip opens ("" = plain status)
+        self._hover = False
         self.setFont(theme.ui_font(12))
         self.set(text, verdict)
+
+    def linked(self) -> bool:
+        return bool(self.target) and self.verdict in ("watch", "bad", "todo")
 
     def set(self, text: str, verdict: str = "") -> None:
         self.verdict = verdict
         self.setText(text)
         self.setVisible(bool(text))
-        self.setFixedSize(self.fontMetrics().horizontalAdvance(text) + (20 if verdict else 4), 22)
+        link = self.linked()
+        extra = self.fontMetrics().horizontalAdvance("  ›") if link else 0
+        self.setFixedSize(self.fontMetrics().horizontalAdvance(text) + (20 if verdict else 4) + extra, 22)
+        self.setCursor(Qt.CursorShape.PointingHandCursor if link else Qt.CursorShape.ArrowCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus if link else Qt.FocusPolicy.NoFocus)
+        self.setToolTip(f"Open {self.target}" if link else "")
         fade_in(self, theme.DURATION)
         self.update()
+
+    def enterEvent(self, e) -> None:  # noqa: N802
+        self._hover = True
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        self._hover = False
+        self.update()
+        super().leaveEvent(e)
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if self.linked() and e.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mouseReleaseEvent(e)
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        if self.linked() and e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.clicked.emit()
+            return
+        super().keyPressEvent(e)
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
@@ -586,8 +628,11 @@ class Chip(QLabel):
             p.drawEllipse(QPointF(6, r.center().y()), 2.6, 2.6)
             x = 17.0
         p.setPen(QColor(theme.TEXT if self.verdict not in ("", "todo") else theme.MUTED))
-        p.setFont(self.font())
-        p.drawText(QRectF(x, 0, r.width() - x, r.height()), Qt.AlignmentFlag.AlignVCenter, self.text())
+        f = self.font()
+        f.setUnderline(self.linked() and (self._hover or self.hasFocus()))
+        p.setFont(f)
+        p.drawText(QRectF(x, 0, r.width() - x, r.height()), Qt.AlignmentFlag.AlignVCenter,
+                   self.text() + ("  ›" if self.linked() else ""))
 
 
 class StepDots(QWidget):
@@ -614,3 +659,26 @@ class StepDots(QWidget):
 
 __all__ = ["Chip", "FadeStack", "Pill", "QPoint", "RoundButton", "Stage", "StepDots", "TextNav", "glass",
            "contact_shadow", "eased", "fade_in", "glow", "mix", "run"]
+
+
+_PLAIN_QUESTION = QMessageBox.question  # tests and tools patch this to answer for the user; ask() honours that
+
+
+def ask(parent: QWidget, title: str, text: str, yes: str, no: str = "Not now") -> bool:
+    """A calm confirmation (UX audit P2-9): the app's own colours, no "?" icon, buttons named for what they do, short
+    text. The safe answer is the default, so Enter or Esc never confirms something permanent by accident."""
+    if QMessageBox.question is not _PLAIN_QUESTION:  # patched by a test or a tool: let it answer
+        yes_no = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        return QMessageBox.question(parent, title, text, yes_no, QMessageBox.StandardButton.No) == \
+            QMessageBox.StandardButton.Yes
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Icon.NoIcon)
+    box.setWindowTitle(title)
+    box.setText(title)
+    box.setInformativeText(text)
+    yes_b = box.addButton(yes, QMessageBox.ButtonRole.AcceptRole)
+    no_b = box.addButton(no, QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(no_b)
+    box.setEscapeButton(no_b)
+    box.exec()
+    return box.clickedButton() is yes_b

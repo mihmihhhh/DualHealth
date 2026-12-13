@@ -203,10 +203,10 @@ def test_checker_lines_render_with_tips_and_presses(page):
     g.handle({"layer": "usb", "status": "bad", "title": "Cable: no data", "detail": "x", "tip": "try another cable"})
     g.handle({"layer": "sdl", "status": "good", "title": "Games (SDL): recognised", "detail": "y", "tip": ""})
     g.handle({"listening": 12})
-    assert "press any button" in g.status.text()
+    assert "press any button" in g.status.accessibleDescription()  # prose label keeps the raw text here
     g.handle({"press": "sdl", "button": "Cross"})
     g.handle({"press": "sdl", "button": "Circle"})
-    assert "saw Circle" in g.status.text()
+    assert "saw Circle" in g.status.accessibleDescription()
     g.handle({"done": True})
     assert g.rows.count() == 2
 
@@ -215,7 +215,7 @@ def test_nothing_seen_says_so(page):
     d, g = page
     g.handle({"layer": "sdl", "status": "bad", "title": "Games (SDL): not seen", "detail": "", "tip": ""})
     g.handle({"listening": 12})
-    assert "can't see it" in g.status.text()
+    assert "can't see it" in g.status.accessibleDescription()
 
 
 def test_game_scan_in_the_app(page, tmp_path):

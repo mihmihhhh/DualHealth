@@ -18,6 +18,7 @@ from ..design import glow, mix
 
 W, H = 1000.0, 520.0
 DECAY = 0.22  # seconds for a press to fade out
+ATTACK = 0.07  # seconds to light fully: a press starts at 40 % and swells, instead of a hard flash (UX audit P3-4)
 FACE = {"triangle": (0, -1), "circle": (1, 0), "cross": (0, 1), "square": (-1, 0)}
 DPAD = {"dpad_up": (0, -1), "dpad_right": (1, 0), "dpad_down": (0, 1), "dpad_left": (-1, 0)}
 
@@ -68,6 +69,7 @@ class InputConstellation(QWidget):
         self._seen: tuple = ()
         self._last = time.monotonic()
         self._timer = QTimer(self)
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)  # even 60 fps pacing
         self._timer.timeout.connect(self._tick)
         self.setMinimumSize(420, 240)
 
@@ -83,8 +85,13 @@ class InputConstellation(QWidget):
             pressed.add("l2")
         if s.r2 > 15:
             pressed.add("r2")
+        from .. import theme
+
         for name in pressed:
-            self._lit[name] = 1.0
+            if theme.REDUCED_MOTION:
+                self._lit[name] = 1.0
+            else:
+                self._lit[name] = max(self._lit.get(name, 0.0), 0.4)  # visible at once, full a moment later
             if self.track_tested:
                 self.tested.add(name)
         if self._lit and not self._timer.isActive():
@@ -101,7 +108,8 @@ class InputConstellation(QWidget):
         dt, self._last = now - self._last, now
         held = set(self.state.buttons.pressed()) if self.state else set()
         for k in list(self._lit):
-            if k in held:
+            if k in held or (k in ("l2", "r2") and self._lit[k] < 1.0 and self._seen and k in self._seen[0]):
+                self._lit[k] = min(1.0, self._lit[k] + dt / ATTACK)
                 continue
             self._lit[k] = max(0.0, self._lit[k] - dt / DECAY)
             if self._lit[k] == 0:
@@ -116,7 +124,7 @@ class InputConstellation(QWidget):
         base = theme.TEXT if name in self.tested else theme.GLYPH
         stroke = mix(base, theme.GLYPH_LIT, lit)
         fill = QColor(theme.GLYPH_LIT)
-        fill.setAlphaF(0.92 * lit)
+        fill.setAlphaF(0.72 * lit)  # softer lit fill: present, not shouting (UX audit P3-5)
         return QPen(stroke, 1.3), fill
 
     def _shape(self, p: QPainter, name: str, draw) -> None:
@@ -220,6 +228,7 @@ class TriggerGlyph(QWidget):
         self.zone: int | None = None  # where the motor arm sits (0..9), None = parked
         self.setMinimumSize(120, 170)
         self._timer = QTimer(self)
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)  # even 60 fps pacing
         self._timer.timeout.connect(self._tick)
 
     def set_value(self, v: int, zone: int | None) -> None:
@@ -244,7 +253,7 @@ class TriggerGlyph(QWidget):
             p.save()
             p.setClipPath(path)
             fill = QColor(theme.GLYPH_LIT)
-            fill.setAlphaF(0.92)
+            fill.setAlphaF(0.72)  # softer fill (UX audit P3-5)
             h = r.height() * self.shown / 255
             p.fillRect(QRectF(r.left(), r.bottom() - h, r.width(), h), fill)
             p.restore()
@@ -272,7 +281,9 @@ class OrbitView(QWidget):
         self._t0 = time.monotonic()
         self.live = False
         self._timer = QTimer(self)
-        self._timer.timeout.connect(self._tick)  # 30 fps while shown (slow orbits); stopped while hidden
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._timer.timeout.connect(self._tick)  # 60 fps while shown; stopped while hidden or nobody's looking
+        self._last = time.monotonic()
         self.setMinimumSize(360, 260)
 
     def showEvent(self, e) -> None:  # noqa: N802
@@ -283,7 +294,7 @@ class OrbitView(QWidget):
             self._watching = True
             activity().changed.connect(self._on_level)  # a bound slot: disconnected automatically with the widget
         if activity().level != AWAY:
-            self._timer.start(33)
+            self._timer.start(16)
 
     def _on_level(self, level: str) -> None:
         from ..activity import AWAY
@@ -291,7 +302,7 @@ class OrbitView(QWidget):
         if level == AWAY:
             self._timer.stop()
         elif self.isVisible():
-            self._timer.start(33)
+            self._timer.start(16)
 
     def hideEvent(self, e) -> None:  # noqa: N802
         self._timer.stop()
@@ -307,8 +318,11 @@ class OrbitView(QWidget):
     def _tick(self) -> None:
         if not self.isVisible():
             return  # hidden page: no work at all
-        self.pitch += (self._target[0] - self.pitch) * 0.12
-        self.roll += (self._target[1] - self.roll) * 0.12
+        now = time.monotonic()
+        dt, self._last = min(0.1, now - self._last), now
+        ease = 1.0 - (1.0 - 0.12) ** (dt * 30)  # tuned per 1/30 s step: same feel at any frame rate
+        self.pitch += (self._target[0] - self.pitch) * ease
+        self.roll += (self._target[1] - self.roll) * ease
         self.update()
 
     def paintEvent(self, _e) -> None:  # noqa: N802

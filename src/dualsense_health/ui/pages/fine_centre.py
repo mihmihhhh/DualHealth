@@ -69,7 +69,7 @@ class FineCentreRunner(QObject):
         self.before: dict[str, float] = {}
         self._buf.clear()
         self._active = True
-        self.status.emit("Fine-tuning the centre… keep your thumbs off both sticks for a few seconds.")
+        self.status.emit("Fine-tuning the centre… thumbs off both sticks.")
         self._timer.start(100)
 
     def _rest(self) -> dict[str, float] | None:

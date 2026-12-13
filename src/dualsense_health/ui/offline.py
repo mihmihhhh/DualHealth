@@ -16,8 +16,9 @@ VEIL_WAIT_MS = 900  # after a drop: a reconnect within this never shows the veil
 
 
 class OfflineVeil(QWidget):
-    def __init__(self, parent: QWidget, on_help) -> None:
+    def __init__(self, parent: QWidget, on_help, other_pad=lambda: None) -> None:
         super().__init__(parent)
+        self._other_pad = other_pad  # () -> "DualShock 4 (PS4)" | None: an older pad is connected instead
         self._alpha = 0.0
         self._target = 0.0
         self._fade = eased(self, self._set_alpha, theme.DURATION_SLOW)
@@ -62,13 +63,19 @@ class OfflineVeil(QWidget):
         title.setAlphaF(self._alpha)
         p.setPen(title)
         p.setFont(theme.ui_font(22, QFont.Weight.Light))
-        p.drawText(QRectF(0, r.height() * 0.36, r.width(), 32), Qt.AlignmentFlag.AlignCenter, "No controller found")
+        pad = self._other_pad()
+        if pad:
+            head = f"{pad} found"
+            line = "DualHealth works with the DualSense and DualSense Edge for now. PS4 and PS3 are planned."
+        else:
+            head = "No controller found"
+            line = "Plug in the USB cable, or press the PS button to connect over Bluetooth."
+        p.drawText(QRectF(0, r.height() * 0.36, r.width(), 32), Qt.AlignmentFlag.AlignCenter, head)
         sub = QColor(theme.MUTED)
         sub.setAlphaF(self._alpha)
         p.setPen(sub)
         p.setFont(theme.ui_font(14))
-        p.drawText(QRectF(0, r.height() * 0.36 + 40, r.width(), 22), Qt.AlignmentFlag.AlignCenter,
-                   "Plug in the USB cable, or press the PS button to connect over Bluetooth.")
+        p.drawText(QRectF(0, r.height() * 0.36 + 40, r.width(), 22), Qt.AlignmentFlag.AlignCenter, line)
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
         e.accept()  # the dimmed page underneath isn't usable without a controller

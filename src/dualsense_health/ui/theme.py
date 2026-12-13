@@ -30,7 +30,7 @@ PALETTES = {
         "FAINT": "#C3C8D0", "HAIRLINE": "#ECEEF1", "OUTLINE": "#D2D6DC", "OUTLINE_HOVER": "#8C929C",
         "HOVER_FILL": "#F4F5F7", "PRIMARY_BG": "#0B0B0C", "PRIMARY_FG": "#FFFFFF", "PRIMARY_HOVER": "#2A2C30",
         "GLYPH": "#868C96", "GLYPH_LIT": "#0B0B0C", "MENU_BG": "#FFFFFF",
-        "ACCENT": "#2F6FE8", "GOOD": "#1E9E68", "WATCH": "#B7791A", "BAD": "#D9474F",
+        "ACCENT": "#2F6FE8", "GOOD": "#1E9E68", "WATCH": "#9A6512", "BAD": "#D9474F",  # WATCH 3.6 → 4.9:1 (P2-17)
     },
 }
 
@@ -94,11 +94,42 @@ def load_fonts() -> None:
 
 
 def saved_mode() -> str:
-    return str(QSettings("DualSenseHealth", "DualSenseHealth").value("theme_v3", "dark"))
+    """Light or dark, from settings.json with every other setting (one file, one backup, the data folder).
+    Older versions kept it in macOS/Windows preferences (QSettings): that value is carried over once."""
+    from ..monitor import settings
+
+    mode = settings.load().get("theme")
+    if mode in ("light", "dark"):
+        return mode
+    if settings.is_scratch():  # tests and tools: never read the real user's preference into a scratch folder
+        return "dark"
+    old = str(QSettings("DualSenseHealth", "DualSenseHealth").value("theme_v3", "dark"))
+    mode = old if old in ("light", "dark") else "dark"
+    try:
+        settings.save("theme", mode)
+    except OSError:
+        pass
+    return mode
 
 
 def save_mode(mode: str) -> None:
-    QSettings("DualSenseHealth", "DualSenseHealth").setValue("theme_v3", mode)
+    from ..monitor import settings
+
+    settings.save("theme", mode)
+
+
+def os_reduce_motion() -> bool:
+    """The operating system's own Reduce motion setting (macOS Accessibility ▸ Display). False when unknown."""
+    import sys
+
+    if sys.platform != "darwin":
+        return False  # Windows: SPI_GETCLIENTAREAANIMATION, to do in the Windows phase
+    try:
+        from AppKit import NSWorkspace
+
+        return bool(NSWorkspace.sharedWorkspace().accessibilityDisplayShouldReduceMotion())
+    except Exception:  # noqa: BLE001 - no pyobjc, no answer: animate as usual
+        return False
 
 
 def ui_font(size: float = 13, weight: QFont.Weight = QFont.Weight.Normal, tracking: float = 0.0) -> QFont:
@@ -162,8 +193,9 @@ QProgressBar {{ border: none; background: {HAIRLINE}; max-height: 2px; min-heigh
 QProgressBar::chunk {{ background: {INK}; }}
 QSlider::groove:horizontal {{ height: 2px; background: {HAIRLINE}; }}
 QSlider::sub-page:horizontal {{ background: {INK}; }}
-QSlider::handle:horizontal {{ background: {BG}; border: 1px solid {INK}; width: 14px; height: 14px;
-    margin: -7px 0; border-radius: 7px; }}
+QSlider {{ min-height: 40px; }}
+QSlider::handle:horizontal {{ background: {BG}; border: 1px solid {INK}; width: 20px; height: 20px;
+    margin: -10px 0; border-radius: 10px; }}
 QMenu {{ background: {MENU_BG}; border: 1px solid {HAIRLINE}; border-radius: 16px; padding: 6px; }}
 QMenu::item {{ padding: 9px 20px; border-radius: 10px; min-height: 22px; }}
 QMenu::item:disabled {{ color: {SUBTLE}; }}

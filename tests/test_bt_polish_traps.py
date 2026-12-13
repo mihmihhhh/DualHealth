@@ -574,3 +574,50 @@ def test_the_formats_that_crash_the_controller_are_refused():
     tool = Path(__file__).resolve().parents[1] / "tools" / "bt_speaker_light.py"
     r = subprocess.run([sys.executable, str(tool), "WHITE"], capture_output=True, text=True, timeout=60)
     assert r.returncode != 0 and "Refused" in r.stderr
+
+
+def test_connected_but_no_data_is_said_once(tmp_path, monkeypatch):
+    """The half-working Bluetooth link (orange light): connected, answering, nothing arriving."""
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    from dualsense_health.sim.driver import AppDriver
+    from dualsense_health.ui import hub as hubmod
+
+    d = AppDriver("healthy")
+    try:
+        hub = d.hub
+        d.pump(0.3)
+        said = []
+        hub.error.connect(said.append)
+        hub._timer.stop()
+        hub.reader._stop.set()
+        hub.reader._thread.join(1)
+        monkeypatch.setattr(hub.reader._thread, "is_alive", lambda: True, raising=False)
+        hub._last_emitted = hub.reader.latest  # nothing new from here on
+        hub._last_new = time.monotonic() - hubmod.NO_DATA_S - 0.1
+        hub._tick()
+        hub._tick()
+        assert said == [hubmod.NO_DATA_TEXT]
+        assert d.window.subtitle.text() == hubmod.NO_DATA_TEXT
+    finally:
+        d.close()
+
+
+def test_leaving_triggers_switches_effects_off(tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    from dualsense_health.protocol import trigger_effects as te
+    from dualsense_health.sim.driver import AppDriver
+
+    d = AppDriver("healthy")
+    try:
+        page = d.page("Triggers")
+        name = next(n for n in te.PRESETS if n != "Off")
+        page._set_preset(name)
+        assert d.hub.output.left_trigger != te.off()
+        d.page("Overview")
+        d.pump(0.2)
+        assert d.hub.output.left_trigger == te.off() and d.hub.output.right_trigger == te.off()
+        assert page.preset.currentText() == "Off"
+    finally:
+        d.close()

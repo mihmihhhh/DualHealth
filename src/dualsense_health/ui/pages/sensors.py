@@ -13,7 +13,8 @@ from ...protocol.input_report import ControllerState
 from .. import theme
 from ..design import Chip, Pill, glow
 from ..hub import ControllerHub
-from .common import actions_bar, clear_badge, hint, label, verdict_badge
+from .common import actions_bar, hint, label, prose, set_prose, verdict_badge
+from .haptics import RESULT_WORDS, StatusFlash, centred
 
 MOTION_SECONDS = 5
 JITTER_SECONDS = 3
@@ -68,7 +69,8 @@ class SensorsPage(QWidget):
         lay.setContentsMargins(0, 8, 0, 0)
         lay.setSpacing(14)
         self.status = label("", "instruction")
-        self.status.setMinimumHeight(28)
+        self.status.setMinimumHeight(36)  # one 18 px line, so text appearing moves nothing
+        self.flash = StatusFlash(self.status)
         lay.addWidget(self.status)
         self.pad = PadView()
         lay.addWidget(self.pad, 1)
@@ -87,30 +89,40 @@ class SensorsPage(QWidget):
         self.pad_info.hide()
 
         results = QHBoxLayout()
+        results.setContentsMargins(0, 0, 0, 0)
+        results.setSpacing(36)
         results.addStretch(1)
         self.jitter_result = QLabel("")
         self.motion_result = QLabel("")
-        results.addWidget(self.jitter_result)
-        results.addWidget(self.motion_result)
+        for lab in (self.jitter_result, self.motion_result):
+            lab.hide()  # an empty label must not claim space or push the others off-centre (like UX audit N-8)
+            results.addWidget(lab)
         results.addStretch(1)
-        lay.addLayout(results)
-        self.motion_detail = label("", "faint")
-        lay.addWidget(self.motion_detail)
+        results_slot = QWidget()
+        results_slot.setLayout(results)
+        results_slot.setFixedHeight(30)  # reserved: a result appearing moves nothing (UX audit P2-2 pattern)
+        lay.addWidget(results_slot)
+        self.motion_detail = prose("", "faint", align=Qt.AlignmentFlag.AlignHCenter)
+        self.motion_detail.setMinimumHeight(46)  # a line reserved (a prose line is ~35 px + its 10 px paragraph gap)
+        lay.addWidget(centred(self.motion_detail))
         self.live_motion = label("", "faint")
+        self.live_motion.setMinimumHeight(20)
         lay.addWidget(self.live_motion)
 
         clear = Pill("Clear")
         clear.setObjectName("secondary")
-        self.jitter_btn = Pill("Steadiness")
+        self.jitter_btn = Pill("Check steadiness")
         self.jitter_btn.setObjectName("secondary")
-        self.motion_btn = Pill("Motion test")
+        self.motion_btn = Pill("Check motion")
         self.actions = actions_bar(clear, self.jitter_btn, self.motion_btn)
-        self.hint = hint("Paint the whole pad with one finger.\nMotion test: controller flat, hands off.")
+        self.hint = hint("Paint the whole pad with one finger.\nCheck motion: controller flat, hands off.")
 
         clear.clicked.connect(self.clear)
         self.jitter_btn.clicked.connect(lambda: self._timed("jitter", JITTER_SECONDS))
         self.motion_btn.clicked.connect(lambda: self._timed("motion", MOTION_SECONDS))
         hub.state.connect(self.on_state)
+        hub.disconnected.connect(self._on_disconnected)
+        hub.connected.connect(lambda _i: self.flash.clear_flash())
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self._finish)
@@ -153,35 +165,72 @@ class SensorsPage(QWidget):
             self.live_motion.setText(f"gyro {g[0]:5.1f}  {g[1]:5.1f}  {g[2]:5.1f} °/s      "
                                      f"accel {a[0]:4.2f}  {a[1]:4.2f}  {a[2]:4.2f} g")
 
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        self.flash.clear_flash()
+
+    def _say(self, text: str, flash: bool = False) -> None:
+        self.flash.say(text, flash)
+
+    def _result(self, lab: QLabel, verdict: str = "", text: str = "", tip: str = "") -> None:
+        if not text:
+            lab.clear()
+            lab.hide()
+            return
+        lab.show()
+        verdict_badge(lab, verdict, text)
+        lab.setToolTip(tip)
+
+    def _on_disconnected(self, _reason: str) -> None:
+        """A disconnect mid-test must not turn into a result (or a "no finger" error)."""
+        if self._mode is None:
+            return
+        self.timer.stop()
+        self.hub.end_recording()
+        self._mode = None
+        self._say("Disconnected during the test, so there's no result. Reconnect and try again.", flash=True)
+
     def _timed(self, mode: str, seconds: int) -> None:
         if self.hub.ds is None:
+            self._say("Connect the controller first.", flash=True)
             return
+        if self._mode is not None:
+            return  # already running (double click)
         self._mode = mode
         self.hub.begin_recording()
-        clear_badge(self.jitter_result if mode == "jitter" else self.motion_result)
-        self.status.setText("Hold one finger still on the pad." if mode == "jitter" else
-                            "Controller flat. Hands off.")
+        self._result(self.jitter_result if mode == "jitter" else self.motion_result)
+        if mode == "motion":
+            self.motion_detail.setText("")
+            self.motion_detail.setToolTip("")
+        self._say("Hold one finger still on the pad." if mode == "jitter" else "Controller flat. Hands off.")
         self.timer.start(seconds * 1000)
 
     def _finish(self) -> None:
         samples = self.hub.end_recording()
         mode, self._mode = self._mode, None
-        self.status.setText("")
+        self._say("")
         if mode == "jitter":
             pts = [(t.x, t.y) for s in samples for t in s.touch[:1] if t.active]
             if len(pts) < 50:
-                self.status.setText("No finger found. Hold one finger still and try again.")
+                self._say("No finger found. Hold one finger still and try again.", flash=True)
                 return
             j = jitter_px(pts)
             verdict = "good" if j < 4 else "watch" if j < 10 else "bad"
-            verdict_badge(self.jitter_result, verdict, f"Steadiness · {j:.1f} px")
+            self._result(self.jitter_result, verdict, "Steadiness · " + RESULT_WORDS[verdict],
+                         f"The finger wandered {j:.1f} px while held still.")  # the unit lives in the tooltip (P2-13)
             return
         cal = self.hub.info.calibration if self.hub.info else None
         if not cal or not samples:
-            self.status.setText("The controller didn't send motion data.")
+            self._say("The controller didn't send motion data.", flash=True)
             return
         r = analyse_motion([cal.gyro_dps(s.gyro_raw) for s in samples], [cal.accel_g(s.accel_raw) for s in samples])
-        text = "Motion · retest" if r.moved else {"good": "Motion · OK", "watch": "Motion · check again",
-                                                  "bad": "Motion · problem"}[r.verdict.value]
-        verdict_badge(self.motion_result, "watch" if r.moved else r.verdict.value, text)
-        self.motion_detail.setText(r.summary())
+        text = "Motion · retest" if r.moved else "Motion · " + RESULT_WORDS[r.verdict.value]
+        self._result(self.motion_result, "watch" if r.moved else r.verdict.value, text, r.summary())
+        if r.moved:
+            plain = r.summary()
+        elif r.verdict.value == "good":
+            plain = "The motion sensors sit still and read gravity correctly."
+        else:
+            plain = "The motion sensors drift while the controller is still. Gyro aiming may wander."
+        set_prose(self.motion_detail, plain)
+        self.motion_detail.setToolTip(r.summary())  # gyro drift, noise and gravity in numbers, for those who ask

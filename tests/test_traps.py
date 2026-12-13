@@ -141,12 +141,14 @@ def test_unplug_during_motor_test_is_not_reported_as_a_dead_motor(driver):
     page.start_motor_test()
     d.pump(0.05)  # the simulated motors are fast: unplug while the sweep is still running
     assert page.motor_timer.isActive()
+    seen = []  # one-off message: it fades after ~6 s and goes on reconnect (UX audit P2-4)
+    d.hub.disconnected.connect(lambda _r: seen.append(page.status.text()))
     d.sim.unplug()
     d.pump(7)
     for side in ("l2", "r2"):
         assert "didn't move" not in page.ui[side]["mdetail"].text(), "a disconnect must not look like a dead motor"
     assert page.motor_btn.isEnabled()
-    assert "disconnect" in page.status.text().lower()
+    assert seen and "disconnect" in seen[0].lower()
 
 
 def test_unplug_during_actuator_check_is_not_reported_as_dead(driver):
@@ -154,12 +156,14 @@ def test_unplug_during_actuator_check_is_not_reported_as_dead(driver):
     page = d.page("Haptics")
     page.start_check()
     d.pump(0.5)
+    seen = []
+    d.hub.disconnected.connect(lambda _r: seen.append(page.status.text()))
     d.sim.unplug()
     d.pump(5)
     for side in ("left", "right"):
-        assert "not moving" not in page.result[side].text()
+        assert "needs attention" not in page.result[side].text()
     assert page.check_btn.isEnabled()
-    assert "disconnect" in page.status.text().lower()
+    assert seen and "disconnect" in seen[0].lower()
 
 
 def test_unplug_during_centre_calibration_stops_cleanly(driver):
@@ -241,7 +245,7 @@ def test_double_clicks_do_not_start_flows_twice(driver):
     hp.start_check()
     hp.start_check()  # impatient second click while running
     d.pump(4.5)
-    assert "works" in hp.result["left"].text() and "works" in hp.result["right"].text()
+    assert "good" in hp.result["left"].text() and "good" in hp.result["right"].text()
     tp = d.page("Triggers")
     tp.start_motor_test()
     tp.start_motor_test()
@@ -279,7 +283,7 @@ def test_bounce_test_with_no_taps(driver):
     page.toggle_bounce()
     d.pump(0.3)
     page.toggle_bounce()
-    assert "No button was tapped" in page.bounce_detail.text()
+    assert "No button was tapped" in page.instruction.text()  # a one-off status line that fades (UX audit P2-4)
 
 
 def test_long_run_memory_stays_bounded(driver):

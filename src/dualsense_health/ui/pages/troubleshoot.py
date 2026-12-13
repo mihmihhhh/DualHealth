@@ -2,30 +2,29 @@
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 
 from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
+from ...protocol.constants import Transport
 from ...protocol.input_report import ControllerState
 from ...protocol.output_report import OutputState
 from ...troubleshoot.battery import charging_verdict
 from ...troubleshoot.connection import LiveInfo, diagnose, pairing_steps, reset_steps
 from .. import theme
-from ..design import Pill, fade_in, focus_ring, mix, note_focus
+from ..design import Pill, ask, fade_in, focus_ring, mix, note_focus
 from ..hub import ControllerHub
-from .common import actions_bar, hint, label, verdict_badge
+from .common import hint, label, verdict_badge
 from .faq import Faq
-from .games_check import GamesCheck
+from .games_check import FLASH_MS, GamesCheck, StateRow, flash, help_prose, set_help_prose, stop_flash
 
 CHARGE_TEST_S = 15
-
-
-def _dot_colour(status: str) -> str:
-    """Looked up when drawn, so the colours follow the light/dark theme."""
-    return theme.VERDICT_COLOURS.get(status, theme.ACCENT)
+RESTART_WAIT_MS = 20000  # after this long without the controller coming back, say what to try
+NEEDS_CONTROLLER = "Connect a controller to use this."
 
 
 class Row(QWidget):
@@ -115,7 +114,7 @@ class TroubleshootPage(QWidget):
         col_w.setFixedWidth(640)
         col = QVBoxLayout(col_w)
         col.setContentsMargins(0, 18, 0, 18)
-        col.setSpacing(8)
+        col.setSpacing(10)
         centre.addWidget(col_w)
         centre.addStretch(1)
         self._rows: list[tuple[Row, QWidget]] = []
@@ -124,14 +123,21 @@ class TroubleshootPage(QWidget):
             row = Row(title, subtitle)
             content = QWidget()
             lay = QVBoxLayout(content)
-            lay.setContentsMargins(22, 4, 22, 18)
-            lay.setSpacing(10)
+            lay.setContentsMargins(22, 6, 22, 22)  # the open part has the same inset left and right
+            lay.setSpacing(14)
             content.hide()
             row.clicked.connect(lambda r=row, c=content: self._toggle(r, c))
             col.addWidget(row)
             col.addWidget(content)
             self._rows.append((row, content))
             return lay
+
+        def action(text: str, tip: str = "") -> Pill:
+            """One row's own action: the single primary of its open row, named verb-first (UX audit P3-7)."""
+            b = Pill(text)
+            if tip:
+                b.setToolTip(tip)
+            return b
 
         # 0 — the simplest test of all: does this computer, and do its games, see it? (§45)
         c0 = section("Will games see it?", "Check this computer and your games recognise the controller")
@@ -143,44 +149,54 @@ class TroubleshootPage(QWidget):
         self.faq = Faq(hub)
         cq.addWidget(self.faq)
 
-        # 1 — connection
+        # 1 — connection: the check lives in its row, not in the page corner (UX audit P3-7)
         c1 = section("Won't connect", "Not detected, blocked by another app, or no data")
-        self.conn_grid = QGridLayout()
-        self.conn_grid.setHorizontalSpacing(12)
-        self.conn_grid.setVerticalSpacing(8)
-        c1.addLayout(self.conn_grid)
-        steps = label(f"{pairing_steps()}\n\n{reset_steps()}", "faint", Qt.AlignmentFlag.AlignLeft)
-        c1.addWidget(steps)
+        self.conn_btn = action("Check connection")
+        c1.addWidget(self.conn_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self.conn_rows = QVBoxLayout()
+        self.conn_rows.setSpacing(6)
+        c1.addLayout(self.conn_rows)
+        # each set of steps is shown once, here, never inside a check's detail as well (UX audit N-13)
+        self.conn_steps = help_prose(f"{pairing_steps()}\n\n{reset_steps()}", "muted", 560)
+        c1.addWidget(self.conn_steps)
         self._conn_row = self._rows[-1][0]
         self._conn_content = self._rows[-1][1]
 
         # 2 — stuck outputs
         c2 = section("Triggers stay stiff, or it keeps vibrating", "A game or app crashed and left an effect on")
-        self.reset_out = Pill("Reset triggers and vibration")
-        self.reset_out.setObjectName("secondary")
+        self.reset_out = action("Reset triggers and vibration")
         c2.addWidget(self.reset_out, 0, Qt.AlignmentFlag.AlignLeft)
+        self.reset_note = help_prose("", "faint", 560)
+        c2.addWidget(self.reset_note)
+        self.reset_result = self._result_line()
+        c2.addWidget(self.reset_result)
 
         # 3 — frozen
         c3 = section("Frozen, or not responding", "Restart it without unplugging")
-        self.restart = Pill("Restart controller")
-        self.restart.setObjectName("secondary")
+        self.restart = action("Restart controller")
         c3.addWidget(self.restart, 0, Qt.AlignmentFlag.AlignLeft)
-        c3.addWidget(label(reset_steps(), "faint", Qt.AlignmentFlag.AlignLeft))
-        self.fix_result = label("", "muted", Qt.AlignmentFlag.AlignLeft)
+        self.restart_note = help_prose("", "faint", 560)
+        c3.addWidget(self.restart_note)
+        self.restart_result = self._result_line()
+        c3.addWidget(self.restart_result)
+        c3.addWidget(help_prose(reset_steps(), "muted", 560))
 
         # 4 — battery
         c4 = section("Battery or charging", "Check that it charges")
         self.batt_now = label("Not connected", "value", Qt.AlignmentFlag.AlignLeft)
         c4.addWidget(self.batt_now)
         brow = QHBoxLayout()
-        self.charge_btn = Pill(f"Charging test · {CHARGE_TEST_S} s")
-        self.charge_btn.setObjectName("secondary")
+        brow.setSpacing(14)
+        self.charge_btn = action("Check charging")
+        # the button shows the countdown while it runs: fix its width so nothing moves (UX audit P3-12)
+        self.charge_btn.setFixedWidth(max(self.charge_btn.sizeHint().width(),
+                                          Pill(f"Checking… {CHARGE_TEST_S} s").sizeHint().width()))
         self.charge_result = QLabel("")
         brow.addWidget(self.charge_btn)
         brow.addWidget(self.charge_result)
         brow.addStretch(1)
         c4.addLayout(brow)
-        self.charge_detail = label("", "faint", Qt.AlignmentFlag.AlignLeft)
+        self.charge_detail = help_prose("", "muted", 560)
         c4.addWidget(self.charge_detail)
 
         # 5 — everything else lives on its own page
@@ -188,30 +204,49 @@ class TroubleshootPage(QWidget):
         links = QHBoxLayout()
         for text in ("Sticks", "Buttons", "Triggers", "Haptics", "Touch & motion"):
             b = Pill(text)
-            b.setObjectName("secondary")
+            b.setObjectName("secondary")  # navigation, not an action of this row: no primary here
             b.clicked.connect(lambda _c=False, p=text: navigate(p))
             links.addWidget(b)
         links.addStretch(1)
         c5.addLayout(links)
-        col.addSpacing(8)
-        col.addWidget(self.fix_result)
         col.addStretch(1)
 
-        self.conn_btn = Pill("Run check")
-        self.actions = actions_bar(self.conn_btn)
-        self.hint = hint("Works alongside Steam, DSX and DS4Windows.\nIt never replaces them.")
+        # no page-corner action any more: each row has its own (UX audit P3-7). main_window reads `page.actions`, and
+        # QWidget has a method of that name, so an empty widget has to stand in for "none".
+        self.actions = QWidget()
+        # the shortcut reference lives here, where people look for help (UX audit P2-16, N-14)
+        self.hint = hint("Ctrl+1–8 pages · Ctrl+, Settings · Esc cancels\nController: L1/R1 pages · ✕ select · ○ back")
 
-        self.conn_btn.clicked.connect(self._run_from_action)
+        self.conn_btn.clicked.connect(self.run_connection_check)
         self.reset_out.clicked.connect(self.reset_outputs)
         self.restart.clicked.connect(self.restart_controller)
         self.charge_btn.clicked.connect(self.start_charge_test)
         hub.state.connect(self.on_state)
+        hub.connected.connect(self._on_connected)
+        hub.disconnected.connect(lambda _r: self._sync_controls())
         self._charge_states: list = []
+        self._charge_note_default = True
+        self._charge_started = 0.0
         self._charge_timer = QTimer(self)
         self._charge_timer.setSingleShot(True)
         self._charge_timer.timeout.connect(self.finish_charge_test)
+        self._charge_tick = QTimer(self)  # drives the visible countdown
+        self._charge_tick.setInterval(250)
+        self._charge_tick.timeout.connect(self._tick_charge)
+        self._restarting = False
+        self._restart_timer = QTimer(self)
+        self._restart_timer.setSingleShot(True)
+        self._restart_timer.timeout.connect(self._restart_late)
         self._last_stats = None
         hub.stats.connect(lambda st: setattr(self, "_last_stats", st))
+        self._sync_controls()
+
+    @staticmethod
+    def _result_line() -> QLabel:
+        """A one-off result under a button. Its height is reserved, so it fading away moves nothing."""
+        lab = help_prose("", "muted", 560)
+        lab.setMinimumHeight(24)
+        return lab
 
     def _toggle(self, row: Row, content: QWidget) -> None:
         opening = not content.isVisible()
@@ -229,14 +264,43 @@ class TroubleshootPage(QWidget):
     def shutdown(self) -> None:
         self.games.stop()
 
-    def _run_from_action(self) -> None:
-        row, content = self._conn_row, self._conn_content
-        if not content.isVisible():
-            self._toggle(row, content)
-        else:
-            self.run_connection_check()
+    def showEvent(self, e) -> None:  # noqa: N802
+        """A one-off message belongs to the visit that made it (brief rule 4)."""
+        super().showEvent(e)
+        if not self._restarting:
+            for lab in (self.reset_result, self.restart_result):
+                stop_flash(lab)
+                set_help_prose(lab, "")
+        self._sync_controls()
 
     # ---------------------------------------------------------------- live
+    def _sync_controls(self) -> None:
+        """Say before the click what can't work now: disabled, with the reason beside it (brief rule 5)."""
+        on = self.hub.ds is not None
+        busy = self._charge_timer.isActive()
+        self.reset_out.setEnabled(on)
+        self.restart.setEnabled(on and not self._restarting)
+        self.charge_btn.setEnabled(on and not busy)
+        for b in (self.reset_out, self.restart, self.charge_btn):
+            b.setToolTip("" if on else NEEDS_CONTROLLER)
+        set_help_prose(self.reset_note,
+                       "Turns off any effect a game or app left switched on." if on else NEEDS_CONTROLLER)
+        set_help_prose(self.restart_note,
+                       "Restarts the controller, without unplugging it." if on else NEEDS_CONTROLLER)
+        if not busy and self._charge_note_default:  # a finished test's result is not overwritten
+            set_help_prose(self.charge_detail, "Takes 15 seconds: start it, then plug the USB cable in."
+                      if on else NEEDS_CONTROLLER)
+
+    def _on_connected(self, _info) -> None:
+        for lab in (self.reset_result, self.restart_result):
+            stop_flash(lab)
+            set_help_prose(lab, "")
+        if self._restarting:
+            self._restarting = False
+            self._restart_timer.stop()
+            flash(self.restart_result, "The controller is back.")
+        self._sync_controls()
+
     def on_state(self, s: ControllerState) -> None:
         state = {"CHARGING": "charging", "FULL": "full", "DISCHARGING": "on battery"}.get(
             s.charging.name, s.charging.name.lower().replace("_", " "))
@@ -248,52 +312,79 @@ class TroubleshootPage(QWidget):
 
     # ---------------------------------------------------------------- connection
     def run_connection_check(self) -> None:
-        while self.conn_grid.count():
-            w = self.conn_grid.takeAt(0).widget()
+        while self.conn_rows.count():
+            w = self.conn_rows.takeAt(0).widget()
             if w:
+                w.hide()  # gone at once, not when the event loop gets to deleteLater
                 w.deleteLater()
         live = None
         if self.hub.ds is not None and self.hub.info is not None:
             rate = self._last_stats.rate_hz if self._last_stats else 0.0
             live = LiveInfo(rate, self.hub.latest(), self.hub.info.firmware)
-        for row, check in enumerate(diagnose(live)):
-            dot = QLabel("●")
-            dot.setStyleSheet(f"color: {_dot_colour(check.status)}; font-size: 10px;")
-            name = QLabel(check.name)
-            name.setStyleSheet("font-weight: 500;")
-            detail = label(check.detail, "muted", Qt.AlignmentFlag.AlignLeft)
-            self.conn_grid.addWidget(dot, row, 0, Qt.AlignmentFlag.AlignTop)
-            self.conn_grid.addWidget(name, row, 1, Qt.AlignmentFlag.AlignTop)
-            self.conn_grid.addWidget(detail, row, 2)
-        self.conn_grid.setColumnStretch(2, 1)
+        for check in diagnose(live):
+            # state word + short paragraphs, not a colour dot and a wall of text (UX audit P2-14, owner readability)
+            self.conn_rows.addWidget(StateRow(check.status, check.name, check.detail))
 
     # ---------------------------------------------------------------- fixes
     def reset_outputs(self) -> None:
         ok = self.hub.send(OutputState())
-        self.fix_result.setText("Triggers released, vibration off." if ok else "No controller connected.")
+        flash(self.reset_result, "Triggers released, vibration off." if ok else "No controller connected.")
 
     def restart_controller(self) -> None:
-        if self.hub.ds is None:
-            self.fix_result.setText("No controller connected.")
+        ds = self.hub.ds
+        if ds is None:
+            flash(self.restart_result, "No controller connected.")
             return
-        self.hub.ds.reboot()
-        self.fix_result.setText("Restarting… it reconnects by itself (over Bluetooth, press PS).")
+        bt = ds.transport is Transport.BLUETOOTH
+        back = ("Press PS on the controller to bring it back." if bt
+                else "It reconnects by itself in a few seconds.")
+        # it used to reboot at once, with no word of warning (UX audit P2-10)
+        if not ask(self, "Restart the controller?",
+                   "The controller switches off and on again. Anything you are doing with it stops for a moment.\n\n"
+                   "A calibration you haven't kept yet is lost. Calibrations you kept stay.\n\n" + back,
+                   "Restart controller"):
+            return
+        self._restarting = True
+        self._restart_timer.start(RESTART_WAIT_MS)
+        stop_flash(self.restart_result)
+        set_help_prose(self.restart_result, "Restarting… " + back)  # stays until it is back: it tells you what to do
+        self.restart.setEnabled(False)
+        ds.reboot()
+
+    def _restart_late(self) -> None:
+        if not self._restarting:
+            return
+        self._restarting = False
+        flash(self.restart_result, "It hasn't come back yet. Press PS, or plug in the USB cable.", FLASH_MS * 2)
+        self._sync_controls()
 
     # ---------------------------------------------------------------- charging
     def start_charge_test(self) -> None:
         if self.hub.ds is None:
-            self.charge_detail.setText("Connect over Bluetooth, start the test, then plug in the cable.")
+            set_help_prose(self.charge_detail, NEEDS_CONTROLLER)
             return
         latest = self.hub.latest()
         self._charge_states = [latest.charging] if latest else []
         self._charge_started = time.monotonic()
         self.charge_result.setStyleSheet("")
         self.charge_result.setText("")
-        self.charge_detail.setText("Plug the USB cable into the controller now.")
+        self._charge_note_default = False
+        set_help_prose(self.charge_detail, "Plug the USB cable into the controller now.")
         self._charge_timer.start(CHARGE_TEST_S * 1000)
+        self._charge_tick.start()
+        self._tick_charge()
+        self._sync_controls()
+
+    def _tick_charge(self) -> None:
+        """The remaining time, on the button itself, so a test that takes 15 seconds never looks stuck (P3-12)."""
+        left = max(0, math.ceil(CHARGE_TEST_S - (time.monotonic() - self._charge_started)))
+        self.charge_btn.setText(f"Checking… {left} s")
 
     def finish_charge_test(self) -> None:
+        self._charge_tick.stop()
+        self.charge_btn.setText("Check charging")
         r = charging_verdict(self._charge_states, CHARGE_TEST_S)
         verdict_badge(self.charge_result, r.status, {"good": "Charging · OK", "watch": "Not charging",
                                                      "bad": "Charging problem"}[r.status])
-        self.charge_detail.setText(r.detail)
+        set_help_prose(self.charge_detail, r.detail)
+        self._sync_controls()

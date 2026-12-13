@@ -7,16 +7,18 @@ is hidden; while visible it refreshes at most every 30 s, and the queries run on
 from __future__ import annotations
 
 import os
+import re
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPointF, QRectF, QRunnable, Qt, QThreadPool, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
     QHBoxLayout,
+    QLabel,
     QScrollArea,
     QSizePolicy,
     QStackedWidget,
@@ -31,7 +33,7 @@ from ...storage.paths import data_dir
 from .. import theme
 from ..design import Pill, eased, fade_in, glow, mix, run
 from ..hub import ControllerHub
-from .common import VerdictDot, VerdictRow, actions_bar, hint, label
+from .common import VerdictDot, actions_bar, hint, label, prose, prose_html, set_prose
 
 REFRESH_MS = 30_000
 STALE_S = 10.0  # showing the page again within this time reuses what is on screen
@@ -47,6 +49,33 @@ def _axis_day(ts: float, span_s: float) -> str:
     """Axis end labels: '13 Nov', or 'Dec 2025' once the chart spans most of a year."""
     d = datetime.fromtimestamp(ts)
     return f"{d:%b} {d.year}" if span_s > 250 * 86400 else f"{d.day} {d:%b}"
+
+
+def _when(ts: float) -> str:
+    """One date-and-time format for the whole page: '11 Dec, 22:36' (UX audit P3-10; no %-d: not on Windows)."""
+    d = datetime.fromtimestamp(ts)
+    return f"{d.day}\u00a0{d:%b}, {d:%H:%M}"  # a no-break space: a line never splits "11" from "Dec"
+
+
+_WHEN_RE = re.compile(r"\b(Today|Yesterday|\d{1,2} [A-Z][a-z]{2}) (\d{2}:\d{2})\b")
+
+
+def _absolute_times(text: str, now: float) -> str:
+    """The analysis writes 'Today 00:47' next to '11 Dec 22:36'; show every time the same way (UX audit P3-10)."""
+    base = datetime.fromtimestamp(now).date()
+
+    def fix(m: re.Match) -> str:
+        word, hm = m.group(1), m.group(2)
+        if word in ("Today", "Yesterday"):
+            day = base - timedelta(days=0 if word == "Today" else 1)
+            return f"{day.day}\u00a0{day:%b}, {hm}"
+        return f"{word.replace(' ', chr(0xA0))}, {hm}"
+
+    return _WHEN_RE.sub(fix, text)
+
+
+# the word that goes with each dot, so the colour is never the only signal (UX audit P2-14)
+SEVERITY_WORDS = {"good": "good", "watch": "worth a look", "bad": "needs attention"}
 
 
 def _motion_off() -> bool:
@@ -74,7 +103,66 @@ class _Job(QRunnable):
 
 
 # ---------------------------------------------------------------------------------------------- small widgets
-_Dot, _Row = VerdictDot, VerdictRow  # shared with the Overview's internal check (common.py)
+class _Word(QWidget):
+    """The severity word in the dot's colour. Painted, so it follows a light/dark switch without a rebuild."""
+
+    def __init__(self, level: str, text: str) -> None:
+        super().__init__()
+        self.level, self.text = level, text
+        self._font = theme.ui_font(11, QFont.Weight.Medium, 0.4)
+        self.setFixedHeight(16)
+        self.setFixedWidth(QFontMetrics(self._font).horizontalAdvance(text) + 4)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setFont(self._font)
+        p.setPen(QColor(theme.VERDICT_COLOURS.get(self.level, theme.MUTED)))
+        p.drawText(self.rect(), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text)
+
+
+class _Finding(QWidget):
+    """Dot, then the severity word, the sentence and a quieter detail line. Unboxed, on the stage."""
+
+    def __init__(self, level: str, text: str, detail: str = "", quiet: bool = False) -> None:
+        super().__init__()
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 7, 0, 7)
+        lay.setSpacing(10)
+        lay.addWidget(VerdictDot(level, top=9), 0, Qt.AlignmentFlag.AlignTop)
+        self.labels: list[QLabel] = []
+        col = QVBoxLayout()
+        col.setSpacing(3)
+        word = SEVERITY_WORDS.get(level)
+        if word:
+            col.addWidget(_Word(level, word), 0, Qt.AlignmentFlag.AlignLeft)
+        t = QLabel(text)
+        t.setWordWrap(True)
+        t.setFont(theme.ui_font(13 if quiet else 14))
+        if quiet:
+            t.setObjectName("muted")  # the all-clear line under the problems: present, not competing
+        col.addWidget(t)
+        self.labels.append(t)
+        if detail and level != "good":
+            d = QLabel(prose_html(detail, line=120, gap_px=0).replace('<p style="', '<p style="font-size:12px; '))
+            d.setTextFormat(Qt.TextFormat.RichText)
+            d.setObjectName("faint")
+            d.setWordWrap(True)
+            col.addWidget(d)
+            self.labels.append(d)
+        elif detail:
+            t.setToolTip(detail)
+        lay.addLayout(col, 1)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+
+    def fit(self, width: int) -> None:
+        """Give the text its real width and the height that wrapping needs. A wrapping QLabel in a row of columns
+        otherwise reports its narrowest wrap, and the page scrolled although everything fits (UX audit N-10)."""
+        w = max(120, min(540, width - 24))  # 24 = the dot and its gap; 540 keeps lines a readable length
+        for lab in self.labels:
+            lab.setMinimumSize(0, 0)  # an earlier fixed size would clamp heightForWidth to itself
+            lab.setMaximumSize(16777215, 16777215)
+            lab.setFixedWidth(w)
+            lab.setFixedHeight(lab.heightForWidth(w))
 
 
 class PeriodSwitch(QWidget):
@@ -86,16 +174,20 @@ class PeriodSwitch(QWidget):
         super().__init__()
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(6)
+        lay.setSpacing(8)
+        lay.addStretch(1)  # centred under the navigation, not tucked under the brand line (UX audit P3-9)
         self.pills: dict[str, Pill] = {}
         for key, text in PERIOD_ITEMS:
             pill = Pill(text)
             pill.setFont(theme.ui_font(12, QFont.Weight.Medium))
-            pill.setFixedHeight(30)
+            pill.setFixedHeight(40)  # a 40 px target like the other pills (UX audit P2-18)
             pill.clicked.connect(lambda _=False, k=key: self.select(k))
             self.pills[key] = pill
             lay.addWidget(pill)
         lay.addStretch(1)
+        sp = self.sizePolicy()
+        sp.setRetainSizeWhenHidden(True)  # hidden on the empty page without moving what is below it
+        self.setSizePolicy(sp)
         self.current = current
         self._paint()
 
@@ -399,7 +491,7 @@ class HistoryPage(QWidget):
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 6, 0, 0)
-        outer.setSpacing(10)
+        outer.setSpacing(14)
         self.switch = PeriodSwitch(self.period)
         self.switch.changed.connect(self._on_period)
         outer.addWidget(self.switch)
@@ -409,13 +501,23 @@ class HistoryPage(QWidget):
 
         empty = QWidget()
         el = QVBoxLayout(empty)
+        el.setSpacing(14)
         el.addStretch(2)
+        # one calm message and one thing to do; no controls that have nothing to act on (UX audit P3-9)
         self.empty_title = label("No history yet", "instruction")
-        self.empty_sub = label("Turn on background tracking in Settings, or keep the app open while you play.",
-                               "faint")
+        self.empty_sub = prose("", "muted", 460, Qt.AlignmentFlag.AlignHCenter)
+        self.empty_sub.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        self.empty_sub.setFixedWidth(460)  # centred block: a fixed measure, or the wrap is computed too narrow
+        self.empty_open = Pill("Open Settings")
+        self.empty_open.setObjectName("secondary")
+        self.empty_open.setToolTip("Settings → Track in the background")
+        self.empty_open.clicked.connect(self._open_settings)
         el.addWidget(self.empty_title)
-        el.addWidget(self.empty_sub)
+        el.addWidget(self.empty_sub, 0, Qt.AlignmentFlag.AlignHCenter)
+        el.addSpacing(6)
+        el.addWidget(self.empty_open, 0, Qt.AlignmentFlag.AlignHCenter)
         el.addStretch(3)
+        self._set_empty(False)
         self.stack.addWidget(empty)
 
         scroll = QScrollArea()
@@ -446,9 +548,13 @@ class HistoryPage(QWidget):
         scroll.setWidget(body)
         self.stack.addWidget(scroll)
         self.content = scroll
+        self._body = body
 
         self.export_btn = Pill("Export report…")
         self.export_btn.setEnabled(False)
+        sp = self.export_btn.sizePolicy()
+        sp.setRetainSizeWhenHidden(True)  # the bar keeps its width when the button hides on the empty page
+        self.export_btn.setSizePolicy(sp)
         self.export_btn.clicked.connect(self.export)
         self.actions = actions_bar(self.export_btn)
         self.hint = hint("")
@@ -463,6 +569,19 @@ class HistoryPage(QWidget):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
         hub.connected.connect(lambda _i: self.refresh(force=True) if self.isVisible() else None)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._fit_findings()
+
+    def _fit_findings(self) -> None:
+        """The left column is 5 of 11 parts of the body (spacing 56, right margin 14)."""
+        vw = self.content.viewport().width() or self.width()
+        left_w = round((vw - 14 - 56) * 5 / 11)
+        for i in range(self.findings_box.count()):
+            w = self.findings_box.itemAt(i).widget()
+            if isinstance(w, _Finding):
+                w.fit(left_w)
 
     # ------------------------------------------------------------------------------------- visibility
     def showEvent(self, e) -> None:  # noqa: N802
@@ -514,9 +633,10 @@ class HistoryPage(QWidget):
         self._pool.start(_Job(self._token, lambda: self._compute(path, pref, period), self._sig))
 
     @staticmethod
-    def _compute(path: Path, pref: str | None, period: str) -> Summary | None:
+    def _compute(path: Path, pref: str | None, period: str) -> tuple[Summary | None, bool]:
+        """(summary, anything_recorded_at_all): an empty week with older data still shows the period pills."""
         if not path.exists():
-            return None
+            return None, False
         store = HistoryStore(path)
         try:
             known = [c["id"] for c in analysis.controllers(store)]
@@ -526,15 +646,16 @@ class HistoryPage(QWidget):
                 s = analysis.analyse(store, cid, period)
                 first = first or s
                 if not s.empty:
-                    return s
-            return first
+                    return s, True
+            anything = period != "all" and any(not analysis.analyse(store, c, "all").empty for c in order[:3])
+            return first, anything
         finally:
             store.close()
 
     def _on_done(self, token: int, result) -> None:
         self._busy = False
         if token == self._token:
-            self._apply(result)
+            self._apply(*result)
         if self._dirty:
             self.refresh()
 
@@ -549,10 +670,34 @@ class HistoryPage(QWidget):
         self.refresh(force=True)
 
     # ------------------------------------------------------------------------------------- showing
-    def _apply(self, s: Summary | None) -> None:
+    def _set_empty(self, other_periods: bool) -> None:
+        """The empty page: say what is missing and what to do (UX audit P3-9)."""
+        if other_periods:
+            self.empty_title.setText("Nothing in this period")
+            set_prose(self.empty_sub, "Nothing was recorded in this time.\n\nTry All time to see everything so far.")
+            self.empty_open.setVisible(False)
+        else:
+            self.empty_title.setText("No history yet")
+            set_prose(self.empty_sub, "Nothing has been recorded yet.\n\nTurn on Track in the background in "
+                      "Settings, or keep the app open while you play. This page fills in by itself.")
+            self.empty_open.setVisible(True)
+        self.empty_sub.setMinimumHeight(0)  # a fixed measure needs its own height
+        self.empty_sub.setMaximumHeight(16777215)
+        self.empty_sub.setFixedHeight(self.empty_sub.heightForWidth(460))
+
+    def _open_settings(self) -> None:
+        go = getattr(self.window(), "go", None)
+        if callable(go):
+            go("Settings")
+
+    def _apply(self, s: Summary | None, anything: bool = False) -> None:
         self.summary = s
-        self.switch.setVisible(not (s is None or s.empty and not s.minutes and self.period == "all"))
-        if s is None or s.empty:
+        empty = s is None or s.empty
+        # period pills and Export only when they can do something (UX audit P3-9)
+        self.switch.setVisible(not empty or anything)
+        self.export_btn.setVisible(not empty)
+        if empty:
+            self._set_empty(anything)
             self.stack.setCurrentIndex(0)
             self.export_btn.setEnabled(False)
             self._update_hint()
@@ -585,18 +730,19 @@ class HistoryPage(QWidget):
         self._clear(self.findings_box)
         latest: dict[str, str] = {}
         for e in s.events:  # newest first
-            latest.setdefault(e.kind, e.when)
+            latest.setdefault(e.kind, _when(e.ts))
         problems = sorted((f for f in s.findings if f.level in ("bad", "watch")), key=lambda f: -ORDER[f.level])
         for f in [f for f in s.findings if f.level == "info"] + problems:
-            detail = f.detail
+            detail = _absolute_times(f.detail, s.until)
             if f.key in latest:
                 detail = f"{detail} Last: {latest[f.key]}.".strip()
-            self.findings_box.addWidget(_Row(f.level, f.text, detail))
-        fine = [f.text for f in s.findings if f.level == "good"]
+            self.findings_box.addWidget(_Finding(f.level, _absolute_times(f.text, s.until), detail))
+        fine = [_absolute_times(f.text, s.until) for f in s.findings if f.level == "good"]
         if fine:
             if problems:
-                self.findings_box.addSpacing(10)
-            self.findings_box.addWidget(_Row("good", "  ·  ".join(fine), "", quiet=bool(problems)))
+                self.findings_box.addSpacing(12)
+            self.findings_box.addWidget(_Finding("good", "  ·  ".join(fine), "", quiet=bool(problems)))
+        self._fit_findings()
 
     def _show_charts(self, s: Summary) -> None:
         self.drift.set_series([(st.name.split()[0], "text" if st.side == "left" else "accent",
@@ -629,7 +775,7 @@ class HistoryPage(QWidget):
     def _default_hint(self) -> str:
         s = self.summary
         if s is None or s.empty:
-            return "Tracking fills this in as you play."
+            return ""  # the page itself already says what to do
         who = "Controller …" + s.controller_id[-8:]
         return f"{who} · {s.connected_h:.0f} h over {s.days} days\nTrends need about two weeks of data."
 

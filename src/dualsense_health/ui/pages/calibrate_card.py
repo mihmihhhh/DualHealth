@@ -10,17 +10,18 @@ import time
 from collections import deque
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QMessageBox
+from PySide6.QtWidgets import QLabel
 
 from ...device import DeviceError
 from ...diagnostics.sticks import analyse_rest
 from ...protocol.calibration import CENTER_STEPS
 from ...protocol.constants import Transport
 from ...storage import calibration_log, calibration_values
-from ..design import Pill
+from ..design import Pill, ask, fade_out
 from ..hub import ControllerHub
 from .common import Card, clear_badge, verdict_badge
 from .fine_centre import FineCentreRunner
+from .flow_fx import button_row, hide_fade, reserve, show_fade
 from .landing_centre import LandingCentreRunner
 from .persist import PersistCheck
 
@@ -44,18 +45,25 @@ class CalibrateCard(Card):
         intro.setObjectName("muted")
         intro.setWordWrap(True)
         self.setToolTip(intro.text())
-        self.lay.setSpacing(14)
+        self.lay.setSpacing(8)
         self.step = QLabel("")
         self.step.setWordWrap(True)
         self.step.setObjectName("instruction")
-        self.step.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.step.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        # two lines of room, so a longer sentence never pushes the rest down (UX audit P2-2)
+        self.step.setMinimumHeight(2 * self.step.fontMetrics().lineSpacing() + 4)
         self.lay.addWidget(self.step)
+        # what a calibration does, said once on the card itself (it used to be a tooltip only: UX audit P2-1)
+        self.note = QLabel("Temporary until you press Keep. Unplugging undoes it.")
+        self.note.setObjectName("faint")
+        self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lay.addWidget(self.note)
         self.result = QLabel("")
         self.result.setObjectName("muted")
         self.result.setWordWrap(True)
-        self.result.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.result.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        self.result.setMinimumHeight(2 * self.result.fontMetrics().lineSpacing() + 6)  # before → now, two sticks
         self.lay.addWidget(self.result)
-        row = QHBoxLayout()
         self.go = Pill("Start")
         self.fine = Pill("Fine-tune centre automatically (~10 s, hands off)")
         self.fine.setObjectName("secondary")
@@ -65,16 +73,17 @@ class CalibrateCard(Card):
         self.undo = Pill("Undo")
         self.undo.setObjectName("secondary")
         self.badge = QLabel("")
-        row.addStretch(1)
+        self.cancel_btn = Pill("Cancel")  # while a flow runs (UX audit P2-8); Esc does the same
+        self.cancel_btn.setObjectName("secondary")
+        self.cancel_btn.clicked.connect(self.cancel)
+        self.cancel_btn.hide()
         self.fine.hide()
-        for w in (self.undo, self.go, self.keep):
-            row.addWidget(w)
-        row.addWidget(self.badge)
-        row.addStretch(1)
-        self.lay.addLayout(row)
+        self.lay.addLayout(button_row(self.go, [self.cancel_btn, self.undo], [self.keep, self.badge]))
         self.keep.hide()
         self.undo.hide()
-        self.go.clicked.connect(self.advance)
+        reserve(self.note, self.keep, self.undo, self.cancel_btn, self.badge)  # appear by opacity, move nothing
+        self._again = None  # the flow that "Again" repeats (fine-tune, centre from flicks); None = the wizard
+        self.go.clicked.connect(self._go)
         self.fine.clicked.connect(self.start_fine)
         self._fine = FineCentreRunner(hub)
         self._fine.status.connect(self.step.setText)
@@ -107,8 +116,22 @@ class CalibrateCard(Card):
         self._flicked = False
         self._watch = QTimer(self)
         self._watch.timeout.connect(self._watch_flick)
+        self._cancel_check = QTimer(self, interval=200)  # Cancel shows exactly while something can be cancelled
+        self._cancel_check.timeout.connect(lambda: self.cancel_btn.setVisible(self.cancellable()))
+        self._cancel_check.start()
 
     # --------------------------------------------------------------------------------------------- pause
+    def set_compact(self, on: bool) -> None:
+        """Short windows: one line of room for the step instead of two, tighter gaps (UX audit P2-2: the card must
+        fit the page's fixed slot instead of running under the bottom bar)."""
+        self.step.setMinimumHeight((1 if on else 2) * self.step.fontMetrics().lineSpacing() + 4)
+        self.lay.setSpacing(6 if on else 8)
+
+    def _clear_result(self) -> None:
+        self.result.setText("")
+        self.result.setToolTip("")  # a tooltip must never outlive the numbers it explained
+        self.step.setToolTip("")
+
     def busy(self) -> bool:
         return self._stage not in ("idle", "done") or self._fine._active or self._landing.active
 
@@ -148,6 +171,53 @@ class CalibrateCard(Card):
         self._resume = []
 
     # --------------------------------------------------------------------------------------------- flow
+    def _go(self) -> None:
+        if self._again is not None and self._stage in ("idle", "done"):
+            self._again()  # "Again" after a fine-tune repeats the fine-tune, not the 4-corner wizard
+        else:
+            self.advance()
+
+    def cancellable(self) -> bool:
+        """The 4-corner wizard, a restore check, centre from flicks. Not the hands-off fine-tune (10 s, it ends by
+        itself) and never while a permanent save is being verified."""
+        if self._persisting or self._undoing or self._fine._active:
+            return False
+        return self._stage not in ("idle", "done") or self._landing.active
+
+    def cancel(self) -> None:
+        """Stop the running flow. Nothing sent to the controller yet: just stop. A calibration session open or a
+        temporary value written: restart the controller, which comes back with its saved calibration (Undo's path)."""
+        if not self.cancellable():
+            return
+        for t in (self._timer, self._settle, self._watch):
+            t.stop()
+        self._paused, self._resume, self._remeasure = False, [], False
+        self.hub.end_recording()
+        if self._landing.active:
+            self._landing.stop()  # puts the values back itself
+            self._stage = "idle"
+            self.step.setText("Cancelled. Nothing was changed.")
+            QTimer.singleShot(2500, self.close_quietly)
+            return
+        touched = self._stage != "measure_before"  # corners/settling: session open; after/restore: values written
+        self._stage = "idle"
+        self.go.setText("Start")
+        self.go.setObjectName("")
+        self.go.setEnabled(True)
+        self._clear_result()
+        if touched and self.hub.ds is not None:
+            self.revert()
+            self.step.setText("Cancelled. Restarting the controller with its saved calibration…")
+        else:
+            self.step.setText("Cancelled. Nothing was changed.")
+            QTimer.singleShot(2500, self.close_quietly)
+
+    def close_quietly(self) -> None:
+        """Nothing left to answer here (undone, or another test starting): fade the card away instead of leaving a
+        bare Start under the dials. The Fix menu opens it again."""
+        if self.isVisible() and not self.busy() and self.keep.isHidden() and not self._undoing:
+            fade_out(self)
+
     def advance(self) -> None:
         ds = self.hub.ds
         if ds is None:
@@ -159,13 +229,15 @@ class CalibrateCard(Card):
             return
         try:
             if self._stage in ("idle", "done"):
+                self._again = None
+                self.note.show()
                 self._stage = "measure_before"
                 self.go.setEnabled(False)
-                self.keep.hide()
-                self.undo.hide()
+                hide_fade(self.keep)
+                hide_fade(self.undo)
                 self.badge.setText("")
                 self.badge.setStyleSheet("")
-                self.result.setText("")
+                self._clear_result()
                 self.step.setText("Thumbs off. Measuring the centre…")
                 self.hub.begin_recording()
                 self._timer.start(MEASURE_MS)
@@ -192,8 +264,7 @@ class CalibrateCard(Card):
     def _check_settled(self) -> None:
         if not self._settled():
             if time.monotonic() - self._settle_t0 > SETTLE_TIMEOUT_S:
-                self.step.setText("Let go of both sticks completely. "
-                                  "It samples by itself as soon as they're still.")
+                self.step.setText("Let go of both sticks. It samples by itself once they're still.")
             return
         self._settle.stop()
         ds = self.hub.ds
@@ -264,10 +335,10 @@ class CalibrateCard(Card):
         self.go.setObjectName("secondary")
         self.go.setEnabled(True)
         improved = left.offset_pct <= CENTRED_OK_PCT and right.offset_pct <= CENTRED_OK_PCT
-        off = [f"{n} stick is still {r.offset_pct:.1f}% off" for n, r in (("Left", left), ("Right", right))
+        off = [f"{n} {r.offset_pct:.1f}% off" for n, r in (("left", left), ("right", right))
                if r.offset_pct > CENTRED_OK_PCT]
-        self.step.setText("Both sticks centred. Keep it?"
-                          if improved else f"Not centred yet: {' and '.join(off).lower()}. Try again.")
+        self.step.setText("Both sticks centred. Keep it?" if improved else
+                          f"Not centred yet: {' and '.join(off)}. Try again.")
         def line(name, b, a):
             return f"{name}   {b.offset_pct:.1f}% off → now {a.offset_pct:.1f}%"
 
@@ -279,8 +350,8 @@ class CalibrateCard(Card):
         )
         verdict_badge(self.badge, "good" if improved else "watch", "Temporary: lost on unplug" if improved
                       else "Not centred yet")
-        self.keep.show()
-        self.undo.show()
+        show_fade(self.keep)
+        show_fade(self.undo)
 
     # ------------------------------------------------------------------------------------ fine centre
     def start_fine(self) -> None:
@@ -288,12 +359,13 @@ class CalibrateCard(Card):
         if ds is None:
             self.step.setText("Connect the controller first.")
             return
+        self._again = self.start_fine
         self.go.setEnabled(False)
         self.fine.setEnabled(False)
-        self.keep.hide()
-        self.undo.hide()
+        hide_fade(self.keep)
+        hide_fade(self.undo)
         clear_badge(self.badge)
-        self.result.setText("")
+        self._clear_result()
         self._fine.start()
 
     def start_landing(self) -> None:
@@ -301,23 +373,27 @@ class CalibrateCard(Card):
         if ds is None:
             self.step.setText("Connect the controller first.")
             return
+        self._again = self.start_landing
         self.go.setEnabled(False)
         self.fine.setEnabled(False)
-        self.keep.hide()
-        self.undo.hide()
+        hide_fade(self.keep)
+        hide_fade(self.undo)
         clear_badge(self.badge)
-        self.result.setText("")
+        self._clear_result()
         self._landing.start()
 
     def _landing_done(self, ok: bool, before: dict, after: dict, original: dict) -> None:
         self._fine_done(ok, before, after, original)
         if before:
             self.step.setText("Both sticks now land at the centre after a flick. Keep it?" if ok else
-                              "Closer, not exact: the stick lands in a different spot each time (spring wear). "
-                              "Keep it if it's better, and use a small deadzone in games.")
+                              "Closer, not exact. Keep it if it's better.")
+            self.step.setToolTip("" if ok else "The stick lands somewhere different each time, usually spring wear. "
+                                 "A small deadzone in games hides the rest.")
 
     def _fine_done(self, ok: bool, before: dict, after: dict, original: dict) -> None:
         self.go.setEnabled(True)
+        self.go.setText("Again")
+        self.go.setObjectName("secondary")
         self.fine.setEnabled(True)
         if not before:
             return
@@ -328,16 +404,19 @@ class CalibrateCard(Card):
 
         self._log_before = {s: round(pct(before, s), 1) for s in ("left", "right")}
         self._log_after = {s: round(pct(after, s), 1) for s in ("left", "right")}
+        # plain words on the main line, the raw stick counts in the tooltip (UX audit P2-13)
         self.result.setText(
-            f"Left   {before['LX']:.0f}/{before['LY']:.0f} → now {after['LX']:.0f}/{after['LY']:.0f}\n"
-            f"Right   {before['RX']:.0f}/{before['RY']:.0f} → now {after['RX']:.0f}/{after['RY']:.0f}"
-            ""
-        )
+            f"Left stick   {self._log_before['left']:.1f}% off → now {self._log_after['left']:.1f}%\n"
+            f"Right stick   {self._log_before['right']:.1f}% off → now {self._log_after['right']:.1f}%")
+        self.result.setToolTip(
+            f"Stick centre readings (128 is exact). Left {before['LX']:.0f}/{before['LY']:.0f} → "
+            f"{after['LX']:.0f}/{after['LY']:.0f}, right {before['RX']:.0f}/{before['RY']:.0f} → "
+            f"{after['RX']:.0f}/{after['RY']:.0f}.")
         self.step.setText("Both sticks rest at the centre. Keep it?" if ok else
                           "Closer, not exact. Thumbs off and run it again.")
         verdict_badge(self.badge, "good" if ok else "watch", "Temporary: lost on unplug" if ok else "Run again")
-        self.keep.show()
-        self.undo.show()
+        show_fade(self.keep)
+        show_fade(self.undo)
 
     # ------------------------------------------------------------------------------------ restore
     def start_restore(self, snapshot: dict) -> None:
@@ -356,10 +435,10 @@ class CalibrateCard(Card):
             return
         self._stage = "restore"
         self.go.setEnabled(False)
-        self.keep.hide()
-        self.undo.hide()
+        hide_fade(self.keep)
+        hide_fade(self.undo)
         clear_badge(self.badge)
-        self.result.setText("")
+        self._clear_result()
         self.step.setText("Restored. Thumbs off, checking the centre…")
         QTimer.singleShot(600, self._restore_measure)
 
@@ -385,11 +464,10 @@ class CalibrateCard(Card):
         self._log_after = {"left": round(left.offset_pct, 1), "right": round(right.offset_pct, 1)}
         self.result.setText(f"Left stick   {left.offset_pct:.1f}% off\nRight stick   {right.offset_pct:.1f}% off")
         self.step.setText("The earlier calibration is back. Keep it?" if ok else
-                          "The earlier calibration is back, but the sticks rest off centre with it. Undo, or keep it "
-                          "and fine-tune.")
+                          "The earlier calibration is back, but off centre. Keep it and fine-tune, or undo.")
         verdict_badge(self.badge, "good" if ok else "watch", "Temporary: lost on unplug")
-        self.keep.show()
-        self.undo.show()
+        show_fade(self.keep)
+        show_fade(self.undo)
 
     def _back_after_undo(self, _info) -> None:
         if not self._undoing:
@@ -397,7 +475,7 @@ class CalibrateCard(Card):
         self._undoing = False
         self.hub.connected.disconnect(self._back_after_undo)
         self.step.setText("Back to the saved calibration. Nothing was changed.")
-        QTimer.singleShot(4000, lambda: self.step.setText("") if self._stage == "idle" else None)
+        QTimer.singleShot(4000, self.close_quietly)  # said it; then the card goes (no bare "Start" left behind)
 
     def _on_disconnected(self, _reason: str) -> None:
         """Unplugged mid-flow: a temporary calibration is gone with the power, so nothing changed. The restart
@@ -409,10 +487,10 @@ class CalibrateCard(Card):
         self._resume, self._remeasure, self._was_ticking = [], False, False
         # isHidden, not isVisible: Keep is "not visible" whenever this PAGE is hidden, even with a result waiting
         if not self.keep.isHidden():  # a result waiting for Keep: gone with the power, Keep would save the wrong one
-            self.keep.hide()
-            self.undo.hide()
+            hide_fade(self.keep)
+            hide_fade(self.undo)
             clear_badge(self.badge)
-            self.result.setText("")
+            self._clear_result()
             self.step.setText("The controller restarted, so the temporary calibration is gone. Nothing was changed.")
             return
         if self._stage in ("idle", "done"):
@@ -435,17 +513,11 @@ class CalibrateCard(Card):
         ds = self.hub.ds
         if ds is None:
             return
-        answer = QMessageBox.question(
-            self, "Keep this calibration permanently?",
-            "This writes the new centre into the controller's memory.\n\n"
-            "• Keep the USB cable plugged in and don't touch it for a few seconds.\n"
-            "• The save takes a split second; unplugging exactly then is the only real risk.\n"
-            "• Afterwards the app restarts the controller (like unplugging it) and checks the calibration survived.\n"
-            "• You can always calibrate again later to overwrite it.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,  # writing to permanent memory needs a deliberate Yes
-        )
-        if answer != QMessageBox.StandardButton.Yes:
+        if not ask(self, "Keep this centre permanently?",
+                   "It is written into the controller's memory, so PS5, PC and Steam all use it.\n"
+                   "Leave the USB cable in for a few seconds. The app then restarts the controller to check "
+                   "the save. You can always calibrate again later.",
+                   "Keep permanently"):  # a deliberate click; Enter/Esc mean "Not now"
             return
         if self.hub.ds is not ds or not self.keep.isVisible():  # unplugged while the question was open
             self.step.setText("The controller disconnected, so nothing was saved.")
@@ -455,9 +527,10 @@ class CalibrateCard(Card):
         except (DeviceError, OSError, ValueError) as exc:
             self.step.setText(str(exc) or "Saving failed. Nothing was changed.")
             return
-        self.keep.hide()
-        self.undo.hide()
+        hide_fade(self.keep)
+        hide_fade(self.undo)
         self._persisting = True
+        self.note.hide()  # saved: from here it is no longer temporary
         self.go.setEnabled(False)  # "Again" mid-verification would corrupt the measurement
         self._log_permanent()
         self._check = PersistCheck(self.hub, "centre")
@@ -488,13 +561,13 @@ class CalibrateCard(Card):
             return
         ds.reboot()  # the controller drops off USB and comes back with its saved calibration
         self.step.setText("Restarting the controller…")
-        self.result.setText("")  # those numbers were the undone calibration: never leave them on screen
+        self._clear_result()  # those numbers were the undone calibration: never leave them on screen
         clear_badge(self.badge)
         if not self._undoing:  # pressed twice before the controller is back: still one handler
             self._undoing = True
             self.hub.connected.connect(self._back_after_undo)
-        self.keep.hide()
-        self.undo.hide()
+        hide_fade(self.keep)
+        hide_fade(self.undo)
         self._stage = "idle"
         self.go.setText("Start")
         self.go.setObjectName("")

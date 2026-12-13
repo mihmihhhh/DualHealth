@@ -46,7 +46,9 @@ def test_away_stops_animation_and_slows_the_ui(driver):
     activity().force(BEHIND)
     assert w.stage._timer.isActive() and w.hub._timer.interval() == 1000 // BEHIND_HZ
     activity().force(FRONT)
-    assert w.stage._timer.interval() == 1000 // 30 and orbit._timer.isActive()
+    from dualsense_health.ui.ambient import FPS
+
+    assert FPS == 60 and w.stage._timer.interval() == 1000 // FPS and orbit._timer.isActive()  # §58
     assert w.hub._timer.interval() == 1000 // UI_HZ and player()._active is True
 
 

@@ -80,7 +80,7 @@ def test_bounce_test_catches_chatter(driver):
         d.sim.press("cross", 70)
         d.pump(0.14)
     page.toggle_bounce()
-    assert "Bouncing" in page.bounce_result.text()
+    assert "bouncing" in page.bounce_result.text()
 
 
 def test_motor_test_catches_dead_motor(driver):
@@ -102,8 +102,8 @@ def test_range_check_finds_weak_sector(driver):
         d.sim.move_stick("right", math.cos(a), -math.sin(a))
         d.pump(0.012)
     page.toggle_circ()
-    assert "weak spot" in page.cards["left"]["circ"].text()
-    assert "full circle" in page.cards["right"]["circ"].text()
+    assert "needs attention" in page.cards["left"]["circ"].text()  # was "weak spot" (shared result words, P2-11)
+    assert "good" in page.cards["right"]["circ"].text()  # was "full circle"
 
 
 def test_range_calibration_fixes_short_reach(driver):
@@ -143,7 +143,7 @@ def test_fine_centre_hands_off(driver):
     card = page.calibrate
     page._open_flow(card, card.start_fine)  # "Fix ▸ Fine-tune centre"
     d.pump(9)
-    assert "→ now 128/128" in card.result.text().split("\n")[0], card.result.text()
+    assert "→ now 0." in card.result.text().split("\n")[0], card.result.text()  # percent off (P2-13)
     assert card.keep.isVisible()
 
 
@@ -152,8 +152,8 @@ def test_actuator_check_finds_dead_side(driver):
     page = d.page("Haptics")
     page.start_check()
     d.pump(4.5)
-    assert "not moving" in page.result["left"].text(), page.result["left"].text()
-    assert "works" in page.result["right"].text()
+    assert "needs attention" in page.result["left"].text(), page.result["left"].text()  # states, not words (P2-11)
+    assert "good" in page.result["right"].text()
 
 
 def test_actuator_check_healthy(driver):
@@ -161,7 +161,7 @@ def test_actuator_check_healthy(driver):
     page = d.page("Haptics")
     page.start_check()
     d.pump(4.5)
-    assert "works" in page.result["left"].text() and "works" in page.result["right"].text()
+    assert "good" in page.result["left"].text() and "good" in page.result["right"].text()
 
 
 def test_app_window_records_history(driver, tmp_path):
@@ -191,7 +191,7 @@ def test_restore_an_earlier_calibration(driver):
     card = page.calibrate
     page._open_flow(card, card.start_fine)
     d.pump(9)
-    assert "→ now 128/128" in card.result.text().split("\n")[0]
+    assert "→ now 0." in card.result.text().split("\n")[0]
     page._fill_restore_menu()
     acts = [a for a in page._restore_menu.actions() if a.isEnabled()]
     assert len(acts) == 1  # the offset values seen on connect; the fine-tuned ones are "in use now"

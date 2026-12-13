@@ -17,6 +17,7 @@ from .protocol.constants import (
     FEATURE_PAIRING,
     FEATURE_PAIRING_SIZE,
     INPUT_BT_SIZE,
+    OTHER_SONY_PADS,
     SONY_VID,
     SUPPORTED_PIDS,
     Transport,
@@ -63,6 +64,16 @@ def discover() -> list[DeviceInfo]:
             )
         )
     return found
+
+
+def other_pads() -> list[tuple[str, str]]:
+    """PS4 / PS3 controllers that are connected: recognised, not supported yet. [(family, name)], no duplicates."""
+    seen: list[tuple[str, str]] = []
+    for info in hid.enumerate(SONY_VID):
+        pad = OTHER_SONY_PADS.get(info["product_id"])
+        if pad and pad not in seen:
+            seen.append(pad)
+    return seen
 
 
 def share_with_games() -> bool:

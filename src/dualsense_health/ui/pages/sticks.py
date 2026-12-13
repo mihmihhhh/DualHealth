@@ -10,17 +10,27 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWi
 
 from ...diagnostics import cause as cz
 from ...diagnostics.sticks import analyse_circularity, analyse_rest
+from ...protocol.constants import Transport
 from ...protocol.input_report import ControllerState
 from ..design import Pill, fade_in
 from ..hub import ControllerHub
 from ..widgets.stick_plot import StickPlot
 from .calibrate_card import CalibrateCard
-from .common import actions_bar, clear_badge, flat_menu, hint, label, menu_pill, verdict_badge
+from .common import actions_bar, clear_badge, flat_menu, hint, label, menu_pill, verdict_badge, why
+from .flow_fx import OneOff
 from .range_card import RangeCard
 
 REST_SECONDS = 10  # PROJECT_NOTES §8
-DRIFT_LABELS = {"good": "Drift · none", "watch": "Drift · slight", "bad": "Drift · noticeable"}
-RANGE_LABELS = {"good": "Range · full circle", "watch": "Range · check again", "bad": "Range · weak spot"}
+# the shared result words (UX audit P2-11/12/13); the detail sentence says what exactly (tooltip, status line)
+DRIFT_LABELS = {"good": "Drift · good", "watch": "Drift · worth a look", "bad": "Drift · needs attention"}
+RANGE_LABELS = {"good": "Range · good", "watch": "Range · worth a look", "bad": "Range · needs attention"}
+SLOT_H = 190  # px reserved under the dials for the instruction and the flow card: the dials never move (P2-2)
+SLOT_COMPACT = 166  # the same on a short window (page under ~520 px), where the card is tighter
+CHIP_H = 26  # the two result chips under each dial, reserved for the same reason
+NEEDS_USB = "needs the USB cable"
+FLOW_BUSY = "Finish or cancel the calibration first."
+REST_TIP = "Measures how far each stick rests from the centre and how much it wobbles, for 10 seconds."
+RANGE_TIP = "Circle both sticks along their edge to see whether each one reaches the full range."
 
 
 class SticksPage(QWidget):
@@ -33,12 +43,15 @@ class SticksPage(QWidget):
         super().__init__()
         self.hub = hub
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 8, 0, 0)
-        lay.setSpacing(14)
+        lay.setContentsMargins(0, 8, 0, 28)  # the bottom bar overlaps the page's last ~25 px on short windows
+        lay.setSpacing(8)
 
+        # The one place for the current instruction: under the dials, above the flow card. The drift countdown, the
+        # range prompt and every wizard step all appear here (UX audit P3-6); the slot has a fixed height so the dials
+        # never move when a card opens (P2-2). One-off messages fade after ~6 s (P2-4).
         self.status = label("", "instruction")
-        self.status.setMinimumHeight(28)
-        lay.addWidget(self.status)
+        self.status.setVisible(False)
+        self.say = OneOff(self.status)
         lay.addStretch(1)
 
         plots = QHBoxLayout()
@@ -49,7 +62,7 @@ class SticksPage(QWidget):
             col = QVBoxLayout()
             col.setSpacing(8)
             plot = StickPlot(side.capitalize())
-            plot.setMinimumSize(230, 260)  # grows with the window (4K), shrinks on small screens; never clipped
+            plot.setMinimumSize(210, 200)  # grows with the window (4K), shrinks on small screens; never clipped
             plot.setMaximumSize(560, 620)
             plot.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             rest, circ = QLabel(""), QLabel("")
@@ -57,13 +70,16 @@ class SticksPage(QWidget):
             rest_d.hide()
             circ_d.hide()
             col.addWidget(plot, 1)
-            chips = QHBoxLayout()
+            chip_row = QWidget()  # fixed height: the chips fade in without moving the dial (UX audit P2-2)
+            chip_row.setFixedHeight(CHIP_H)
+            chips = QHBoxLayout(chip_row)
+            chips.setContentsMargins(0, 0, 0, 0)
             chips.setSpacing(8)
             chips.addStretch(1)
             chips.addWidget(rest)
             chips.addWidget(circ)
             chips.addStretch(1)
-            col.addLayout(chips)
+            col.addWidget(chip_row)
             holder = QWidget()  # a column no wider than its dial, so the pair stays together on wide windows
             holder.setLayout(col)
             holder.setMaximumWidth(600)
@@ -71,31 +87,61 @@ class SticksPage(QWidget):
             plots.addWidget(holder, 3)
             self.cards[side] = {"plot": plot, "rest": rest, "rest_d": rest_d, "circ": circ, "circ_d": circ_d}
         plots.addStretch(1)
-        lay.addLayout(plots, 4)  # the dials take most of a tall window (up to their maximum size)
+        lay.addLayout(plots, 12)  # the dials take most of a tall window (up to their maximum size)
 
-        # guided fixes appear here, one at a time
+        # guided fixes appear here, one at a time, in a slot of fixed height
         self.calibrate = CalibrateCard(hub)
         self.range_fix = RangeCard(hub)
+        self.slot = QWidget()
+        self.slot.setFixedHeight(SLOT_H)
+        slot_lay = QHBoxLayout(self.slot)
+        slot_lay.setContentsMargins(0, 0, 0, 0)
+        inner = QWidget()  # no wider than a comfortable measure; the two stretches keep it centred
+        inner.setMaximumWidth(720)
+        slot_col = QVBoxLayout(inner)
+        slot_col.setContentsMargins(0, 0, 0, 0)
+        slot_col.setSpacing(10)
+        slot_col.addWidget(self.status)
         for flow in (self.calibrate, self.range_fix):
             flow.hide()
-            lay.addWidget(flow)
-        lay.addStretch(1)
+            slot_col.addWidget(flow)
+        slot_col.addStretch(1)
+        slot_lay.addStretch(1)
+        slot_lay.addWidget(inner, 100)
+        slot_lay.addStretch(1)
+        lay.addWidget(self.slot)
+        lay.addStretch(2)  # a little more room below than above: the group sits a touch above the middle
 
         self.rest_btn = Pill("Check drift")
         self.circ_btn = Pill("Check range")
         self.circ_btn.setObjectName("secondary")
+        # each item says when to use it (UX audit P3-11); the two that need the USB cable say so before the click
+        # over Bluetooth (P2-21), see _refresh_transport
         self.fix_btn = menu_pill("Fix", [
-            ("Recalibrate centre · recommended", lambda: self._open_flow(self.calibrate, self.calibrate.advance)),
-            ("Recalibrate range", lambda: self._open_flow(self.range_fix, self.range_fix.advance)),
+            (self._fix_text("centre"), lambda: self._open_flow(self.calibrate, self.calibrate.advance)),
+            (self._fix_text("range"), lambda: self._open_flow(self.range_fix, self.range_fix.advance)),
             ("-", None),
-            ("Quick fine-tune · hands off", lambda: self._open_flow(self.calibrate, self.calibrate.start_fine)),
+            ("Quick fine-tune · small offset, hands off",
+             lambda: self._open_flow(self.calibrate, self.calibrate.start_fine)),
             ("Centre from flicks · stick wanders after use",
              lambda: self._open_flow(self.calibrate, self.calibrate.start_landing)),
         ])
-        self._restore_menu = flat_menu(self.fix_btn.menu_.addMenu("Restore an earlier calibration"))
+        menu = self.fix_btn.menu_
+        menu.setToolTipsVisible(True)
+        items = [a for a in menu.actions() if not a.isSeparator()]
+        self._fix_items = {"centre": items[0], "range": items[1]}
+        fine_tip = ("Adjusts the stored centre until both sticks rest at exactly 128. Use it when a stick rests "
+                    "a little off.")
+        flick_tip = ("Teaches the centre from a few flicks. Use it when a stick rests somewhere different after you "
+                     "have used it.")
+        items[2].setToolTip(fine_tip)
+        items[3].setToolTip(flick_tip)
+        menu.aboutToShow.connect(self._refresh_transport)
+        self._restore_menu = flat_menu(menu.addMenu("Restore an earlier calibration"))
         self._restore_menu.aboutToShow.connect(self._fill_restore_menu)
         self.actions = actions_bar(self.fix_btn, self.circ_btn, self.rest_btn)
-        self.hint = hint("Thumbs off for the drift check.\nA ±1 flicker at rest is normal.")
+        self._hint_usb = "Thumbs off for the drift check.\nA ±1 flicker at rest is normal."
+        self.hint = hint(self._hint_usb)
 
         self.mode: str | None = None
         self.points: dict[str, list[tuple[int, int]]] = {"left": [], "right": []}
@@ -103,39 +149,126 @@ class SticksPage(QWidget):
         self.circ_btn.clicked.connect(self.toggle_circ)
         hub.state.connect(self.on_state)
         hub.disconnected.connect(self._on_disconnected)
+        hub.connected.connect(self._on_connected)
+        self._stopped_msg: str | None = None  # the "you left" note waits for the page to come back (UX audit P2-4)
+        # a calibration card starts and ends on its own: poll so the two checks follow it (UX audit P2-3)
+        self._sync = QTimer(self, interval=250)
+        self._sync.timeout.connect(self._sync_actions)
+        self._sync.start()
+        self._sync_actions()
+        self._refresh_transport()
         self.countdown = QTimer(self)
         self.countdown.timeout.connect(self._count)
         self._left = 0
 
-    def _on_disconnected(self, _reason: str) -> None:
-        if self.mode is None and not self.countdown.isActive():
-            return
+    # ------------------------------------------------------------------------------- state of the controls
+    def _usb(self) -> bool:
+        """True unless the connected controller is on Bluetooth (an offline page keeps its normal wording)."""
+        ds = self.hub.ds
+        return ds is None or ds.transport is Transport.USB
+
+    def _fix_text(self, kind: str) -> str:
+        usb = self._usb() if hasattr(self, "hub") else True
+        if kind == "centre":
+            return "Recalibrate centre · rests off-centre, start here" if usb else f"Recalibrate centre · {NEEDS_USB}"
+        return "Recalibrate range · stick stops short of the edge" if usb else f"Recalibrate range · {NEEDS_USB}"
+
+    def _refresh_transport(self) -> None:
+        """Over Bluetooth the two calibrations that need the cable say so BEFORE the click: disabled, with the reason as
+        a tooltip and a short faint line (UX audit P2-21). Quick fine-tune, centre from flicks and Restore work."""
+        usb = self._usb()
+        for kind, act in self._fix_items.items():
+            act.setText(self._fix_text(kind))
+            act.setEnabled(usb)
+            act.setToolTip("" if usb else "Needs the USB cable for now. Over Bluetooth use Quick fine-tune or "
+                           "Centre from flicks.")
+        if not usb:
+            self.hint.setText("Thumbs off for the drift check.\nCentre and range calibration need the USB cable.")
+        else:
+            self.hint.setText(self._hint_usb)
+
+    def _flow_busy(self) -> bool:
+        return any(c.busy() or getattr(c, "_persisting", False) for c in (self.calibrate, self.range_fix))
+
+    def _sync_actions(self) -> None:
+        """Check drift / Check range follow what is running: never while a calibration is in progress, and never two
+        checks at once (UX audit P2-3). The tooltip says why before anyone clicks."""
+        busy = self._flow_busy()
+        if self.mode == "rest":
+            rest_on = circ_on = False
+        elif self.mode == "circ":
+            rest_on, circ_on = False, True  # the range button is now "Done"
+        else:
+            rest_on = circ_on = not busy
+        self.rest_btn.setEnabled(rest_on)
+        self.circ_btn.setEnabled(circ_on)
+        why_not = FLOW_BUSY if (busy and self.mode is None) else ""
+        self.rest_btn.setToolTip(why_not or REST_TIP)
+        self.circ_btn.setToolTip(why_not or (RANGE_TIP if self.mode != "circ" else "Stop and show the result."))
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        compact = self.height() < 520
+        self.slot.setFixedHeight(SLOT_COMPACT if compact else SLOT_H)
+        self.layout().setSpacing(2 if compact else 8)  # every pixel counts above the bottom bar
+        for card in (self.calibrate, self.range_fix):
+            card.set_compact(compact)
+
+    def _on_connected(self, _info) -> None:
+        self.say.clear()  # a one-off message from before the reconnect is stale
+        self._refresh_transport()
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        if self._stopped_msg:  # "You left" was written while away: show it now, then let it fade
+            self.say.say(self._stopped_msg)
+            self._stopped_msg = None
+        else:
+            self.say.clear()
+        self._refresh_transport()
+        self._sync_actions()
+
+    def _stop_checks(self, message: str) -> None:
         self.countdown.stop()
         self.hub.end_recording()
         self.mode = None
-        self.rest_btn.setEnabled(True)
-        self.circ_btn.setEnabled(True)
+        self._cards_enabled(True)
         self.circ_btn.setText("Check range")
-        self.status.setText("Disconnected during the test, so there's no result. Reconnect and try again.")
+        self._sync_actions()
+        if message:
+            self.say.say(message)
+
+    def _on_disconnected(self, _reason: str) -> None:
+        if self.mode is None and not self.countdown.isActive():
+            return
+        self._stop_checks("Disconnected during the test, so there's no result. Reconnect and try again.")
 
     def hideEvent(self, e) -> None:  # noqa: N802
         """A drift or range check never finishes unseen: leaving the page stops it (UX audit P1-1)."""
         super().hideEvent(e)
         if self.mode is None and not self.countdown.isActive():
             return
-        self.countdown.stop()
-        self.hub.end_recording()
-        self.mode = None
-        self.rest_btn.setEnabled(True)
-        self.circ_btn.setEnabled(True)
-        self.circ_btn.setText("Check range")
-        self.status.setText("Stopped because you left Sticks. Run it again when you're ready.")
+        self._stop_checks("")
+        self._stopped_msg = "Stopped because you left Sticks. Run it again when you're ready."
+        self.say.keep(self._stopped_msg)  # waits, unfaded, for the page to come back
 
     # ------------------------------------------------------------------------------------- flows
+    def _quiet_cards(self) -> None:
+        """A drift or range check is starting: a finished/undone flow card goes away, one waiting for Keep stays but
+        can't start anything until the check is over (two tests reading the same stick, UX audit P2-3)."""
+        for card in (self.calibrate, self.range_fix):
+            card.close_quietly()
+        self._cards_enabled(False)
+
+    def _cards_enabled(self, on: bool) -> None:
+        for card in (self.calibrate, self.range_fix):
+            if not card.busy() and not getattr(card, "_persisting", False):  # never mid-save verification
+                card.go.setEnabled(on)
+
     def _open_flow(self, flow, start) -> None:
         busy = next((f for f in (self.calibrate, self.range_fix) if f is not flow and f.busy()), None)
         if busy is not None or self.mode is not None:
-            self.status.setText("Finish or undo the one that's running first.")
+            self.say.say("Finish or undo the one that's running first.")
             return
         for other in (self.calibrate, self.range_fix):
             if other is not flow:
@@ -143,7 +276,8 @@ class SticksPage(QWidget):
         if not flow.isVisible():
             flow.show()
             fade_in(flow)
-        self.status.setText("")
+        self.say.clear()
+        flow.note.show()
         start()
 
     def _fill_restore_menu(self) -> None:
@@ -186,13 +320,16 @@ class SticksPage(QWidget):
     def start_rest(self) -> None:
         if self.mode is not None or self.hub.ds is None:
             return
+        if self._flow_busy():  # a calibration is running: two tests would read the same stick (UX audit P2-3)
+            self.say.say(FLOW_BUSY)
+            return
         self.mode = "rest"
+        self._quiet_cards()
         self.hub.begin_recording()  # every report (250 Hz), so short jitter spikes are not missed
         self._left = REST_SECONDS
         self._anchor = None
-        self.rest_btn.setEnabled(False)
-        self.circ_btn.setEnabled(False)
-        self.status.setText(f"Put it down. Thumbs off.   {self._left}")
+        self._sync_actions()
+        self.say.keep(f"Put it down. Thumbs off.   {self._left}")
         self.countdown.start(1000)
 
     def _moved_since_start(self) -> bool:
@@ -211,11 +348,11 @@ class SticksPage(QWidget):
             self.hub.begin_recording()
             self._left = REST_SECONDS
             self._anchor = None
-            self.status.setText(f"Moved. Starting again… thumbs off.   {self._left}")
+            self.say.keep(f"Moved. Starting again… thumbs off.   {self._left}")
             return
         self._left -= 1
         if self._left > 0:
-            self.status.setText(f"Put it down. Thumbs off.   {self._left}")
+            self.say.keep(f"Put it down. Thumbs off.   {self._left}")
             return
         self.countdown.stop()
         self.mode = None
@@ -225,6 +362,7 @@ class SticksPage(QWidget):
         cal = self.hub.info.calibration if self.hub.info else None
         gyro = [math.sqrt(sum(v * v for v in cal.gyro_dps(s.gyro_raw))) for s in samples] if cal else None
         moved = False
+        reasons = []
         for side in ("left", "right"):
             pts = self.points[side]
             c = self.cards[side]
@@ -245,23 +383,32 @@ class SticksPage(QWidget):
             c["rest"].setToolTip(detail)
             c["rest_d"].setText(detail)
             c["plot"].trail = pts
-        self.status.setText("The controller moved. Try again with it flat on a table." if moved else "")
-        self.rest_btn.setEnabled(True)
-        self.circ_btn.setEnabled(True)
+            if r.verdict.value != "good" and not r.touched:
+                reasons.append(r.summary(side.capitalize() + " stick"))
+        self.say.keep("The controller moved. Try again with it flat on a table." if moved else why(reasons))
+        self._cards_enabled(True)
+        self._sync_actions()
 
     # ------------------------------------------------------------------------------------- range
     def toggle_circ(self) -> None:
         if self.mode != "circ":
+            if self.mode is not None:
+                return
+            if self._flow_busy():  # (UX audit P2-3)
+                self.say.say(FLOW_BUSY)
+                return
             self.mode = "circ"
+            self._quiet_cards()
             self.points = {"left": [], "right": []}
-            self.rest_btn.setEnabled(False)
             self.circ_btn.setText("Done")
-            self.status.setText("Circle both sticks slowly along the edge.")
+            self._sync_actions()
+            self.say.keep("Circle both sticks slowly along the edge.")
             return
         self.mode = None
         self.circ_btn.setText("Check range")
-        self.rest_btn.setEnabled(True)
-        self.status.setText("")
+        self._cards_enabled(True)
+        self._sync_actions()
+        self.say.keep("")
         for side in ("left", "right"):
             r = analyse_circularity(self.points[side])
             c = self.cards[side]
@@ -276,6 +423,7 @@ class SticksPage(QWidget):
             c["circ_d"].setText(detail)
 
     def clear(self) -> None:
+        self.say.clear()
         for c in self.cards.values():
             c["plot"].sector_radius = None
             c["plot"].trail = []

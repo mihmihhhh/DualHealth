@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QGridLayout, QLabel, QVBoxLayout, QWidget
 
 from ...protocol.constants import Transport
 from .common import label
+from .games_check import help_prose, set_help_prose
 
 YES, NO, TODO = "✓", "—", "to test"
 COLUMNS = ("Mac · USB", "Mac · Bluetooth", "Windows · USB", "Windows · Bluetooth")
@@ -40,12 +41,12 @@ class ConnectionCompare(QWidget):
         self.hub = hub
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
-        self.live = label("", "muted", Qt.AlignmentFlag.AlignLeft)
+        lay.setSpacing(12)
+        self.live = help_prose("", "muted", 560)
         lay.addWidget(self.live)
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
-        grid.setVerticalSpacing(4)
+        grid.setVerticalSpacing(6)
         self.heads: list[QLabel] = []
         grid.addWidget(label("", "faint"), 0, 0)
         for col, text in enumerate(COLUMNS, start=1):
@@ -66,12 +67,12 @@ class ConnectionCompare(QWidget):
             self.cells.append(line)
         grid.setColumnStretch(0, 1)
         lay.addLayout(grid)
-        lay.addWidget(label(
-            "USB is the best connection: more updates, faster answers, full HD haptics and sound, and it's the one to "
-            "use for keeping a calibration. Bluetooth is fine for everything else. Over Bluetooth this Mac sends the "
-            "controller only a little data a second, so HD haptics are slightly patchy; the speaker plays, but the "
-            "app's sound tests use the cable. "
-            "Windows is tested next.", "faint", Qt.AlignmentFlag.AlignLeft))
+        lay.addWidget(help_prose(
+            "USB is the best connection: more updates a second, faster answers, full HD haptics and sound. It is also "
+            "the one to use for keeping a calibration. Bluetooth is fine for everything else.\n\n"
+            "Over Bluetooth this Mac sends the controller only a little data a second, so HD haptics are slightly "
+            "patchy. The speaker plays, but the app's sound tests use the cable.\n\n"
+            "Windows is tested next.", "faint", 560))
         self._rate = 0.0
         hub.stats.connect(self._on_stats)
         hub.connected.connect(lambda _i: self._reset_rate())
@@ -101,12 +102,12 @@ class ConnectionCompare(QWidget):
     def refresh(self) -> None:
         ds = self.hub.ds
         if ds is None:
-            self.live.setText("No controller connected.")
+            set_help_prose(self.live, "No controller connected.")
         else:
             bt = ds.transport is Transport.BLUETOOTH
             rate = f"{self._rate:.0f} updates a second" if self._rate else "measuring…"
             where = "Mac" if sys.platform == "darwin" else "Windows" if sys.platform == "win32" else "this computer"
-            self.live.setText(f"Now: {where} · {'Bluetooth' if bt else 'USB'} · {rate}")
+            set_help_prose(self.live, f"Now: {where} · {'Bluetooth' if bt else 'USB'} · {rate}")
         active = self.active_column()
         for i, h in enumerate(self.heads):
             name = "" if i == active else "faint"

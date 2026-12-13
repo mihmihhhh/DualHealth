@@ -143,7 +143,20 @@ class CheckupRunner(QObject):
         self._begin(1)
 
     def _rumble(self, left: int, right: int) -> None:
-        self.hub.send(self.hub.output.with_(rumble_left=left, rumble_right=right))
+        """Starts soft: half strength, full 120 ms later, so the controller never jolts in the hand (UX audit P2-19).
+        Stopping is immediate; a pending full-strength step is dropped if the step moved on."""
+        from PySide6.QtCore import QTimer
+
+        self._rumble_target = (left, right)
+        if left or right:
+            self.hub.send(self.hub.output.with_(rumble_left=left // 2, rumble_right=right // 2))
+            QTimer.singleShot(120, lambda t=(left, right): self._rumble_full(t))
+        else:
+            self.hub.send(self.hub.output.with_(rumble_left=0, rumble_right=0))
+
+    def _rumble_full(self, target: tuple[int, int]) -> None:
+        if self.running and getattr(self, "_rumble_target", None) == target:
+            self.hub.send(self.hub.output.with_(rumble_left=target[0], rumble_right=target[1]))
 
     def _begin_zone(self) -> None:
         eff = te.feedback(ZONES[self._zone_idx], 6)

@@ -7,9 +7,9 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 
-from ..device import DeviceError, DualSense, discover
+from ..device import DeviceError, DualSense, discover, other_pads
 from ..diagnostics.buttons import ButtonTracker
 from ..protocol.constants import Transport
 from ..protocol.feature import FirmwareInfo, MotionCalibration
@@ -20,6 +20,12 @@ from ..reader import LinkStats, Reader
 UI_HZ = 60
 BEHIND_HZ = 30  # visible behind another app: still live, at half the rate
 AWAY_HZ = 4  # nobody looking: the UI only needs to notice connect/disconnect and keep labels roughly current
+
+
+OTHER_PAD_TEXT = "{family} pad: not supported"  # short: fits the 140 px line under the name; the veil says the rest
+LOOKING_TEXT = "Looking for a controller…"
+NO_DATA_S = 3.0  # connected but no report for this long = the half-working link (orange light, §47)
+NO_DATA_TEXT = "No data: hold PS 10 s"  # fits under the name; the Help says the rest
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,8 +69,11 @@ class ControllerHub(QObject):
         self.reader: Reader | None = None
         self.info: ControllerInfo | None = None
         self._last_emitted: ControllerState | None = None
+        self._last_new = 0.0  # when the last new report reached the UI
+        self._no_data_said = False
         self._ticks = 0
         self._timer = QTimer(self)
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)  # even 60 fps pacing
         self._timer.timeout.connect(self._tick)
         self._samples: list[ControllerState] = []
         self._recording = False
@@ -78,6 +87,7 @@ class ControllerHub(QObject):
         self._level = "front"
         self._last_try = self._last_stats = 0.0
         self._last_error = ""
+        self.other_pad: str | None = None  # a PS4/PS3 controller seen instead of a DualSense (name, for the UI)
 
     def start(self) -> None:
         self._timer.start(1000 // UI_HZ)
@@ -145,6 +155,7 @@ class ControllerHub(QObject):
 
     def _try_connect(self) -> None:
         if self.simulate is None and not discover():
+            self._say_other_pads()
             return
         ds = None
         try:
@@ -170,8 +181,24 @@ class ControllerHub(QObject):
         self._start_recorder(ds, mac)
         self.reader = Reader(ds, on_state=self._on_report, on_raw=self._on_raw)
         self.reader.start()
+        self._last_new, self._no_data_said = time.monotonic(), False
         self._last_error = ""
         self.connected.emit(self.info)
+
+    def _say_other_pads(self) -> None:
+        """A PS4 or PS3 controller is plugged in or paired: say so (once), instead of looking for a controller forever.
+        When it goes away, back to looking."""
+        try:
+            pads = other_pads()
+        except OSError:
+            pads = []
+        if pads:
+            family, name = pads[0]
+            self.other_pad = f"{name} ({family})"
+            self._report_error(OTHER_PAD_TEXT.format(family=family))
+        elif self.other_pad:
+            self.other_pad = None
+            self._report_error(LOOKING_TEXT)
 
     # --- health history (same recorder as the background tracker, so the record is continuous) ---
     def _start_recorder(self, ds, mac: str) -> None:
@@ -253,7 +280,13 @@ class ControllerHub(QObject):
         # counts to 16, and at the minimised tick rate (4 Hz × ~66 reports/s) it lands on the same value half the time.
         if s is not None and s is not self._last_emitted:
             self._last_emitted = s
+            self._last_new = now
+            self._no_data_said = False
             self.state.emit(s)
+        elif now - self._last_new > NO_DATA_S and not self._no_data_said:
+            # connected, answering, but nothing arrives: the half-working Bluetooth link (orange light, §47)
+            self._no_data_said = True
+            self.error.emit(NO_DATA_TEXT)
         if now - self._last_stats >= 0.25:
             self._last_stats = now
             self.stats.emit(self.reader.stats())

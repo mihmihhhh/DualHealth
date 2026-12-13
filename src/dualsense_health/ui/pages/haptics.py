@@ -6,9 +6,9 @@ from __future__ import annotations
 import math
 import time
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QPropertyAnimation, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGraphicsOpacityEffect, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ...diagnostics import cause as cz
 from ...diagnostics.actuators import analyse_actuator, vibration_mg
@@ -16,12 +16,71 @@ from ...haptics import audio, waveforms
 from ...protocol.constants import Transport
 from ...protocol.output_report import OutputState
 from .. import theme
-from ..design import Chip, Pill, glow
+from ..design import Chip, Pill, StepDots, glow
 from ..hub import ControllerHub
-from .common import actions_bar, hint, label, menu_pill, verdict_badge
+from .common import actions_bar, hint, menu_pill, prose, set_prose, verdict_badge, why
 
 RUMBLE = 200
 STEP_S = 0.9
+RAMP_UP_MS = 200  # rumble eases in and out instead of slamming to 200/255 at once (UX audit P2-19)
+RAMP_DOWN_MS = 150
+RAMP_TICK_MS = 25
+FLASH_MS = 6000  # a one-off status message stays this long (UX audit P2-4)
+
+
+class StatusFlash:
+    """The page's status line, with two kinds of text: progress and result explanations stay until replaced, one-off
+    messages ("Not available…", "Disconnected…") fade after FLASH_MS and also go when the page is shown again or the
+    controller reconnects, so they never sit there as a permanent headline (UX audit P2-4). The label keeps its height
+    (opacity only), so nothing below it moves. Shared by the five test pages."""
+
+    def __init__(self, status: QLabel, fade_ms: int = FLASH_MS) -> None:
+        self.status = status
+        self.flashing = False
+        self._timer = QTimer(status)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(fade_ms)
+        self._timer.timeout.connect(self._fade)
+        self._anim: QPropertyAnimation | None = None
+
+    def say(self, text: str, flash: bool = False) -> None:
+        self._drop_fade()
+        self._timer.stop()
+        self.status.setText(text)
+        self.flashing = flash and bool(text)
+        if self.flashing:
+            self._timer.start()
+
+    def clear_flash(self) -> None:
+        """Page shown / controller reconnected: a stale one-off message goes (results explanations stay)."""
+        if self.flashing:
+            self._timer.stop()
+            self._drop_fade()
+            self.status.setText("")
+            self.flashing = False
+
+    def _drop_fade(self) -> None:
+        if self._anim is not None:
+            self._anim.stop()
+            self._anim = None
+        if isinstance(self.status.graphicsEffect(), QGraphicsOpacityEffect):
+            self.status.setGraphicsEffect(None)
+
+    def _fade(self) -> None:
+        if not self.flashing:
+            return
+        eff = QGraphicsOpacityEffect(self.status)
+        self.status.setGraphicsEffect(eff)
+        anim = QPropertyAnimation(eff, b"opacity", self.status, duration=theme.DURATION, startValue=1.0, endValue=0.0)
+        anim.finished.connect(self._faded)
+        self._anim = anim
+        anim.start()
+
+    def _faded(self) -> None:
+        self._anim = None
+        self.status.setGraphicsEffect(None)
+        self.status.setText("")
+        self.flashing = False
 
 
 class ActuatorView(QWidget):
@@ -32,8 +91,25 @@ class ActuatorView(QWidget):
         self.level = {"left": 0.0, "right": 0.0}  # 0..1 how hard each side is driven right now
         self._t0 = time.monotonic()
         self._timer = QTimer(self)
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)  # even 60 fps pacing
         self._timer.timeout.connect(self._tick)
-        self.setMinimumSize(520, 260)
+        self.setMinimumSize(520, 262)
+        # each side's verdict sits right under its own grip, so it is centred under the thing it describes by
+        # construction, whatever the window width (UX audit N-8)
+        self.result = {"left": QLabel(self), "right": QLabel(self)}
+        for lab in self.result.values():
+            lab.hide()
+
+    GRIP_X = {"left": 0.32, "right": 0.68}
+
+    def place_results(self) -> None:
+        for side, lab in self.result.items():
+            lab.adjustSize()
+            lab.move(round(self.width() * self.GRIP_X[side] - lab.width() / 2), round(self.height() * 0.5 + 100))
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.place_results()
 
     def _tick(self) -> None:
         if self.isVisible():
@@ -55,7 +131,7 @@ class ActuatorView(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height()
         t = time.monotonic() - self._t0
-        for side, cx in (("left", w * 0.32), ("right", w * 0.68)):
+        for side, cx in ((s, w * x) for s, x in self.GRIP_X.items()):
             c = QPointF(cx, h * 0.5)
             grip = QPainterPath()
             r = QRectF(c.x() - 46, c.y() - 92, 92, 184)
@@ -80,54 +156,125 @@ class ActuatorView(QWidget):
             p.restore()
 
 
+def centred(lab: QLabel) -> QWidget:
+    """A prose label centred as a block that fills up to its 600 px measure (a bare AlignHCenter in a box layout
+    shrinks the label to its narrowest guess, which wraps the text into a tall thin column)."""
+    row = QWidget()
+    h = QHBoxLayout(row)
+    h.setContentsMargins(0, 0, 0, 0)
+    h.addStretch(1)
+    h.addWidget(lab, 100)
+    h.addStretch(1)
+    return row
+
+
+def _plain_actuator(r) -> str:
+    """The non-good result in words, numbers left out (they live in the tooltip): UX audit P2-13."""
+    if r.verdict.value == "bad":
+        return f"{r.side} actuator didn't move. It may be faulty or disconnected."
+    return f"{r.side} actuator is weak. Put the controller on a table and check again."
+
+
 class HapticsPage(QWidget):
     def __init__(self, hub: ControllerHub) -> None:
         super().__init__()
         self.hub = hub
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 8, 0, 0)
-        lay.setSpacing(12)
-        self.status = label("", "instruction")
-        self.status.setMinimumHeight(28)
+        lay.setContentsMargins(0, 4, 0, 0)
+        lay.setSpacing(8)
+        self.status = QLabel("")
+        self.status.setObjectName("instruction")
+        self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status.setWordWrap(True)
+        self.status.setMinimumHeight(36)  # one 18 px line, so text appearing moves nothing
+        self.flash = StatusFlash(self.status)
         lay.addWidget(self.status)
+        # step dots for the longer check; the slot keeps its height so showing them moves nothing (P3-12)
+        self.dots = StepDots(3)
+        self.dots.setVisible(False)
+        dots_row = QHBoxLayout()
+        dots_row.addStretch(1)
+        dots_row.addWidget(self.dots)
+        dots_row.addStretch(1)
+        slot = QWidget()
+        slot.setLayout(dots_row)
+        slot.setFixedHeight(10)
+        dots_row.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(slot)
         self.view = ActuatorView()
+        self.result = self.view.result
         lay.addWidget(self.view, 1)
-        row = QHBoxLayout()
-        row.setSpacing(36)
-        row.addStretch(1)
-        self.result = {"left": QLabel(""), "right": QLabel("")}
-        row.addWidget(self.result["left"])
-        row.addWidget(self.result["right"])
+        # the HD chip gets its own centred row, fixed height so it appearing moves nothing (N-8)
+        hd_row = QHBoxLayout()
+        hd_row.setContentsMargins(0, 0, 0, 0)
+        hd_row.addStretch(1)
         self.hd_chip = Chip("", "")
-        row.addWidget(self.hd_chip)
-        row.addStretch(1)
-        lay.addLayout(row)
-        self.detail = label("", "faint")
-        lay.addWidget(self.detail)
+        hd_row.addWidget(self.hd_chip)
+        hd_row.addStretch(1)
+        hd_slot = QWidget()
+        hd_slot.setLayout(hd_row)
+        hd_slot.setFixedHeight(26)
+        lay.addWidget(hd_slot)
+        self.detail = prose("", "faint", align=Qt.AlignmentFlag.AlignHCenter)
+        self.detail.setMinimumHeight(46)  # a line + its paragraph gap reserved: the text never pushes the grips
+        lay.addWidget(centred(self.detail))
 
         self.check_btn = Pill("Check actuators")
         feel = [("Rumble · left", lambda: self.rumble(RUMBLE, 0)), ("Rumble · right", lambda: self.rumble(0, RUMBLE)),
                 ("Rumble · both", lambda: self.rumble(RUMBLE, RUMBLE)), ("-", None)]
         feel += [(f"HD · {name.lower()}", lambda n=name: self.hd(n)) for name in waveforms.PATTERNS]
         self.feel_btn = menu_pill("Feel", feel)
+        self.feel_btn.menu_.setToolTipsVisible(True)
         self.actions = actions_bar(self.feel_btn, self.check_btn)
         self.hint = hint("Put the controller on a table for the check.\nHD haptics work best on the USB cable.")
 
         self.check_btn.clicked.connect(self.start_check)
         hub.disconnected.connect(self._on_disconnected)
-        hub.connected.connect(lambda _i: self._update_hd_chip())
+        hub.connected.connect(self._on_connected)
         self._steps: list = []
+        self._total = 0
+        self._done = 0
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._next_step)
         self._stop_timer = QTimer(self)
         self._stop_timer.setSingleShot(True)
         self._stop_timer.timeout.connect(self._stop_feel)
+        self._rec_timer = QTimer(self)  # recording starts after the ramp, so the ramp doesn't dilute the reading
+        self._rec_timer.setSingleShot(True)
+        self._rec_timer.timeout.connect(self.hub.begin_recording)
+        self._ramp_timer = QTimer(self)
+        self._ramp_timer.setInterval(RAMP_TICK_MS)
+        self._ramp_timer.timeout.connect(self._ramp_tick)
+        self._ramp: tuple[float, int, tuple[int, int], tuple[int, int]] | None = None
         self._bt_player = None
         self._bt_player_ds = None
         self._link_rate = 0.0
         self.hub.stats.connect(self._on_stats)
         self._update_hd_chip()
+
+    # ------------------------------------------------------------------------------------------ status
+    def _say(self, text: str, flash: bool = False) -> None:
+        self.flash.say(text, flash)
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        self.flash.clear_flash()
+
+    def _on_connected(self, _info) -> None:
+        self.flash.clear_flash()
+        self._update_hd_chip()
+
+    def _set_result(self, side: str, verdict: str = "", text: str = "", tip: str = "") -> None:
+        lab = self.result[side]
+        if not text:
+            lab.clear()
+            lab.hide()
+            return
+        lab.show()
+        verdict_badge(lab, verdict, text)
+        lab.setToolTip(tip)
+        self.view.place_results()
 
     def _on_stats(self, st) -> None:
         was = self._hd_ready()
@@ -172,15 +319,50 @@ class HapticsPage(QWidget):
             self.hd_chip.set("HD haptics: Bluetooth link not ready", "watch")
         else:
             self.hd_chip.set("HD haptics: no audio device", "watch")
+        reason = self._hd_unavailable()
+        self.hd_chip.setToolTip(reason)
+        # explained before the click, not after: the HD patterns are greyed out with the reason as their tooltip
+        # (UX audit P2-21)
+        for act in self.feel_btn.menu_.actions():
+            if act.text().startswith("HD"):
+                act.setEnabled(not reason)
+                act.setToolTip(reason)
+
+    # ------------------------------------------------------------------------------------------ ramp
+    def _ramp_to(self, left: int, right: int, ms: int) -> bool:
+        """Move the rumble motors to (left, right) over `ms`; False when there's no controller. A jump from 0 to 200
+        feels like a jolt and reads as a fault (UX audit P2-19)."""
+        out = self.hub.output
+        self._ramp = (time.monotonic(), ms, (out.rumble_left, out.rumble_right), (left, right))
+        ok = self._ramp_tick()
+        if ok and self._ramp is not None and not self._ramp_timer.isActive():
+            self._ramp_timer.start()
+        return ok
+
+    def _ramp_tick(self) -> bool:
+        if self._ramp is None:
+            self._ramp_timer.stop()
+            return True
+        t0, ms, (a_l, a_r), (b_l, b_r) = self._ramp
+        f = 1.0 if ms <= 0 else min(1.0, (time.monotonic() - t0) * 1000 / ms)
+        left, right = round(a_l + (b_l - a_l) * f), round(a_r + (b_r - a_r) * f)
+        if not self.hub.send(self.hub.output.with_(rumble_left=left, rumble_right=right)):
+            self._ramp = None
+            self._ramp_timer.stop()
+            return False
+        self.view.set_level("left", left / 255)
+        self.view.set_level("right", right / 255)
+        if f >= 1.0:
+            self._ramp = None
+            self._ramp_timer.stop()
+        return True
 
     # ------------------------------------------------------------------------------------------ feel
     def rumble(self, left: int, right: int, seconds: float = 1.2) -> None:
-        if not self.hub.send(self.hub.output.with_(rumble_left=left, rumble_right=right)):
-            self.status.setText("Connect the controller first.")
+        if not self._ramp_to(left, right, RAMP_UP_MS):
+            self._say("Connect the controller first.", flash=True)
             return
-        self.view.set_level("left", left / 255)
-        self.view.set_level("right", right / 255)
-        self._stop_timer.start(int(seconds * 1000))
+        self._stop_timer.start(int(seconds * 1000) + RAMP_UP_MS)
 
     def hd(self, name: str) -> None:
         wave = waveforms.PATTERNS[name]()
@@ -195,7 +377,7 @@ class HapticsPage(QWidget):
             self._stop_timer.start(int(len(wave) / waveforms.SR * 1000))
             return
         if not self._hd_ready() or not audio.play(wave, wave):
-            self.status.setText(self._hd_unavailable() or "Playing on the controller failed. Try again.")
+            self._say(self._hd_unavailable() or "Playing on the controller failed. Try again.", flash=True)
             return
         self.view.set_level("left", 0.7)
         self.view.set_level("right", 0.7)
@@ -203,14 +385,18 @@ class HapticsPage(QWidget):
 
     def _stop_feel(self) -> None:
         if self.hub.output.rumble_left or self.hub.output.rumble_right:
-            self.hub.send(self.hub.output.with_(rumble_left=0, rumble_right=0))
-        self.view.set_level("left", 0)
-        self.view.set_level("right", 0)
+            self._ramp_to(0, 0, RAMP_DOWN_MS)
+        else:
+            self.view.set_level("left", 0)
+            self.view.set_level("right", 0)
 
     def _on_disconnected(self, _reason: str) -> None:
         busy = self._timer.isActive() or bool(self._steps)
         self._timer.stop()
         self._stop_timer.stop()
+        self._rec_timer.stop()
+        self._ramp = None
+        self._ramp_timer.stop()
         self._steps = []
         self._current = None
         self.hub.end_recording()
@@ -222,8 +408,9 @@ class HapticsPage(QWidget):
         self.view.set_level("left", 0)
         self.view.set_level("right", 0)
         self.check_btn.setEnabled(True)
+        self.dots.setVisible(False)
         if busy:
-            self.status.setText("Disconnected during the test, so there's no result. Reconnect and try again.")
+            self._say("Disconnected during the test, so there's no result. Reconnect and try again.", flash=True)
         self._update_hd_chip()
 
     # ------------------------------------------------------------------------------------------ check
@@ -231,19 +418,23 @@ class HapticsPage(QWidget):
         if self._timer.isActive() or self._steps:
             return  # already running (double click)
         if self.hub.ds is None:
-            self.status.setText("Connect the controller first.")
+            self._say("Connect the controller first.", flash=True)
             return
         self.check_btn.setEnabled(False)
-        self.status.setText("Checking. Leave it on the table.")
         for side in ("left", "right"):
-            self.result[side].setText("")
+            self._set_result(side)
         self.detail.setText("")
+        self.detail.setToolTip("")
         self._data: dict[str, list] = {}
         usb_hd = self._hd_ready()
         self._steps = [("rest", 0, 0), ("left", RUMBLE, 0), ("gap", 0, 0), ("right", 0, RUMBLE), ("gap", 0, 0)]
         if usb_hd:
             self._steps += [("hd_left", 0, 0), ("gap", 0, 0), ("hd_right", 0, 0)]
         self._steps.append(("done", 0, 0))
+        self._total = sum(1 for n, _l, _r in self._steps if n not in ("gap", "done"))
+        self._done = 0
+        self.dots.set(0, self._total)
+        self.dots.setVisible(True)
         self._next_step()
 
     def _next_step(self) -> None:
@@ -258,42 +449,69 @@ class HapticsPage(QWidget):
             self._current = None
             self._finish()
             return
-        self.hub.send(self.hub.output.with_(rumble_left=left, rumble_right=right))
-        self.view.set_level("left", left / 255 if name != "hd_left" else 0.6)
-        self.view.set_level("right", right / 255 if name != "hd_right" else 0.6)
+        if name != "gap":
+            self._done += 1
+            self.dots.set(self._done - 1)
+            self._say(f"Checking, step {self._done} of {self._total}. Leave it on the table.")
+        ramp_up = name in ("left", "right")
+        if ramp_up or name == "gap":
+            self._ramp_to(left, right, RAMP_UP_MS if ramp_up else RAMP_DOWN_MS)
+        else:
+            self._ramp = None
+            self._ramp_timer.stop()
+            self.hub.send(self.hub.output.with_(rumble_left=left, rumble_right=right))
+        if name not in ("gap", "left", "right"):
+            self.view.set_level("left", 0.6 if name == "hd_left" else 0)
+            self.view.set_level("right", 0.6 if name == "hd_right" else 0)
         if name in ("hd_left", "hd_right"):
             wave = waveforms.tone(150, STEP_S)
             audio.play(wave if name == "hd_left" else None, wave if name == "hd_right" else None)
-        if name != "gap":
+        if ramp_up:
+            self._rec_timer.start(RAMP_UP_MS)  # measure the steady buzz, not the ramp
+        elif name != "gap":
             self.hub.begin_recording()
-        self._timer.start(int((0.3 if name == "gap" else STEP_S) * 1000))
+        self._timer.start(int((0.3 if name == "gap" else STEP_S + (RAMP_UP_MS / 1000 if ramp_up else 0)) * 1000))
 
     def _finish(self) -> None:
+        self._ramp = None
+        self._ramp_timer.stop()
         self.hub.send(self.hub.output.with_(rumble_left=0, rumble_right=0))
         self.view.set_level("left", 0)
         self.view.set_level("right", 0)
         self.check_btn.setEnabled(True)
-        self.status.setText("")
+        self.dots.setVisible(False)
         rest = self._data.get("rest", [])
-        lines = []
+        numbers = []
         diags = []
+        reasons = []
+        worst = "good"
         for side in ("left", "right"):
             r = analyse_actuator(side.capitalize(), rest, self._data.get(side, []))
             diags.append(cz.for_actuator(r))  # hardware or not (§53)
-            verdict_badge(self.result[side], r.verdict.value,
-                          {"good": f"{side.capitalize()} · works", "watch": f"{side.capitalize()} · weak",
-                           "bad": f"{side.capitalize()} · not moving"}[r.verdict.value])
-            self.result[side].setToolTip(r.summary())
-            lines.append(f"{side.capitalize()} {r.rumble_mg:.0f} mg")
+            self._set_result(side, r.verdict.value, f"{side.capitalize()} · " + RESULT_WORDS[r.verdict.value],
+                             r.summary())
+            if r.verdict.value != "good":
+                reasons.append(_plain_actuator(r))
+                worst = "bad" if r.verdict.value == "bad" else worst if worst == "bad" else "watch"
+            numbers.append(f"{side.capitalize()} {r.rumble_mg:.0f} mg")
+        hd_ok = None
         if "hd_left" in self._data:
             hd = {s: vibration_mg(self._data[f"hd_{s}"]) for s in ("left", "right")}
             rest_mg = max(vibration_mg(rest), 0.5)
-            ok = all(v > rest_mg * 2.2 for v in hd.values())
-            lines.append(f"HD {hd['left']:.0f} / {hd['right']:.0f} mg")
-            self.hd_chip.set("HD haptics respond" if ok else "HD haptics weak", "good" if ok else "watch")
-        lines.append(f"resting {vibration_mg(rest):.0f} mg")
-        hw = [d.line() for d in diags if d.cause is cz.Cause.HARDWARE]
-        self.detail.setText("   ·   ".join(lines) + ("\n" + "\n".join(hw) if hw else ""))
+            hd_ok = all(v > rest_mg * 2.2 for v in hd.values())
+            numbers.append(f"HD {hd['left']:.0f} / {hd['right']:.0f} mg")
+            self.hd_chip.set("HD haptics respond" if hd_ok else "HD haptics weak", "good" if hd_ok else "watch")
+        numbers.append(f"resting {vibration_mg(rest):.0f} mg")
+        hw = any(d.cause is cz.Cause.HARDWARE for d in diags)
+        plain = {"good": "Both sides buzz clearly.", "watch": "At least one side is weaker than it should be.",
+                 "bad": "At least one side didn't buzz."}[worst]
+        if hw:  # a measured hardware fault: say what to do about it, in one line
+            plain = "It may be faulty or unplugged inside. It needs a repair or a replacement part."
+        set_prose(self.detail, plain)
+        self.detail.setToolTip("   ·   ".join(numbers))  # the raw readings, for those who want them (P2-13)
+        self._say(why(reasons))  # why it isn't good, on the page (was tooltip only)
 
 
-__all__ = ["HapticsPage", "OutputState"]
+RESULT_WORDS = {"good": "good", "watch": "worth a look", "bad": "needs attention"}
+
+__all__ = ["HapticsPage", "OutputState", "StatusFlash"]

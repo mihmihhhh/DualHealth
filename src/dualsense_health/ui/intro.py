@@ -56,6 +56,7 @@ class IntroOverlay(QWidget):
         self._done = False
         self._revealed = False
         self._timer = QTimer(self)
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)  # even 60 fps pacing
         self._timer.timeout.connect(self._tick)
         self.setGeometry(parent.rect())
 

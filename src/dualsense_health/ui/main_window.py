@@ -77,20 +77,40 @@ class _MoreBelow(QWidget):
     def sync(self) -> None:
         bar = self.area.verticalScrollBar()
         vp = self.area.viewport().geometry()
-        self.setGeometry(vp.left(), vp.bottom() - 40, vp.width(), 41)
-        self.setVisible(bar.maximum() > 0 and bar.value() < bar.maximum())
+        self.setGeometry(vp.left(), vp.bottom() - 28, vp.width(), 29)
+        # only when there is really more below: a few pixels of scroll range painted a "ghost" row (UX audit N-10)
+        self.setVisible(bar.maximum() > 24 and bar.value() < bar.maximum())
         self.raise_()
 
     def paintEvent(self, _e) -> None:  # noqa: N802
-        from PySide6.QtGui import QLinearGradient, QPainter
+        from PySide6.QtGui import QImage, QLinearGradient, QPainter
 
-        p = QPainter(self)
+        # Drawn into an image and masked at the sides: a solid band reaching the edges read as a grey box over the
+        # ambient background (final visual audit, 2026-12-12). Now it melts in from the top AND the sides.
+        img = QImage(self.size(), QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(Qt.GlobalColor.transparent)
+        q = QPainter(img)
         g = QLinearGradient(0, 0, 0, self.height())
         edge = QColor(theme.BG)
         edge.setAlphaF(0.0)
+        full = QColor(theme.BG)
+        full.setAlphaF(0.88)
         g.setColorAt(0.0, edge)
-        g.setColorAt(1.0, QColor(theme.BG))
-        p.fillRect(self.rect(), g)
+        g.setColorAt(0.75, full)
+        g.setColorAt(1.0, full)
+        q.fillRect(img.rect(), g)
+        q.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+        w = max(1, self.width())
+        side = min(160 / w, 0.25)
+        h = QLinearGradient(0, 0, w, 0)
+        h.setColorAt(0.0, QColor(0, 0, 0, 0))
+        h.setColorAt(side, QColor(0, 0, 0, 255))
+        h.setColorAt(1 - side, QColor(0, 0, 0, 255))
+        h.setColorAt(1.0, QColor(0, 0, 0, 0))
+        q.fillRect(img.rect(), h)
+        q.end()
+        p = QPainter(self)
+        p.drawImage(0, 0, img)
 
 
 class _FitArea(QScrollArea):
@@ -203,10 +223,9 @@ class MainWindow(QMainWindow):
             hint.setObjectName("faint")
             hint.setWordWrap(True)
             self.hints.addWidget(hint)
-            self.actions.addWidget(getattr(page, "actions", None) or QWidget())
+            acts = getattr(page, "actions", None)  # QWidget.actions is also a method: only a widget counts
+            self.actions.addWidget(acts if isinstance(acts, QWidget) else QWidget())
         # the hint takes what's left (up to 360 px); the actions always get the room their pills need
-        self.hints.setMaximumWidth(360)
-        self.hints.setMinimumWidth(180)
         self.actions.setMinimumWidth(max(self.actions.widget(i).sizeHint().width()
                                          for i in range(self.actions.count())))
         bottom.addWidget(self.hints, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft)
@@ -219,7 +238,7 @@ class MainWindow(QMainWindow):
             QShortcut(f"Ctrl+{i + 1}", self, activated=lambda i=i: self.nav.select(i))
         QShortcut("Ctrl+,", self, activated=lambda: self.go("Settings"))
         QShortcut("Ctrl+M", self, activated=self.toggle_all_sound)
-        QShortcut("Esc", self, activated=lambda: self.notice.close_by_user())
+        QShortcut("Esc", self, activated=self._escape)
 
         # one quiet line under the navigation when the health history shows something new (health/notices.py)
         stage.notice_anchor = self._notice_anchor
@@ -232,14 +251,18 @@ class MainWindow(QMainWindow):
         self.hub.connected.connect(lambda _info: QTimer.singleShot(3000, self.notices.check))
 
         self.hub.connected.connect(self._on_connected)
-        self.hub.disconnected.connect(lambda r: self.subtitle.setText("Not connected"))
-        self.offline = OfflineVeil(stage, lambda: self.go("Help"))
+        self.hub.disconnected.connect(lambda r: (self.subtitle.setText("Not connected"), self._colour_status(False)))
+        self.offline = OfflineVeil(stage, lambda: self.go("Help"), lambda: self.hub.other_pad)
+        from .hold_hint import HoldHint
+
+        self.hold_hint = HoldHint(stage)  # "hold R1 to go to …" on the Buttons page (owner, 2026-12-13)
         self.register = RegisterSheet(stage)  # first connection of a controller: optional registration (§23, §41)
         self.register.done.connect(self._after_register)
         self.hub.connected.connect(lambda _i: self._set_offline(False))
         self.hub.disconnected.connect(lambda _r: self._set_offline(True))
         QTimer.singleShot(OFFLINE_GRACE_MS, lambda: self._set_offline(self.hub.ds is None, wait=False))
-        self.hub.error.connect(self.subtitle.setText)
+        self.hub.error.connect(self._say)  # elided like the live line, full text in the tooltip
+        self.hub.error.connect(lambda _t: self.offline.update())  # the veil names a PS4/PS3 pad when there is one
         self.hub.state.connect(self._on_state)
         self._transport = ""
         self.setMinimumSize(*self.minimum_for())
@@ -285,12 +308,27 @@ class MainWindow(QMainWindow):
     def current_page_name(self) -> str:
         return PAGES[self.stack.currentIndex()]
 
+    def neighbour(self, delta: int) -> str:
+        """The section name L1 (-1) / R1 (+1) would open from here, for the hold cue on Buttons."""
+        count = len(self.nav.items)
+        i = self.stack.currentIndex()
+        return PAGES[0 if i >= count else (i + delta) % count]
+
     def step_page(self, delta: int) -> None:
         """L1/R1: the previous/next section name (Help and Settings are reached from the round buttons)."""
         count = len(self.nav.items)
         i = self.stack.currentIndex()
         i = 0 if i >= count else (i + delta) % count
         self.nav.select(i)
+
+    def _escape(self) -> None:
+        """Esc: cancel a running calibration on the page in front (UX audit P2-8), otherwise close the health note."""
+        page = self.pages[self.stack.currentIndex()] if self.stack.currentIndex() < len(self.pages) else None
+        for card in (getattr(page, "calibrate", None), getattr(page, "range_fix", None)):
+            if card is not None and card.isVisible() and card.cancellable():
+                card.cancel()
+                return
+        self.notice.close_by_user()
 
     def on_back(self) -> None:
         """○ on the controller: skip the intro, close the registration sheet or the health note."""
@@ -371,6 +409,10 @@ class MainWindow(QMainWindow):
         self.bottom_gap.setFixedHeight(8 if short else 14)
         self.nav.set_density(level)
         self.density = level
+        # the hint gets a real width (up to 360 px) instead of its narrow size hint, so two short lines stay two lines
+        # with no orphan word (UX audit N-9); the page actions always keep the room their pills need
+        room = width - 2 * m["margin"] - self.actions.minimumWidth() - 48
+        self.hints.setFixedWidth(max(180, min(360, room)))
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         self.apply_density(e.size().width(), e.size().height())
@@ -416,6 +458,8 @@ class MainWindow(QMainWindow):
         if PAGES[i] == "History" and self.notice.isVisible():
             self.notice.dismiss()  # seen: the History screen has the detail
         changed = self.stack.currentIndex() != i
+        if PAGES[i] != "Buttons" and hasattr(self, "hold_hint"):
+            self.hold_hint.dismiss()  # the hold cue belongs to Buttons only
         self.stack.setCurrentIndex(i)
         self.hints.setCurrentIndex(i)
         QTimer.singleShot(0, self._update_veil)
@@ -461,16 +505,49 @@ class MainWindow(QMainWindow):
             self.stage.pulse()
         self._was_pressed = pressed
         if self._transport:
-            charge = {"CHARGING": "  ·  charging", "FULL": "  ·  full"}.get(s.charging.name, "")
-            name = getattr(self, "_controller_name", "")
-            # with a name, the name replaces the transport (still in the tooltip); elide rather than clip
-            full = f"{name or self._transport}  ·  {s.battery_label}{charge}"
-            fm = self.subtitle.fontMetrics()
-            text = fm.elidedText(full, Qt.TextElideMode.ElideRight, max(60, self.brand_w.width() - 4))
-            if self.subtitle.text() != text:
-                self.subtitle.setText(text)
-                self.subtitle.setToolTip(f"{name + '  ·  ' if name else ''}{self._transport}  ·  "
-                                         f"{s.battery_label}{charge}")
+            self._status_line(s)
+
+    def _status_line(self, s) -> None:
+        """Battery first (the part that matters), then the name or the link: "80–90% · charging · Bluetooth". When the
+        150 px line is too short the link shortens to "BT" before anything is elided (audit N-5). Low and not
+        charging (under 20 %): the word "low" and the watch colour, so an empty pad never looks like a full one
+        (N-6)."""
+        charging = s.charging.name in ("CHARGING", "FULL")
+        charge = {"CHARGING": "  ·  charging", "FULL": "  ·  full"}.get(s.charging.name, "")
+        low = s.battery_range[1] <= 20 and not charging
+        battery = f"{s.battery_label} low" if low else s.battery_label
+        name = getattr(self, "_controller_name", "")
+        short = "BT" if self._transport == "Bluetooth" else self._transport
+        fm = self.subtitle.fontMetrics()
+        room = max(60, self.brand_w.width() - 4)
+        text = ""
+        # a named controller keeps its name (the link is in the tooltip); only the name is shortened if it must be
+        first = name.split()[0] if name else ""  # "Main controller" → "Main": a whole word, never "Mai…"
+        for who in ((name, first) if name else (self._transport, short)):
+            candidate = f"{battery}{charge}  ·  {who}"
+            if fm.horizontalAdvance(candidate) <= room:
+                text = candidate
+                break
+        if not text:
+            text = fm.elidedText(f"{battery}{charge}  ·  {name or short}", Qt.TextElideMode.ElideRight, room)
+        if self.subtitle.text() != text:
+            self.subtitle.setText(text)
+            self.subtitle.setToolTip(f"{name + '  ·  ' if name else ''}{self._transport}  ·  {s.battery_label}"
+                                     f"{charge}{'  ·  charge soon' if low else ''}")
+        self._colour_status(low)
+
+    def _colour_status(self, low: bool) -> None:
+        key = (low, theme.MODE)  # the watch colour differs per theme
+        if key != getattr(self, "_low_shown", None):
+            self._low_shown = key
+            self.subtitle.setStyleSheet(f"color: {theme.WATCH};" if low else "")
+
+    def _say(self, text: str) -> None:
+        """A status from the hub (errors, "PS4 pad: not supported"): never clipped mid-word in the 140–150 px line."""
+        fm = self.subtitle.fontMetrics()
+        self.subtitle.setText(fm.elidedText(text, Qt.TextElideMode.ElideRight, max(60, self.brand_w.width() - 4)))
+        self.subtitle.setToolTip(text)
+        self._colour_status(False)
 
     def set_reduced_motion(self, on: bool) -> None:
         self.stage.set_reduced_motion(on)

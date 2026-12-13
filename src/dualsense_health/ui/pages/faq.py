@@ -3,81 +3,124 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtGui import QFont, QPainter
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from ..design import fade_in
-from .common import label
+from ..design import fade_in, focus_ring, note_focus
+from .games_check import help_prose
 
 QA = (
     ("What is the Overview showing?",
-     "The rings tilt with your controller in real time. Underneath: whether the sticks rest at the centre, whether a "
-     "calibration is saved, and how well the connection is doing. Checkup runs the full one-minute test; "
-     "Internals only is the 4-second health check."),
+     "The rings tilt with your controller in real time.\n\n"
+     "Underneath you see three things: whether the sticks rest at the centre, whether a calibration is saved, and "
+     "how well the connection is doing.\n\n"
+     "Checkup runs the full one-minute test. Internals only is the quick 4-second health check."),
     ("What does the Checkup grade mean?",
-     "A is healthy, F means several things need attention. One broken part caps the grade at C, so a bad part can "
-     "never hide behind lots of good ones. Anything you skipped shows as \"not checked\" and doesn't count."),
+     "A means healthy. F means several things need attention.\n\n"
+     "One broken part caps the grade at C, so a bad part can never hide behind lots of good ones.\n\n"
+     "Anything you skipped shows as \"not checked\" and doesn't count."),
+    ("Is it broken, or can the app fix it?",
+     "Every check ends with \"Hardware or not?\". It gives one of four answers:\n\n"
+     "Fixable here: a calibration, a restart or a setting sorts it, and it says which.\n\n"
+     "Not the controller: the cable, Bluetooth, the computer or another app.\n\n"
+     "Hardware: a part is worn or broken, like a stick that sits far off centre on its own, a button that "
+     "bounces, or a motor that doesn't move. No setting fixes that; the part needs a repair.\n\n"
+     "Not sure yet: repeat the test as it says."),
     ("What is stick drift, and can it be fixed?",
-     "Drift is a stick that doesn't rest at the centre. If it always lands in the same off-centre spot, calibration "
-     "fixes it for good (Sticks ▸ Fix). If it lands somewhere different every time, the spring inside is worn: "
-     "calibration aims at the average and a small deadzone in your games hides the rest; the lasting fix is a new "
-     "stick module."),
+     "Drift is a stick that doesn't rest at the centre.\n\n"
+     "If it always lands in the same off-centre spot, calibration fixes it for good (Sticks ▸ Fix).\n\n"
+     "If it lands somewhere different every time, the spring inside is worn. Calibration aims at the average, and "
+     "a small deadzone in your games hides the rest. The lasting fix is a new stick module."),
     ("Which calibration should I use?",
-     "Quick fine-tune (hands off, 10 s) for a stick that rests slightly off. Centre from flicks for a stick that "
-     "wanders after you use it. Recalibrate range if a stick can't reach its edges. Each one is temporary until you "
-     "press Keep, and Undo puts the old one back."),
+     "Pick by what the stick does:\n\n"
+     "1. Quick fine-tune (hands off, 10 seconds): it rests slightly off.\n"
+     "2. Centre from flicks: it wanders after you use it.\n"
+     "3. Recalibrate range: it can't reach its edges.\n\n"
+     "Each one is temporary until you press Keep. Undo puts the old one back."),
     ("Is calibrating safe?",
-     "Yes. Every change is temporary until you choose Keep, and a restart of the controller drops it. Keep asks you "
-     "to confirm and wants the USB cable, because a Bluetooth dropout in the middle of a save is the one real risk. "
-     "Every calibration ever seen is remembered, so you can restore an earlier one."),
+     "Yes. Every change is temporary until you choose Keep, and restarting the controller drops it.\n\n"
+     "Keep asks you to confirm and wants the USB cable, because a Bluetooth dropout in the middle of a save is "
+     "the one real risk.\n\n"
+     "Every calibration the app has seen is remembered, so you can restore an earlier one."),
     ("Why does a stick flicker by 1 at rest?",
-     "That's normal sensor noise, the same on brand-new controllers. Games ignore anything that small."),
+     "That's normal sensor noise, the same on brand-new controllers.\n\n"
+     "Games ignore anything that small."),
     ("What are adaptive triggers, and why do mine feel stiff?",
-     "L2 and R2 have small motors that push back against your finger. A game that crashed can leave them stiff: "
-     "Help ▸ Triggers stay stiff resets them. The Triggers page tests both motors."),
+     "L2 and R2 have small motors that push back against your finger.\n\n"
+     "A game that crashed can leave them stiff. Open Help ▸ Triggers stay stiff, or it keeps vibrating, and press "
+     "Reset triggers and vibration.\n\n"
+     "The Triggers page tests both motors."),
     ("Vibration or haptics: what's the difference?",
-     "The DualSense has two voice-coil actuators instead of old rumble motors, so it can play textures as well as "
-     "buzz. The Haptics page tests both sides. HD haptics work over USB and Bluetooth; over Bluetooth on a Mac "
-     "they're a little less smooth."),
+     "The DualSense has two precise vibration units instead of old rumble motors, so it can play textures as well "
+     "as buzz. The Haptics page tests both sides.\n\n"
+     "HD haptics work over USB and Bluetooth. Over Bluetooth on a Mac they are a little less smooth."),
     ("USB or Bluetooth, Mac or Windows: what works where?", None),  # the live comparison table
     ("Will my games work with it?",
-     "Help ▸ Will games see it? checks this computer the way games do, and Check a game… reads a game's files to tell "
-     "you whether it supports the DualSense as-is or needs Steam Input."),
+     "Help ▸ Will games see it? checks this computer the way games do.\n\n"
+     "Check a game… reads a game's files and tells you whether it supports the DualSense as it is, or needs "
+     "Steam Input."),
     ("Does DualHealth replace Steam Input, DSX or DS4Windows?",
      "No. It works alongside them and never takes the controller away from your games."),
     ("What does the History and the health notes do?",
-     "While DualHealth is open (or with background tracking on), it records drift, stuck or phantom buttons, knocks "
-     "and battery health, quietly. A single line appears at the top only when something gets worse."),
+     "While DualHealth is open, or with background tracking on, it quietly records drift, stuck or phantom "
+     "buttons, knocks and battery health.\n\n"
+     "A single line appears at the top only when something gets worse."),
     ("Can I use the app with the controller?",
-     "Yes: L1 and R1 change page, the D-pad or left stick moves between buttons, ✕ presses, ○ goes back. "
+     "Yes. Here is how:\n\n"
+     "1. L1 and R1 change page.\n"
+     "2. The D-pad or left stick moves between buttons.\n"
+     "3. ✕ presses, ○ goes back.\n\n"
      "It pauses while a test needs your buttons, like the Buttons page or the Checkup."),
     ("Does the controller's speaker work over Bluetooth?",
-     "Over USB, fully. Over Bluetooth the controller can play sound sent in its own format, and on a Mac it came "
-     "through clearly once a fault in the app's sound encoder was fixed (tested once). The app's speaker, headphone "
-     "and microphone tests still use the cable. Windows is tested next."),
+     "Over USB, fully.\n\n"
+     "Over Bluetooth the controller can play sound sent in its own format. On a Mac it came through clearly "
+     "(tested once) after a fault in the app's sound encoder was fixed.\n\n"
+     "The app's speaker, headphone and microphone tests still use the cable. Windows is tested next."),
     ("The sounds are too loud or too quiet.",
-     "Settings ▸ Volume has separate sliders for sounds and music (50 % is the designed level). Ctrl+M turns all "
-     "sound off or on."),
+     "Settings ▸ Volume has separate sliders for sounds and music (50 % is the designed level).\n\n"
+     "Ctrl+M turns all sound off or on."),
 )
 
+GLYPH_W = 24  # the ＋/－ column; answers start at the same x as the question text (one left edge)
+MEASURE = 560  # px: questions and answers share the same right edge too
+ROW_PAD = 9  # px above and below a question: the same gap between every pair of questions
+ANSWER_GAP = 14  # px after an open answer, before the next question
 
-class Question(QLabel):
+
+class Question(QWidget):
+    """A question row: a fixed glyph column and the text beside it, so a question that wraps keeps a straight left
+    edge and the answer lines up with the text (UX audit: Help readability)."""
+
     clicked = Signal()
 
     def __init__(self, text: str) -> None:
-        super().__init__(f"＋  {text}")
+        super().__init__()
         self.text_ = text
-        self.setWordWrap(True)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, ROW_PAD, 0, ROW_PAD)
+        lay.setSpacing(0)
+        self.glyph = QLabel("＋")
+        self.glyph.setObjectName("muted")
+        self.glyph.setFixedWidth(GLYPH_W)
+        self.glyph.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.text = QLabel(text)
+        self.text.setWordWrap(True)
+        self.text.setMaximumWidth(MEASURE - GLYPH_W)
+        f = self.text.font()
+        f.setWeight(QFont.Weight.Medium)
+        self.text.setFont(f)
+        for w in (self.glyph, self.text):
+            w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        lay.addWidget(self.glyph)
+        lay.addWidget(self.text, 1)
+        lay.addStretch(0)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        f = self.font()
-        f.setWeight(QFont.Weight.Medium)
-        self.setFont(f)
         self.setAccessibleName(text)
 
     def set_open(self, on: bool) -> None:
-        self.setText(f"{'－' if on else '＋'}  {self.text_}")
+        self.glyph.setText("－" if on else "＋")
 
     def mousePressEvent(self, _e) -> None:  # noqa: N802
         self.clicked.emit()
@@ -88,6 +131,19 @@ class Question(QLabel):
             return
         super().keyPressEvent(e)
 
+    def focusInEvent(self, e) -> None:  # noqa: N802
+        super().focusInEvent(e)
+        note_focus(self, e)
+
+    def focusOutEvent(self, e) -> None:  # noqa: N802
+        super().focusOutEvent(e)
+        self.update()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        focus_ring(p, QRectF(self.rect()).adjusted(-6, 2, 6, -2), 10, self)
+
 
 class Faq(QWidget):
     def __init__(self, hub) -> None:
@@ -96,11 +152,17 @@ class Faq(QWidget):
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(6)
+        lay.setSpacing(0)
         self.items: list[tuple[Question, QWidget]] = []
         for q, a in QA:
             question = Question(q)
-            answer = ConnectionCompare(hub) if a is None else label(a, "muted", Qt.AlignmentFlag.AlignLeft)
+            if a is None:
+                answer = ConnectionCompare(hub)
+            else:
+                answer = help_prose(a, "muted", MEASURE)
+            # the answer starts under the question's text and leaves room before the next question
+            m = answer.contentsMargins()
+            answer.setContentsMargins(GLYPH_W, m.top(), 0, ANSWER_GAP)
             answer.hide()
             question.clicked.connect(lambda qq=question, aa=answer: self.toggle(qq, aa))
             lay.addWidget(question)

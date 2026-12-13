@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QSizePolicy,
     QSlider,
+    QStackedLayout,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -23,10 +25,11 @@ from ...protocol.input_report import ControllerState
 from ..design import Pill, fade_in
 from ..hub import ControllerHub
 from ..widgets.glyphs import TriggerGlyph
-from .common import actions_bar, flat_combo, hint, label, menu_pill, verdict_badge
+from .common import actions_bar, flat_combo, hint, label, menu_pill, verdict_badge, why
+from .haptics import RESULT_WORDS, StatusFlash
 
 EFFECT_NAMES = {0: "none", 1: "resistance", 2: "gun trigger", 3: "vibration"}
-VERDICT_LABELS = {"good": "OK", "watch": "check again", "bad": "problem"}
+VERDICT_LABELS = RESULT_WORDS  # good · worth a look · needs attention, the same words on every page (P2-11)
 STEP_TIMEOUT_S = 0.6
 
 # Custom editor: mode → list of (label, min, max, default)
@@ -50,15 +53,26 @@ def build_custom(mode: str, v: list[int]) -> bytes:
     return te.slope_feedback(v[0], max(v[1], v[0] + 1), v[2], v[3])
 
 
+def _plain_motor(r) -> str:
+    """A non-good motor result in words; counts and milliseconds stay in the tooltip (UX audit P2-13)."""
+    if r.reached == 0:
+        return (f"{r.name} motor didn't move. It may be dead or disconnected, or another app is overriding the "
+                "triggers.")
+    if r.reached < len(r.steps):
+        return f"{r.name} motor missed some positions. It may be weak or slipping. Check it again to confirm."
+    return f"{r.name} motor reached every position, but slowly. Keep an eye on it."
+
+
 class TriggersPage(QWidget):
     def __init__(self, hub: ControllerHub) -> None:
         super().__init__()
         self.hub = hub
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 4, 0, 0)
-        lay.setSpacing(10)
+        lay.setSpacing(6)
         self.status = label("", "instruction")
-        self.status.setMinimumHeight(28)
+        self.status.setMinimumHeight(36)  # one 18 px line, so text appearing moves nothing
+        self.flash = StatusFlash(self.status)
         lay.addWidget(self.status)
         lay.addStretch(1)
 
@@ -69,10 +83,10 @@ class TriggersPage(QWidget):
         self.ui = {}
         for side in ("l2", "r2"):
             col = QVBoxLayout()
-            col.setSpacing(8)
+            col.setSpacing(4)
             eyebrow = label(side.upper(), "eyebrow")
             glyph = TriggerGlyph(side)
-            glyph.setMinimumSize(110, 120)  # scales with the window, like the stick dials
+            glyph.setMinimumSize(80, 64)  # scales with the window, like the stick dials
             glyph.setMaximumSize(320, 360)
             glyph.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             value = label("0", "big")
@@ -110,7 +124,14 @@ class TriggersPage(QWidget):
         lay.addLayout(row, 4)  # the hero takes most of a tall window (up to its maximum size)
         lay.addStretch(1)
 
-        # effect picker: two quiet dropdowns, applied as soon as you pick
+        # The effect picker and the custom editor share ONE reserved slot: opening the editor swaps the picker out
+        # instead of squeezing the hero, and its slider rows are fully visible above the bottom fade (UX audit
+        # P2-6b). Everything in the slot appears by opacity only.
+        self.fx_stack = QStackedWidget()
+        picker = QWidget()
+        pv = QVBoxLayout(picker)
+        pv.setContentsMargins(0, 0, 0, 0)
+        pv.setSpacing(6)
         fx = QHBoxLayout()
         fx.setSpacing(10)
         fx.addStretch(1)
@@ -125,63 +146,78 @@ class TriggersPage(QWidget):
         fx.addWidget(self.preset)
         fx.addWidget(self.target)
         fx.addStretch(1)
-        lay.addLayout(fx)
+        pv.addLayout(fx)
         self.preset_desc = label(te.PRESETS["Off"][0], "faint")
-        lay.addWidget(self.preset_desc)
+        pv.addWidget(self.preset_desc)
         self.applied = QLabel("")  # kept for tools/tests; the dropdowns show what's active
         self.applied.hide()
 
-        # "did you feel it?" appears after an effect is applied
+        # "Did you feel it?" appears after an effect is applied; its answer takes the same slot (one line, no jump)
+        self.felt_slot = QWidget()
+        self.felt_slot.setFixedHeight(30)
+        fl = QStackedLayout(self.felt_slot)
+        fl.setStackingMode(QStackedLayout.StackingMode.StackAll)  # question and answer overlay in the same row
+        fl.setContentsMargins(0, 0, 0, 0)
         self.felt_box = QWidget()
         felt_row = QHBoxLayout(self.felt_box)
         felt_row.setContentsMargins(0, 0, 0, 0)
         felt_row.addStretch(1)
         felt_row.addWidget(label("Feel it?", "muted"))
         self.felt: list[tuple[str, str]] = []  # (effect name, answer), saved to History in Phase 4
-        for answer in ("Yes", "Weak", "No"):
+        # safe / negative answer on the left, secondary; the positive one on the right, primary: same as every other
+        # pair in the app (UX audit P3-6b)
+        for answer in ("No", "Weak", "Yes"):
             b = Pill(answer)
-            b.setObjectName("ghost")
+            if answer != "Yes":
+                b.setObjectName("secondary")
             b.clicked.connect(lambda _c=False, a=answer: self.record_felt(a))
             felt_row.addWidget(b)
         felt_row.addStretch(1)
         self.felt_box.hide()
-        lay.addWidget(self.felt_box)
+        fl.addWidget(self.felt_box)
         self.felt_result = label("", "faint")
-        lay.addWidget(self.felt_result)
+        fl.addWidget(self.felt_result)
+        pv.addWidget(self.felt_slot)
+        self.fx_stack.addWidget(picker)
 
-        # custom effect, tucked away until asked for
+        # custom effect: compact, two columns of sliders
         self.custom_box = QWidget()
         cb = QVBoxLayout(self.custom_box)
         cb.setContentsMargins(0, 0, 0, 0)
+        cb.setSpacing(6)
         top = QHBoxLayout()
+        top.setSpacing(10)
         top.addStretch(1)
         self.mode = flat_combo(QComboBox())
         self.mode.addItems(list(CUSTOM))
+        back = Pill("Back")
+        back.setObjectName("secondary")
         apply_custom = Pill("Apply")
-        apply_custom.setObjectName("secondary")
         top.addWidget(self.mode)
+        top.addWidget(back)
         top.addWidget(apply_custom)
         top.addStretch(1)
         cb.addLayout(top)
         self.sliders_box = QGridLayout()
-        self.sliders_box.setHorizontalSpacing(14)
+        self.sliders_box.setHorizontalSpacing(12)
+        self.sliders_box.setVerticalSpacing(4)
         holder = QHBoxLayout()
         holder.addStretch(1)
         holder.addLayout(self.sliders_box)
         holder.addStretch(1)
         cb.addLayout(holder)
-        self.custom_box.hide()
-        lay.addWidget(self.custom_box)
+        self.fx_stack.addWidget(self.custom_box)
+        lay.addWidget(self.fx_stack)
         lay.addStretch(1)
         self.sliders: list[tuple[QSlider, QLabel, str]] = []
 
-        self.motor_btn = Pill("Test motors")
-        self.range_btn = Pill("Range test")
+        self.motor_btn = Pill("Check motors")
+        self.range_btn = Pill("Check range")
         self.range_btn.setObjectName("secondary")
         self.more = menu_pill("More", [("Custom effect…", self.toggle_custom),
                                        ("Turn effects off", lambda: self._set_preset("Off"))], kind="ghost")
         self.actions = actions_bar(self.more, self.range_btn, self.motor_btn)
-        self.hint = hint("Pick an effect, then press the trigger.\nThe motor test runs by itself.")
+        self.hint = hint("Pick an effect, then press the trigger.\nThe motor check runs by itself.")
 
         self.range_btn.clicked.connect(self.toggle_range)
         self.motor_btn.clicked.connect(self.start_motor_test)
@@ -189,8 +225,9 @@ class TriggersPage(QWidget):
         self.target.currentTextChanged.connect(lambda _t: self._on_preset(self.preset.currentText()))
         self.mode.currentTextChanged.connect(self.build_sliders)
         apply_custom.clicked.connect(self.apply_custom)
+        back.clicked.connect(self.toggle_custom)
         hub.state.connect(self.on_state)
-        hub.connected.connect(lambda _i: self._set_preset("Off", apply=False))
+        hub.connected.connect(self._on_connected)
         hub.disconnected.connect(self._on_disconnected)
         self.build_sliders(self.mode.currentText())
 
@@ -199,29 +236,47 @@ class TriggersPage(QWidget):
         self.motor_timer.timeout.connect(self._motor_tick)
         self._latest: ControllerState | None = None
 
-    def _set_preset(self, name: str, apply: bool = True) -> None:
-        self.preset.blockSignals(True)
-        self.preset.setCurrentText(name)
-        self.preset.blockSignals(False)
-        self.preset_desc.setText(te.PRESETS[name][0])
-        if apply:
-            self.apply(te.PRESETS[name][1], name)
+    def _say(self, text: str, flash: bool = False) -> None:
+        self.flash.say(text, flash)
 
-    def _on_preset(self, name: str) -> None:
-        self.preset_desc.setText(te.PRESETS[name][0])
-        self.apply(te.PRESETS[name][1], name)
-        if name != "Off":
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        self.flash.clear_flash()
+
+    def _on_connected(self, _info) -> None:
+        self.flash.clear_flash()
+        self._set_preset("Off", apply=False)
+
+    def _show_ask(self, on: bool) -> None:
+        """The "Feel it?" row, in a slot that is always reserved. Its answer replaces it in the same slot."""
+        if on:
             self.felt_result.setText("")
             if not self.felt_box.isVisible():
                 self.felt_box.show()
                 fade_in(self.felt_box)
         else:
             self.felt_box.hide()
+            self.felt_result.setText("")
+
+    def _set_preset(self, name: str, apply: bool = True) -> None:
+        self.preset.blockSignals(True)
+        self.preset.setCurrentText(name)
+        self.preset.blockSignals(False)
+        self.preset_desc.setText(te.PRESETS[name][0])
+        if name == "Off":  # "Feel it?" about an effect that's no longer on makes no sense (audit N-4)
+            self._show_ask(False)
+        if apply:
+            self.apply(te.PRESETS[name][1], name)
+
+    def _on_preset(self, name: str) -> None:
+        self.preset_desc.setText(te.PRESETS[name][0])
+        self.apply(te.PRESETS[name][1], name)
+        self._show_ask(name != "Off")
 
     def toggle_custom(self) -> None:
-        self.custom_box.setVisible(not self.custom_box.isVisible())
-        if self.custom_box.isVisible():
-            fade_in(self.custom_box)
+        to_custom = self.fx_stack.currentWidget() is not self.custom_box
+        self.fx_stack.setCurrentWidget(self.custom_box if to_custom else self.fx_stack.widget(0))
+        fade_in(self.fx_stack.currentWidget())
 
     # ---------- live ----------
     def on_state(self, s: ControllerState) -> None:
@@ -236,24 +291,33 @@ class TriggersPage(QWidget):
             if u["value"].text() != str(v):
                 u["value"].setText(str(v))
             u["digital"].setText("on" if d else "off")
-            u["motor"].setText("" if fb.effect == 0 else f"{EFFECT_NAMES.get(fb.effect, fb.effect)} · zone {fb.stop}")
+            word = "" if fb.effect == 0 else f"{EFFECT_NAMES.get(fb.effect, fb.effect)} on"  # the zone is jargon:
+            if u["motor"].text() != word:  # it lives in the tooltip (UX audit P2-13)
+                u["motor"].setText(word)
+            u["motor"].setToolTip("" if fb.effect == 0 else f"Starts at zone {fb.stop}")
 
     # ---------- effects ----------
     def build_sliders(self, mode: str) -> None:
         while self.sliders_box.count():
             w = self.sliders_box.takeAt(0).widget()
             if w:
+                w.hide()  # gone at once, not at the next event-loop turn (it would overlay the new rows)
                 w.deleteLater()
         self.sliders = []
         for i, (name, lo, hi, default) in enumerate(CUSTOM[mode]):
             sl = QSlider(Qt.Orientation.Horizontal)
             sl.setRange(lo, hi)
             sl.setValue(default)
+            sl.setMinimumWidth(110)
             val = QLabel(str(default))
+            val.setMinimumWidth(24)
             sl.valueChanged.connect(lambda v, lab=val: lab.setText(str(v)))
-            self.sliders_box.addWidget(QLabel(name), i, 0)
-            self.sliders_box.addWidget(sl, i, 1)
-            self.sliders_box.addWidget(val, i, 2)
+            r, c = divmod(i, 2)  # two columns: 4 sliders stay two rows tall (UX audit P2-6b)
+            self.sliders_box.addWidget(QLabel(name), r, c * 4)
+            self.sliders_box.addWidget(sl, r, c * 4 + 1)
+            self.sliders_box.addWidget(val, r, c * 4 + 2)
+            if c == 0:
+                self.sliders_box.setColumnMinimumWidth(3, 18)
             self.sliders.append((sl, val, name))
 
     def apply_custom(self) -> None:
@@ -274,6 +338,7 @@ class TriggersPage(QWidget):
             self.applied.setText(f"Active on {where}: {name}")
         else:
             self.applied.setText("No controller connected.")
+            self._say("No controller connected.", flash=True)
 
     def record_felt(self, answer: str) -> None:
         name = self.applied.text().removeprefix("Active on ").strip()
@@ -281,23 +346,25 @@ class TriggersPage(QWidget):
         if answer == "Yes":
             self.felt_result.setText("Good.")
         elif answer == "Weak":
-            self.felt_result.setText("Try Heavy and compare L2 with R2. One side weaker? Test motors.")
+            self.felt_result.setText("Weak? Compare L2 with R2, then check the motors.")
         else:
-            self.felt_result.setText("Test motors. If they pass, Steam Input or DSX may be overriding the effect.")
+            self.felt_result.setText("Check the motors. If they pass, Steam Input or DSX may be overriding it.")
+        self.felt_box.hide()  # the answer takes the row's place; pick the effect again to be asked again
+        fade_in(self.felt_result)
 
-    # ---------- range test ----------
+    # ---------- range check ----------
     def toggle_range(self) -> None:
         if not self.running_range:
             self.running_range = True
             self.hub.begin_recording()  # full 250 Hz
             self.range_btn.setText("Done")
-            self.status.setText("Press both triggers fully, three times.")
+            self._say("Press both triggers fully, three times.")
             return
         self.running_range = False
-        self.range_btn.setText("Range test")
+        self.range_btn.setText("Check range")
         samples = self.hub.end_recording()
         if not samples:
-            self.status.setText("No data. Is the controller connected?")
+            self._say("No data. Is the controller connected?", flash=True)
             return
         for side in ("l2", "r2"):
             r = analyse_trigger([(getattr(s, side), getattr(s.buttons, side)) for s in samples], side.upper())
@@ -307,8 +374,25 @@ class TriggersPage(QWidget):
             u["detail"].setText(f"{r.summary()}\nLowest {r.min_value}, highest {r.max_value}, "
                                 f"{r.presses} full press(es), {r.gaps} skipped value(s)."
                                 + (f"\n{diag.line()}" if diag.cause is cz.Cause.HARDWARE else ""))
-            u["verdict"].setToolTip(u["detail"].text())
-        self.status.setText("")
+            u["verdict"].setToolTip(u["detail"].text())  # the numbers live here, not on the main line (P2-13)
+        self._say("")
+
+    def hideEvent(self, e) -> None:  # noqa: N802
+        """Leaving Triggers switches its effects off: a trigger left stiff after you've moved on reads as a fault
+        (UX audit P2-19). A running motor test stops and puts the triggers back as they were."""
+        super().hideEvent(e)
+        if self.motor_timer.isActive():
+            self.motor_timer.stop()
+            self.motor_btn.setEnabled(True)
+            self.range_btn.setEnabled(True)
+            self._say("Motor check stopped because you left Triggers.", flash=True)
+            self.hub.send(self._saved_output.with_(left_trigger=te.off(), right_trigger=te.off()))
+        elif self.hub.ds is not None and (self.hub.output.left_trigger != te.off() or
+                                          self.hub.output.right_trigger != te.off()):
+            self.hub.send(self.hub.output.with_(left_trigger=te.off(), right_trigger=te.off()))
+            self._set_preset("Off", apply=False)
+            self.applied.setText("Effects switch off when you leave Triggers.")
+        self.fx_stack.setCurrentIndex(0)  # the editor closes with the page
 
     def _on_disconnected(self, _reason: str) -> None:
         """A disconnect mid-test must never look like a dead motor or a bad trigger."""
@@ -317,22 +401,22 @@ class TriggersPage(QWidget):
         if self.running_range:
             self.running_range = False
             self.hub.end_recording()
-            self.range_btn.setText("Range test")
+            self.range_btn.setText("Check range")
         self.motor_btn.setEnabled(True)
         self.range_btn.setEnabled(True)
         if busy:
-            self.status.setText("Disconnected during the test, so there's no result. Reconnect and try again.")
+            self._say("Disconnected during the test, so there's no result. Reconnect and try again.", flash=True)
 
     # ---------- motor test ----------
     def start_motor_test(self) -> None:
         if self.motor_timer.isActive():
             return  # already running (double click)
         if self._latest is None or self.hub.ds is None:
-            self.status.setText("Connect the controller first.")
+            self._say("Connect the controller first.", flash=True)
             return
         self.motor_btn.setEnabled(False)
         self.range_btn.setEnabled(False)
-        self.status.setText("Testing the motors. Hands off the triggers.")
+        self._say("Checking the motors. Hands off the triggers.")
         self._saved_output = self.hub.output
         self._zone_idx = 0
         self._steps = {"l2": [], "r2": []}
@@ -365,6 +449,7 @@ class TriggersPage(QWidget):
             return
         self.motor_timer.stop()
         self.hub.send(self._saved_output)
+        reasons = []
         for side in ("l2", "r2"):
             r = analyse_motor(side.upper(), self._steps[side])
             u = self.ui[side]
@@ -373,6 +458,8 @@ class TriggersPage(QWidget):
             text = r.summary() + (f"\n{diag.line()}" if diag.cause is cz.Cause.HARDWARE else "")
             u["mdetail"].setText(text)
             u["mverdict"].setToolTip(text)
-        self.status.setText("")
+            if r.verdict.value != "good":
+                reasons.append(_plain_motor(r))
+        self._say(why(reasons))  # why it isn't good, on the page (was tooltip only)
         self.motor_btn.setEnabled(True)
         self.range_btn.setEnabled(True)

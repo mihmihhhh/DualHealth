@@ -45,6 +45,51 @@ def clear_badge(label: QLabel, text: str = "") -> None:
     label.setText(text)
 
 
+def why(summaries: list[str]) -> str:
+    """The reason behind a non-good result, said on the page instead of only in a tooltip (UX audit P2-5): the first
+    sentence of each summary, joined. Empty when everything is fine."""
+    out = []
+    for s in summaries:
+        s = s.strip()
+        if s:
+            out.append(s.split(". ")[0].rstrip(".") + ".")
+    return "  ".join(out)
+
+
+PROSE_WIDTH = 600  # px: ~70–80 characters at 13–14 px, the comfortable reading measure
+PROSE_LINE = 118  # % of Qt's line box: Hind's own box is already ~1.6 em, so 150 % read as double spacing
+
+
+def prose_html(text: str, line: int = PROSE_LINE, gap_px: int = 10) -> str:
+    """Plain text → rich text with room to breathe: line height `line` %, blank-line paragraphs spaced `gap_px`.
+    Escapes &, <, > so any text is safe."""
+    import html
+
+    paras = [html.escape(p.strip()).replace("\n", "<br>") for p in text.split("\n\n") if p.strip()]
+    return "".join(f'<p style="line-height:{line}%; margin:0 0 {gap_px}px 0;">{p}</p>' for p in paras)
+
+
+def prose(text: str = "", name: str = "muted", width: int = PROSE_WIDTH,
+          align=Qt.AlignmentFlag.AlignLeft) -> QLabel:
+    """Running text (answers, explanations, help): readable measure, generous line height, paragraph spacing.
+    Use it for anything longer than one line, especially Help and the FAQ (owner, 2026-12-13: text needs room and
+    symmetry). Update it with `set_prose(label, text)` so the formatting stays."""
+    lab = QLabel()
+    lab.setObjectName(name)
+    lab.setTextFormat(Qt.TextFormat.RichText)
+    lab.setWordWrap(True)
+    lab.setMaximumWidth(width)
+    lab.setAlignment(align | Qt.AlignmentFlag.AlignTop)
+    lab.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    set_prose(lab, text)
+    return lab
+
+
+def set_prose(lab: QLabel, text: str) -> None:
+    lab.setText(prose_html(text) if text else "")
+    lab.setAccessibleDescription(text)
+
+
 def hint(text: str) -> QLabel:
     lab = QLabel(text)
     lab.setObjectName("faint")

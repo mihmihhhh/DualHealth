@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QWidget
 
 from . import theme
 
-FPS = 30
+FPS = 60
 HAZE_SCALE = 4  # the haze layer is rendered at 1/4 size...
 HAZE_EVERY_S = 0.2  # ...and refreshed 5 times a second (it moves a few pixels a second)
 IDLE_FPS = 8  # when the app isn't the active window
@@ -48,14 +48,21 @@ class AmbientStage(QWidget):
         self._haze_pres = -1.0
         self.presence = 0.0  # 0 → 1 as the app opens: the space blooms in with the opening sound (§38)
         self._timer = QTimer(self)
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)  # even frame pacing (a coarse timer wobbles ±5 %)
         self._timer.timeout.connect(self._tick)
+        self._last_tick = time.monotonic()
+        self._base: QPixmap | None = None  # field + haze: changes 5× a second, copied into every frame
+        self._base_key: tuple = ()
         # reduced motion (accessibility setting, also used by automated tests): one still frame, no animation
         self.reduced_motion = os.environ.get("DSH_REDUCED_MOTION") == "1"
         if not self.reduced_motion:
             try:
                 from ..monitor import settings
+                from ..storage.jsonfile import read_dict
 
-                self.reduced_motion = bool(settings.load().get("reduced_motion"))
+                chosen = read_dict(settings._file()).get("reduced_motion")
+                # never chosen in the app: follow the computer's own "Reduce motion" (UX audit P2-15)
+                self.reduced_motion = bool(chosen) if chosen is not None else theme.os_reduce_motion()
             except Exception:  # noqa: BLE001
                 pass
         if not self.reduced_motion:
@@ -75,6 +82,7 @@ class AmbientStage(QWidget):
         self._apply_rate()
         if level != AWAY:
             self._frame_due = True
+            self._last_tick = time.monotonic()
             self.update()
 
     def _apply_rate(self) -> None:
@@ -100,13 +108,17 @@ class AmbientStage(QWidget):
         self._pulse = 1.0
 
     def _tick(self) -> None:
+        now = time.monotonic()
+        dt, self._last_tick = min(0.1, now - self._last_tick), now
         if not self.isVisible():
             return
-        self._tilt[0] += (self._tilt_target[0] - self._tilt[0]) * 0.06
-        self._tilt[1] += (self._tilt_target[1] - self._tilt[1]) * 0.06
-        self._pulse = max(0.0, self._pulse - 1.0 / (FPS * 0.9))
+        k = dt * 30  # the easing was tuned per 1/30 s step: the same speed at any frame rate
+        ease = 1.0 - (1.0 - 0.06) ** k
+        self._tilt[0] += (self._tilt_target[0] - self._tilt[0]) * ease
+        self._tilt[1] += (self._tilt_target[1] - self._tilt[1]) * ease
+        self._pulse = max(0.0, self._pulse - dt / 0.9)
         if self.presence < 0.999:  # eases in over ~2 s, like the bloom's swell
-            self.presence = min(1.0, self.presence + (1.0 - self.presence) * 0.045 + 0.002)
+            self.presence = min(1.0, self.presence + ((1.0 - self.presence) * 0.045 + 0.002) * k)
         self._frame_due = True
         self.update()
 
@@ -151,7 +163,7 @@ class AmbientStage(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802
         """The pages, chips and buttons on top are see-through, so their own updates (a stick plot at 60 Hz) ask
         this widget to repaint too. Those repaints just copy the last frame; a new frame is only drawn when the
-        clock ticks (≤ 30 fps), or once per size/theme with reduced motion."""
+        clock ticks (≤ 60 fps), or once per size/theme with reduced motion."""
         dpr = self.devicePixelRatioF()
         key = (self.width(), self.height(), dpr, theme.MODE)
         if self._frame is None or self._frame_key != key or self._frame_due:
@@ -167,14 +179,25 @@ class AmbientStage(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height()
         dark = theme.MODE == "dark"
-        p.fillRect(self.rect(), QColor(theme.BG))
         t = 40.0 if self.reduced_motion else time.monotonic() - self._t0
         tx, tz = self._tilt
         pres = 1.0 if self.reduced_motion else self.presence
 
-        # haze: faint light pools, drifting on long loops. Soft and slow, so it's drawn at a quarter of the size
-        # and only a few times a second, then scaled up (most of this widget's cost was these three gradients)
-        p.drawImage(0, 0, self._haze_image(w, h, t, dark, pres))
+        # field + haze: faint light pools, drifting on long loops. Soft and slow, so the haze is drawn at a quarter
+        # of the size and only a few times a second, then scaled up; field and haze together are kept as one
+        # pixmap (a plain copy per frame: an image drawn onto a pixmap is converted every time, ~0.7 ms)
+        haze = self._haze_image(w, h, t, dark, pres)
+        key = (self._haze_t, self._haze_pres, self._haze_key, theme.BG)
+        if self._base is None or self._base_key != key:
+            dpr = self.devicePixelRatioF()
+            base = QPixmap(round(w * dpr), round(h * dpr))
+            base.setDevicePixelRatio(dpr)
+            bp = QPainter(base)
+            bp.fillRect(self.rect(), QColor(theme.BG))
+            bp.drawImage(0, 0, haze)
+            bp.end()
+            self._base, self._base_key = base, key
+        p.drawPixmap(0, 0, self._base)
 
         # ribbon: thin flowing lines in the lower third
         base_y = h * 0.78

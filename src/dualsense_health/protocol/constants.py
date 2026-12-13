@@ -6,6 +6,14 @@ SONY_VID = 0x054C
 PID_DUALSENSE = 0x0CE6
 PID_DUALSENSE_EDGE = 0x0DF2
 SUPPORTED_PIDS = {PID_DUALSENSE: "DualSense", PID_DUALSENSE_EDGE: "DualSense Edge"}
+# Older PlayStation controllers we recognise but don't support yet (PROJECT_NOTES §46): the app says so instead of
+# looking for a controller forever. (family, name)
+OTHER_SONY_PADS = {
+    0x05C4: ("PS4", "DualShock 4"),
+    0x09CC: ("PS4", "DualShock 4"),  # second generation (light bar in the touchpad)
+    0x0BA0: ("PS4", "DualShock 4 wireless adapter"),
+    0x0268: ("PS3", "DualShock 3"),  # also the Sixaxis
+}
 
 # Report IDs
 INPUT_USB = 0x01

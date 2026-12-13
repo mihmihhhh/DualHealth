@@ -1,6 +1,6 @@
 """Use the app with the controller itself (§48).
 
-    L1 / R1          previous / next page
+    L1 / R1          previous / next page (on the Buttons page: HOLD L1 / R1 for a second, a tap is a test)
     D-pad, left stick move between buttons (up/down = previous/next; left/right = arrows where they mean something,
                      e.g. the page names or a slider, otherwise previous/next)
     ✕                press the focused button
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QApplication
 
@@ -23,6 +23,7 @@ REPEAT_DELAY_S = 0.40
 REPEAT_EVERY_S = 0.12
 STICK_ON = 0.6  # past 60 % of travel the left stick acts like the D-pad
 STICK_OFF = 0.35
+HOLD_TO_LEAVE_S = 1.0  # Buttons page: every tap is a test, so leaving it takes a deliberate hold of L1 or R1
 
 
 class GamepadNav(QObject):
@@ -32,6 +33,9 @@ class GamepadNav(QObject):
         self.enabled = True
         self._down: set[str] = set()
         self._next_repeat: dict[str, float] = {}
+        self._hold_since: float | None = None  # when L1 or R1 (alone) went down on the Buttons page
+        self._hold_used = False
+        self._hold_side: str | None = None
         window.hub.state.connect(self.on_state)
 
     # ------------------------------------------------------------------------------------------ gating
@@ -64,8 +68,10 @@ class GamepadNav(QObject):
         new = pressed - self._down
         now = time.monotonic()
         if self.blocked():
+            self._hold_to_leave(pressed, now)
             self._down = pressed  # nothing fires, and nothing fires late when it unblocks
             return
+        self._hold_since, self._hold_used = None, False
         for name in new:
             self._fire(name)
             self._next_repeat[name] = now + REPEAT_DELAY_S
@@ -75,6 +81,49 @@ class GamepadNav(QObject):
                 self._next_repeat[name] = now + REPEAT_EVERY_S
         self._down = pressed
 
+    def _hold_to_leave(self, pressed: set[str], now: float) -> None:
+        """Only the Buttons page: a tap of L1/R1 is a test there, but holding one (alone) for HOLD_TO_LEAVE_S moves on,
+        so the page never traps you. A running Checkup or calibration stays locked: leaving those is done on screen.
+        A soft pill at the bottom centre shows it (window.hold_hint): it fills during the hold, and a quick tap
+        leaves "Hold R1 to go to …" for a moment, so the hold is discoverable (owner, 2026-12-13)."""
+        shoulders = pressed & {"l1", "r1"}
+        if not self._on_buttons_page() or len(shoulders) != 1:
+            if self._hold_since is not None and not self._hold_used and self._hold_side and self._on_buttons_page():
+                self._cue("remind", self._hold_side)  # let go too early: it was a test tap; say how to move on
+            self._hold_since, self._hold_used, self._hold_side = None, False, None
+            return
+        side = next(iter(shoulders))
+        if self._hold_since is None:
+            self._hold_since, self._hold_side = now, side
+        if self._hold_used:
+            return
+        progress = (now - self._hold_since) / HOLD_TO_LEAVE_S
+        if progress >= 1.0:
+            self._hold_used = True  # one page per hold; the release then counts as nothing on the next page
+            self._cue("dismiss", side)
+            self.w.step_page(-1 if side == "l1" else +1)
+        elif progress > 0.12:  # a real hold, not the first frames of a tap: start filling
+            self._cue("hold", side, progress)
+
+    def _cue(self, what: str, side: str, progress: float = 0.0) -> None:
+        hint = getattr(self.w, "hold_hint", None)
+        if hint is None:
+            return
+        target = self.w.neighbour(-1 if side == "l1" else +1) if hasattr(self.w, "neighbour") else ""
+        if what == "hold":
+            hint.show_hold(side, target, progress)
+        elif what == "remind":
+            hint.remind(side, target)
+        else:
+            hint.dismiss()
+
+    def _on_buttons_page(self) -> bool:
+        from .activity import FRONT, activity
+
+        if not self.enabled or activity().level != FRONT or self.w.current_page_name() != "Buttons":
+            return False
+        return not any(callable(b := getattr(p, "controller_busy", None)) and b() for p in self.w.pages)
+
     @staticmethod
     def _is_move(name: str) -> bool:
         return name.startswith(("dpad_", "stick_"))
@@ -82,10 +131,10 @@ class GamepadNav(QObject):
     # ------------------------------------------------------------------------------------------ actions
     def _fire(self, name: str) -> None:
         d = name.split("_", 1)[1] if self._is_move(name) else None
-        if name == "l1":
-            self.w.step_page(-1)
-        elif name == "r1":
-            self.w.step_page(+1)
+        if name in ("l1", "r1"):
+            self.w.step_page(-1 if name == "l1" else +1)
+            if self.w.current_page_name() == "Buttons":  # arrived where L1/R1 are tests: say how to leave
+                QTimer.singleShot(450, lambda n=name: self._cue("remind", n) if self._on_buttons_page() else None)
         elif name == "cross":
             self._key(Qt.Key.Key_Space, " ")
         elif name == "circle":
