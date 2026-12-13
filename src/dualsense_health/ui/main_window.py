@@ -760,6 +760,9 @@ def main() -> None:
         if factor > 1.0:  # Qt reads the factor once at start: restart ourselves with it (no window shown yet)
             restart_with_scale(factor)
     app.setApplicationName(APP_NAME)
+    from . import windows_icon
+
+    windows_icon.apply(app)  # Windows only: our icon on the window and taskbar, not Python's
     theme.apply(app)
     app.setFont(theme.ui_font(13, QFont.Weight.Normal))
     w = MainWindow(simulate=parse_simulate(sys.argv))

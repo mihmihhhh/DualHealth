@@ -46,6 +46,7 @@ exe = EXE(
     exclude_binaries=True,
     name="DualHealth",
     console=False,  # a windowed app: no console window, also for --tracker at login
+    icon=str(PKG / "ui" / "assets" / "brand" / "app_icon.ico"),  # built by tools/make_app_icon.py
     upx=False,
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="DualHealth", upx=False)

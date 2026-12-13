@@ -1033,3 +1033,32 @@ def test_internal_check_ignores_fast_bluetooth_pauses():
         seq = (seq + 1 + lost) % 16
         samples.append(RestSample(seq, ts, (0, 0, 1), (0, 0, 0), (0, 8192, 0), (0, 0, 0), (128,) * 4, (0, 0), 0))
     assert link_check(samples, usb=False).verdict != "good"
+
+
+# ------------------------------------------------------------------------------------- app icon (owner, 2026-12-13)
+def test_app_icon_is_set_on_windows_only():
+    from dualsense_health.ui import windows_icon
+
+    class FakeApp:
+        icon = None
+
+        def setWindowIcon(self, icon):  # noqa: N802
+            self.icon = icon
+
+    mac = FakeApp()
+    assert windows_icon.apply(mac, platform="darwin") is False and mac.icon is None  # the Mac: its bundle's icon
+
+
+def test_the_icon_file_has_every_taskbar_size():
+    from PySide6.QtGui import QGuiApplication, QIcon
+
+    from dualsense_health.ui import windows_icon
+
+    QGuiApplication.instance() or QGuiApplication([])
+    sizes = {s.width() for s in QIcon(str(windows_icon.ICON)).availableSizes()}
+    assert {16, 20, 24, 32, 40, 48, 64, 256} <= sizes
+
+
+def test_the_installed_app_uses_the_icon():
+    spec = (Path(__file__).parent.parent / "packaging" / "windows" / "DualHealth.spec").read_text(encoding="utf-8")
+    assert 'icon=str(PKG / "ui" / "assets" / "brand" / "app_icon.ico")' in spec
