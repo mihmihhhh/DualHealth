@@ -515,7 +515,8 @@ class AudioTester:
 
         def work() -> None:
             try:
-                rec = self.backend.play_and_record(buf, out_dev, in_dev, len(buf) / SR)
+                with hd_audio.audio_thread():  # Windows: WASAPI streams need COM on this thread (§73)
+                    rec = self.backend.play_and_record(buf, out_dev, in_dev, len(buf) / SR)
                 if not job.cancelled:
                     window = loudest_window(rec, SR, 0.5) if rec.ndim == 1 else _best_window(rec)
                     job.result = analyse_tone(window, SR, freq)

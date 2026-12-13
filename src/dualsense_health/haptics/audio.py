@@ -4,6 +4,7 @@ audio device; that needs the reverse-engineered BT report 0x32 (PROJECT_NOTES §
 from __future__ import annotations
 
 import sys
+from contextlib import contextmanager
 
 import numpy as np
 
@@ -13,6 +14,33 @@ try:  # optional at import time: the app still runs without an audio backend
     import sounddevice as sd
 except (ImportError, OSError):  # pragma: no cover
     sd = None
+
+
+COINIT_APARTMENTTHREADED = 0x2
+
+
+@contextmanager
+def audio_thread(platform: str = sys.platform, ole32=None):
+    """Wrap the body of any thread of ours that opens or starts an audio stream. On Windows a WASAPI stream only
+    starts on a thread with COM set up: PortAudio sets up its own threads but not ours, so starting one from a worker
+    failed with "Unanticipated host error" (the speaker → mic check, §73). Nothing happens on other systems."""
+    if platform != "win32":
+        yield
+        return
+    hr = -1
+    try:
+        if ole32 is None:
+            import ctypes
+
+            ole32 = ctypes.windll.ole32
+        hr = ole32.CoInitializeEx(None, COINIT_APARTMENTTHREADED)
+    except (OSError, AttributeError):
+        pass  # no COM: the stream fails as before and says so
+    try:
+        yield
+    finally:
+        if hr in (0, 1):  # S_OK or S_FALSE each need their CoUninitialize; a failure (mode already set) does not
+            ole32.CoUninitialize()
 
 
 # Windows lists the controller once per host API (§70). WASAPI first: 48 kHz like the controller, and full names (MME

@@ -495,3 +495,110 @@ def test_help_texts_say_only_the_dpad_moves_the_focus():
     assert "D-pad moves" in answer and "left stick" not in answer.lower()
     row = inspect.getsource(settings_page).split('"Use the controller here"', 1)[1].split("self.pad", 1)[0]
     assert "D-pad moves" in row and "stick" not in row.lower()
+
+
+# ------------------------------------------------------------------------------------------ audio threads (§73)
+class _FakeOle32:
+    def __init__(self, hr=0):
+        self.hr, self.calls = hr, []
+
+    def CoInitializeEx(self, _reserved, mode):  # noqa: N802 - the Win32 name
+        self.calls.append(("init", mode))
+        return self.hr
+
+    def CoUninitialize(self):  # noqa: N802
+        self.calls.append(("uninit",))
+
+
+def test_audio_thread_sets_up_com_on_windows_only():
+    from dualsense_health.haptics.audio import COINIT_APARTMENTTHREADED, audio_thread
+
+    ole = _FakeOle32()
+    with audio_thread("win32", ole):
+        assert ole.calls == [("init", COINIT_APARTMENTTHREADED)]
+    assert ole.calls[-1] == ("uninit",)
+    mac = _FakeOle32()
+    with audio_thread("darwin", mac):
+        pass
+    assert mac.calls == []
+
+
+def test_audio_thread_balances_com_exactly():
+    from dualsense_health.haptics.audio import audio_thread
+
+    already = _FakeOle32(hr=1)  # S_FALSE: already set up on this thread, still needs its uninit
+    with audio_thread("win32", already):
+        pass
+    assert already.calls[-1] == ("uninit",)
+    other_mode = _FakeOle32(hr=-2147417850)  # RPC_E_CHANGED_MODE: not ours to undo
+    with pytest.raises(RuntimeError), audio_thread("win32", other_mode):
+        raise RuntimeError("the stream failed")
+    assert other_mode.calls == [("init", 2)]
+
+
+def test_the_loopback_worker_runs_inside_audio_thread(monkeypatch):
+    """The speaker → mic check plays and records on a worker thread: that's where WASAPI needed COM."""
+    import contextlib
+    import threading
+
+    from dualsense_health.diagnostics import audio
+    from dualsense_health.haptics import audio as hd
+
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_audio_lights import FakeBackend, FakeHub
+
+    inside = []
+    active = threading.local()
+
+    @contextlib.contextmanager
+    def fake_audio_thread():
+        active.on = True
+        try:
+            yield
+        finally:
+            active.on = False
+
+    class Probe(FakeBackend):
+        def play_and_record(self, *a):
+            inside.append((threading.current_thread() is not threading.main_thread(), getattr(active, "on", False)))
+            return super().play_and_record(*a)
+
+    monkeypatch.setattr(hd, "audio_thread", fake_audio_thread)
+    t = audio.AudioTester(FakeHub(), Probe())
+    t.start_loopback().wait(5)
+    t.finish()
+    assert inside == [(True, True)]  # on the worker, inside the COM scope
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="real WASAPI")
+def test_a_wasapi_stream_starts_from_a_worker_thread():
+    """Silent: zeros on the first WASAPI output device found. Failed with 'Unanticipated host error' before."""
+    import threading
+
+    import numpy as np
+
+    sd = pytest.importorskip("sounddevice")
+    from dualsense_health.haptics.audio import audio_thread
+
+    apis = sd.query_hostapis()
+    outs = [i for i, d in enumerate(sd.query_devices())
+            if apis[d["hostapi"]]["name"] == "Windows WASAPI" and d["max_output_channels"] >= 2]
+    if not outs:
+        pytest.skip("no WASAPI output device on this machine")
+    d = sd.query_devices(outs[0])
+    result = []
+
+    def work():
+        try:
+            with audio_thread():  # sd.play starts a callback stream like playrec (a blocking write never failed)
+                ch = int(d["max_output_channels"])
+                sd.play(np.zeros((4800, ch), dtype=np.float32), int(d["default_samplerate"]), device=outs[0],
+                        blocking=True)
+            result.append("ok")
+        except Exception as exc:  # noqa: BLE001
+            result.append(str(exc))
+
+    th = threading.Thread(target=work)
+    th.start()
+    th.join(10)
+    assert result == ["ok"]
