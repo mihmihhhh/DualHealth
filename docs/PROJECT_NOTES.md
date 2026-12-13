@@ -3383,7 +3383,18 @@ Checked and fine: Windows display scaling never doubles the app's 4K scale (Qt r
 detected as a possible conflict (process names right); the XInput line says "not visible (normal)" with no
 translator.
 
-**Full test suite on Windows 10** (first run, started before the fixes above): SUITE_RESULT
+**Full test suite on Windows 10** (first run, on main's code before the fixes above, 14:19–15:50, **1 h 30 min**,
+while the agent also built and tested on the same PC): **706 passed, 5 failed, 10 skipped** (721).
+- `test_games_check::test_huge_folder_is_capped_and_fast`: 65 s against a 30 s limit under load; **passes alone**
+  (the known timing-sensitive one).
+- 4 × `test_view3d_release` / `test_view3d_state`: **real Windows failures in the 3D session's tests**: they read
+  the viewer's files with `read_text()` (cp1252 on Windows) and a JS file holds a UTF-8 character. All 71 pass with
+  PYTHONUTF8=1 (CI sets it, which hid this). Fix for the 3D session: `read_text(encoding="utf-8")` in
+  test_view3d_colourways / _release / _state / _studio (35 calls) and `ui/view3d/demo.py:1280`. Not edited here
+  (their files). The viewer itself reads through Qt and is fine.
+- Same class of bug in the app's own JSON reads (settings, controllers, notices): harmless for our files (json.dumps
+  writes ASCII) but a hand edit in Notepad was taken for damage; now read as UTF-8, BOM tolerated (§71).
+- The test process grew to ~4 GB over the run (many app windows in one process); fine on 32 GB, worth a look.
 
 ## 71. Windows phase, day 1 continued: packaging, background review, wording, data safety (2026-12-13)
 **Packaging (no installer yet).** `packaging/windows/DualHealth.spec` + `tools/windows/build.ps1` (PyInstaller in its

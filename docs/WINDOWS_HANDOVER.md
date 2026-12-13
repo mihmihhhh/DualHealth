@@ -266,7 +266,8 @@ Do it on **Windows 10 first** (the owner's PC), then Windows 11.
 **A. Setup**
 - [x] setup.ps1 runs. (Windows 10, §70)
 - [x] The platform check has no ✗. (§70: warnings only: libopus; SDL2 fixed)
-- [ ] Full test suite: note the pass count.
+- [x] Full test suite: note the pass count. (§70: 706 passed, 5 failed (1 timing, 4 in the 3D session's
+  tests: file encoding), 10 skipped)
 
 **B. USB**
 - [ ] Every page with live input.
