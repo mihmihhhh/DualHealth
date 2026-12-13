@@ -36,10 +36,16 @@ TS_HZ = 3_000_000
 # Bluetooth's counter wraps at 16. A jump in the controller's clock worth 16+ reports is read as 16+ lost, but only
 # if it is long: at Windows' ~690 reports/s (vs the Mac's ~66) 16 reports are 23 ms, and the controller pausing for
 # that long without losing anything is common, so short jumps can't be told apart. On the owner's PC a fresh
-# Bluetooth link logged ~150,000 "lost" a minute out of ~37,000 received (§78). The Mac's 16 reports are ~240 ms:
+# Bluetooth link logged ~150,000 "lost" a minute out of ~37,000 received (§81). The Mac's 16 reports are ~240 ms:
 # unchanged there.
 UNWRAP_MIN_TS = TS_HZ // 10  # 100 ms of controller time
 TICK_MIN_TS = TS_HZ // 2000  # 0.5 ms: no real spacing is shorter; a smaller learnt spacing would inflate every jump
+# Reports can't go missing faster than time passes: over the session the controller's clock may not run ahead of the
+# computer's by more than this. A running total, not per step: a reader that fell behind gets a backlog in one burst
+# (the Mac's throttled tracker, §31), so ONE step's computer time says nothing; the totals still agree.
+AHEAD_SLACK_S = 0.1
+AHEAD_CREDIT_S = 1.0  # a long quiet spell on the computer's side can excuse at most this much controller time
+AHEAD_DECAY = 0.999  # per report: two clocks' tiny rate difference never piles up over hours
 CHATTER_S = 0.015
 IMPOSSIBLE_S = 0.005
 STILL_RANGE = 12  # gyro counts of change within 0.2 s; resting ≤ 4, holding ≥ 95 (measured)
@@ -140,6 +146,7 @@ class HealthRecorder:
         self._next_motion = self._next_slow = 0.0
         self._bt_tick = 0.0  # usual controller-clock spacing between Bluetooth reports (learnt)
         self._wall = 0.0  # the computer's time at the previous report
+        self._ahead = 0.0  # how far the controller's clock has run ahead of the computer's, in seconds (decaying)
         self._motion_n = self._slow_n = 0
         self._backlog: list[tuple] = []  # writes that failed (database busy/locked, disk full): retried later
         self.write_errors = 0
@@ -158,7 +165,7 @@ class HealthRecorder:
         if self._seq is not None:
             gap = (seq - self._seq) & mask
             if mask == 0x0F:
-                gap = self._bt_unwrap(gap, dt, wall - self._wall)
+                gap = self._bt_step(gap, dt, wall - self._wall)
             if gap > 1:
                 m.dropped += gap - 1
         self._seq = seq
@@ -203,7 +210,22 @@ class HealthRecorder:
             self._slow_n = n
             self._slow(r, off, t, now if now is not None else time.time())
 
-    def _bt_unwrap(self, gap: int, dt: int, wall_s: float = 1e9) -> int:
+    def _bt_step(self, gap: int, dt: int, wall_s: float) -> int:
+        """One Bluetooth step: unwrap the counter only if the running clock totals agree (AHEAD_SLACK_S)."""
+        if dt >= 5 * TS_HZ:  # a reconnect: start the totals afresh
+            self._ahead = 0.0
+            return self._bt_unwrap(gap, dt)
+        base = self._ahead * AHEAD_DECAY - wall_s
+        believed = base + dt / TS_HZ
+        trust = believed <= AHEAD_SLACK_S
+        out = self._bt_unwrap(gap, dt, trust)
+        # a jump we didn't believe counts as one ordinary step, so it can't keep blocking real losses later
+        step = dt / TS_HZ if trust or out != gap or self._bt_tick <= 0 or dt / self._bt_tick <= 15.5 else \
+            self._bt_tick / TS_HZ
+        self._ahead = max(base + step, -AHEAD_CREDIT_S)
+        return out
+
+    def _bt_unwrap(self, gap: int, dt: int, trust: bool = True) -> int:
         """The Bluetooth counter only counts to 16, so losing 16 reports in a row looked like losing none. The
         controller's clock says how much time really passed: with the usual spacing between reports learnt from
         clean steps, a jump worth 16+ reports is unwrapped (gap + 16k). Unknown spacing, or a reconnect-sized jump
@@ -211,9 +233,9 @@ class HealthRecorder:
         tick = self._bt_tick
         if gap == 1 and TICK_MIN_TS <= dt < TS_HZ // 10:
             self._bt_tick = dt if tick == 0.0 else tick + (dt - tick) / 32  # slow average: one late report can't skew
-        elif tick > 0 and UNWRAP_MIN_TS <= dt < 5 * TS_HZ and dt <= (wall_s + 0.05) * TS_HZ * 1.5:
-            # …and only when the computer's own clock agrees that much time passed: reports can't go missing faster
-            # than time passes (a controller clock that jumps about, as on a fresh link, can't invent losses)
+        elif tick > 0 and UNWRAP_MIN_TS <= dt < 5 * TS_HZ and trust:
+            # …and only when the computer's clock agrees that much time passed (_bt_step): a controller clock that
+            # jumps about, as on a fresh link, can't invent losses
             est = dt / tick
             if est > 15.5:
                 gap += 16 * round((est - gap) / 16)

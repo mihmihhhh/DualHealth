@@ -304,10 +304,10 @@ def _bt_feeder(store, rate_tick=BT_TICK):
         for _ in range(n):
             st["seq"] = (st["seq"] + 1 + skip) & 0x0F
             st["ts"] = (st["ts"] + rate_tick * (1 + skip)) & 0xFFFFFFFF
-            skip = 0
+            was_skip, skip = skip, 0
             usb = encode_usb(v or RawInput(gyro=(3, -2, 1)), 1, st["ts"])  # the common counter stays 1 over BT
             raw = bytes([0x31, st["seq"] << 4]) + usb[1:] + bytes(78 - 1 - len(usb))
-            st["now"] += 0.015
+            st["now"] += rate_tick * (1 + was_skip) / 3_000_000  # the computer's time passes during a loss too
             rec.feed(raw[:78], 2, now=st["now"])
 
     return rec, feed, RawInput
@@ -625,7 +625,7 @@ def test_leaving_triggers_switches_effects_off(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("transport", ["BLUETOOTH", "USB"])
 def test_undo_over_bluetooth_says_what_to_do_when_the_controller_stays_away(tmp_path, monkeypatch, transport):
-    """Owner's PC (§78): Undo restarted the controller over Bluetooth and it reconnected to the Mac it was also
+    """Owner's PC (§81): Undo restarted the controller over Bluetooth and it reconnected to the Mac it was also
     paired with; the card said "Restarting the controller…" forever. Over Bluetooth it now says what to do after
     NOT_BACK_MS, and still finishes normally when the controller comes back. USB keeps the plain wait."""
     pytest.importorskip("PySide6")

@@ -426,7 +426,7 @@ def test_separate_knocks_are_separate_events(store):
     assert len(kinds(rec, "impact")) == 3
 
 
-# ------------------------------------------------------------------------------------------ Bluetooth lost count (§78)
+# ------------------------------------------------------------------------------------------ Bluetooth lost count (§81)
 class BtFeeder:
     """Bluetooth 0x31 reports: the 4-bit counter in the header's high nibble, the controller clock in the body."""
 
@@ -453,7 +453,7 @@ FAST = 3738  # Windows' Bluetooth spacing on the owner's PC: 1.25 ms of controll
 
 def test_fast_bluetooth_pauses_are_not_counted_as_lost(store):
     """~690/s with the controller now and then pausing 20–28 ms between two consecutive reports (nothing lost): the
-    old unwrap called each pause 16 lost; History showed ~150,000 lost a minute out of ~37,000 (§78)."""
+    old unwrap called each pause 16 lost; History showed ~150,000 lost a minute out of ~37,000 (§81)."""
     rec, f = _bt_link(store)
     for i in range(20000):
         f.send(FAST * 20 if i % 50 == 49 else FAST)  # a 25 ms pause every 50 reports
@@ -499,3 +499,21 @@ def test_a_controller_clock_jump_the_computer_did_not_see_is_not_lost(store):
         step = FAST * 200 if i % 40 == 39 else FAST  # a 250 ms leap in the controller clock every 40 reports
         f.send(step, wall_s=FAST / 3_000_000)  # ...but on the computer only 1.25 ms passed
     assert rec.m.dropped == 0
+
+
+def test_a_backlog_read_in_one_burst_still_counts_its_losses(store):
+    """The Mac's throttled tracker (§31): the computer reads late, then a whole backlog at once, with a real loss of
+    32 reports inside it. One step's computer time is ~0, but the totals agree: still counted."""
+    rec, f = _bt_link(store)
+    mac = 45_000
+    for _ in range(300):
+        f.send(mac)
+    f.send(mac, wall_s=1.0)  # the reader stalled 1 s: the first late report
+    for _ in range(20):
+        f.send(mac, wall_s=0.0)  # then the backlog, all at once
+    f.send(mac * 33, lost=32, wall_s=0.0)  # a loss inside the backlog
+    for _ in range(20):
+        f.send(mac, wall_s=0.0)
+    for _ in range(100):
+        f.send(mac)
+    assert rec.m.dropped == 32
