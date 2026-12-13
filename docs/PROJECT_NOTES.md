@@ -3742,6 +3742,10 @@ Bluetooth, USB audio otherwise. The Checkup uses classic rumble only: unaffected
 notes heard by the owner; 89 audio reports, 0 late, slowest write 0.7 ms; light and speaker restored, reporting
 normally after (longest gap 32 ms).
 
+**Hands-on inputs over Bluetooth** (owner pressing, raw reports logged): all 15 buttons incl. PS, mute, touchpad
+click, L3/R3; D-pad N/E/S/W; L2 and R2 to 255; sticks 0–255 on every axis (right X peaked at 251); touch across
+x 20–1900, y 23–982 with two fingers. Same as USB.
+
 **Classic rumble latch:** a normal close stops the motors at once (3.4 mg after). A crash (no cleanup) leaves them
 buzzing, and the controller stops them by itself **~5 s** after the last report (380 mg until 4.2 s, 4 mg from
 6.2 s). Nothing stays latched.
