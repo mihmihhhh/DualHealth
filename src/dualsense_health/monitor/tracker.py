@@ -28,7 +28,7 @@ from ..protocol.constants import (
 )
 from ..protocol.feature import parse_mac
 from ..storage.history import HistoryStore
-from . import lease, settings
+from . import lease, power, settings
 
 IDLE_POLL_S = 3.0
 CHECK_S = 1.0  # how often to re-read the on/off setting and the app lease
@@ -173,4 +173,5 @@ def main(argv: list[str] | None = None) -> None:
         os.environ["DSH_DATA_DIR"] = args[args.index("--data-dir") + 1]
     if not settings.load()["background_tracking"] or not claim_single_instance():
         return
+    power.opt_out_of_throttling()  # Windows: no efficiency-mode throttling of the reads (no-op elsewhere)
     Tracker().run()

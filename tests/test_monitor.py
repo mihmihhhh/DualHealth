@@ -253,3 +253,58 @@ def test_lease_counts_its_own_lock_only_when_asked(data):
         assert lease.app_is_open(include_self=True) is True
     finally:
         lease.app_releases()
+
+
+# ------------------------------------------------------------------------------------------ power throttling (§71)
+class _FakeKernel32:
+    def __init__(self, ok=1):
+        self.ok, self.calls = ok, []
+
+    def GetCurrentProcess(self):  # noqa: N802 - the Win32 name
+        return -1
+
+    def SetProcessInformation(self, handle, cls, state, size):  # noqa: N802
+        s = state._obj
+        self.calls.append((handle, cls, s.Version, s.ControlMask, s.StateMask, size))
+        return self.ok
+
+
+def test_tracker_opts_out_of_execution_speed_throttling(monkeypatch):
+    from dualsense_health.monitor import power
+
+    monkeypatch.delenv("DSH_ALLOW_THROTTLING", raising=False)
+    k = _FakeKernel32()
+    assert power.opt_out_of_throttling(k, platform="win32") is True
+    assert k.calls == [(-1, power.PROCESS_POWER_THROTTLING, 1, power.PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0, 12)]
+
+
+def test_throttling_opt_out_is_guarded(monkeypatch):
+    from dualsense_health.monitor import power
+
+    monkeypatch.delenv("DSH_ALLOW_THROTTLING", raising=False)
+    k = _FakeKernel32()
+    assert power.opt_out_of_throttling(k, platform="darwin") is False and not k.calls  # Windows only
+    assert power.opt_out_of_throttling(_FakeKernel32(ok=0), platform="win32") is False  # old Windows says no
+    monkeypatch.setenv("DSH_ALLOW_THROTTLING", "1")  # the 7D comparison run
+    assert power.opt_out_of_throttling(k, platform="win32") is False and not k.calls
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the real Windows call")
+def test_throttling_opt_out_real_call(monkeypatch):
+    from dualsense_health.monitor import power
+
+    monkeypatch.delenv("DSH_ALLOW_THROTTLING", raising=False)
+    assert power.opt_out_of_throttling() is True  # Windows 10 1709+ / 11 accept it
+
+
+def test_tracker_main_opts_out_before_running(data, monkeypatch):
+    from dualsense_health.monitor import power, settings, tracker
+
+    settings.save("background_tracking", True)
+    order = []
+    monkeypatch.setattr(tracker, "claim_single_instance", lambda: True)
+    monkeypatch.setattr(power, "opt_out_of_throttling", lambda: order.append("opt-out"))
+    monkeypatch.setattr(tracker.Tracker, "__init__", lambda self: None)
+    monkeypatch.setattr(tracker.Tracker, "run", lambda self: order.append("run"))
+    tracker.main([])
+    assert order == ["opt-out", "run"]
