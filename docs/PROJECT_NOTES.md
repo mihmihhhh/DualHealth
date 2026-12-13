@@ -3782,3 +3782,15 @@ buzzing, and the controller stops them by itself **~5 s** after the last report 
   range 101 % both. **Kept** (owner): saved, restarted, values read back (LX 1996 LY 2076 RX 1993 RY 2074; edges
   LL 557 LT 673 RL 542 RT 723 LR 3492 LB 3473 RR 3458 RB 3473), range check good, hands-off Checkup ×3 grade A,
   both sticks "centred".
+
+### Windows picks the controller as a sound device (owner, 2026-12-13)
+"Windows assumed it's a sound output right after connecting." The Kernel-PnP log shows why: plugged into a USB port
+Windows hadn't seen it on, the controller gets **new** sound devices (10 s after the plug), and Windows then made it
+the default **microphone** and **calls speaker** (Core Audio read: speaker Realtek, microphone / calls speaker / calls
+microphone = DualSense). Two changes, never touching Windows' settings:
+- **The app's own sounds can't end up on the controller.** `sound.mixer.pick_output` already skipped the controller,
+  but its fallback took the first output, "Microsoft Sound Mapper", which plays on Windows' default, i.e. the
+  controller when Windows picked it. Aliases (Sound Mapper, Primary Sound Driver) are now skipped.
+- **The app says so**, once, 15 s after a USB connect (`diagnostics/windows_audio.py`, read-only Core Audio via
+  ctypes): "Windows made the controller your PC's microphone. If you didn't mean that, change it in Windows' Sound
+  settings." Again only if Windows' choice changes. Seen in the real app.
