@@ -3794,3 +3794,22 @@ microphone = DualSense). Two changes, never touching Windows' settings:
 - **The app says so**, once, 15 s after a USB connect (`diagnostics/windows_audio.py`, read-only Core Audio via
   ctypes): "Windows made the controller your PC's microphone. If you didn't mean that, change it in Windows' Sound
   settings." Again only if Windows' choice changes. Seen in the real app.
+
+### Bluetooth reconnect: one stored computer, saved only by a normal power-off (owner, 2026-12-13)
+Owner: "Windows shows it as paired but PS only blinks; the only fix is remove device and pair again." Feature 0x09
+holds the controller's MAC (bytes 1–6), its class (7–9, 0x002508 gamepad) and **the one computer it reconnects to**
+(bytes 10–15, little-endian). Read after the problem: `1C:F6:4C:49:1A:65`, not this PC (`8C:88:2B:44:E2:86`), i.e.
+the Mac. Re-paired → 0x09 = this PC; held PS 10 s (normal off) + PS → reconnected by itself; then Undo's restart
+over Bluetooth → dropped (HidBth "went out of range", 20:20:09) and came back by itself, streaming ~650/s.
+**Cause:** a fresh pairing is only stored at a normal power-off; our restart before that loses it and the controller
+falls back to the previous computer (twice today). Windows lists it as "paired" (Windows remembers it; only "Remove
+device" is offered because the controller starts the connection). Undo stays a restart (works with a stored
+pairing). Wording: pairing steps gain "4. Turn it off once (hold PS 10 seconds), then press PS" and "reconnects only
+to the last computer it was paired with"; the Undo hint covers the blinking case.
+
+**Will games see it? (Windows, Bluetooth, Steam closed):** input device good; SDL "recognised as a PS5 controller"
+with touchpad and motion (SDL 2.32.10); XInput "not visible (normal)" with the translator tip. Live button test and
+the Steam-open pass: checklist F.
+**Translator:** not built. Researched in §45/§46 (ViGEmBus is retired but still installs; `vgamepad` drives it);
+deferred by the owner until after the checklist. The FAQ now asks "Does it work with Steam Input, DSX or DS4Windows?
+Yes…" (side by side, not a replacement).
