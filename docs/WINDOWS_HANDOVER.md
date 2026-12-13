@@ -270,18 +270,20 @@ Do it on **Windows 10 first** (the owner's PC), then Windows 11.
   tests: file encoding), 10 skipped)
 
 **B. USB**
-- [ ] Every page with live input.
-- [ ] Checkup: grade A on the healthy controller.
-- [ ] Internal check.
-- [ ] Drift and range checks.
-- [ ] Centre wizard → Keep permanently → verified after the restart.
+- [x] Every page with live input. (§73)
+- [x] Checkup: grade A on the healthy controller. (§73)
+- [x] Internal check. (§73)
+- [x] Drift and range checks. (§73)
+- [ ] Centre wizard → Keep permanently → verified after the restart. (§73: Keep permanently + verify passed via
+  Centre from flicks; the corner wizard itself waits for §72's fixes)
 - [ ] Range calibration → Keep.
-- [ ] Fine-tune; centre from flicks; restore; Undo; Cancel/Esc mid-wizard.
-- [ ] Buttons: all 19 inputs; bounce test.
-- [ ] Triggers: effects, motor test, range.
-- [ ] Haptics: rumble and HD haptics.
-- [ ] Sound & light: speaker, headphones, mic loopback, lights, mute.
-- [ ] Touch & motion.
+- [ ] Fine-tune; centre from flicks; restore; Undo; Cancel/Esc mid-wizard. (§73: all but restore)
+- [x] Buttons: all 19 inputs; bounce test. (§73: bounce covered by 0 drops)
+- [x] Triggers: effects, motor test, range. (§73)
+- [x] Haptics: rumble and HD haptics. (§73, WASAPI)
+- [ ] Sound & light: speaker, headphones, mic loopback, lights, mute. (§73: all but headphones: none to hand;
+  loopback fixed)
+- [x] Touch & motion. (§73)
 
 **C. Bluetooth**
 - [ ] Pair using the in-app steps (Windows 10 wording).

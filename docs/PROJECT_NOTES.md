@@ -3446,3 +3446,56 @@ guard, UTF-8 output, the graceful stop wait, the 48 kHz audio check. Provably un
 audio device order, the 4K restart (execv), the Mac's mic / game-folder / table texts. Changed on the Mac on purpose
 (owner): SDL bundled first (verify on the Mac), shortcut text ⌘, Cross/Circle words, the watchdog, the Windows
 columns' "to be measured".
+
+## 73. Windows 10, USB parity (checklist 7B, owner's controller, 2026-12-13)
+(§72 is the Mac session's hands-on feedback fixes.) Owner's white CFI-ZCT1W on the cable, Steam and DSX fully
+closed, everything run **as the owner's normal user** (checked: not elevated; started through Explorer from the
+agent's elevated terminal). The hands-off checks were run by the agent: the real app driven from a script, or the
+headless tools; the owner did the hands-on parts in the app.
+
+| | Windows 10 | Mac (§28.3, §31, §47, §64, §27) |
+|---|---|---|
+| Input reports (History minutes) | **15 009–15 036 / min = 250/s, 0 dropped** in every minute (~12 min) | 15 010 / min, 0 dropped |
+| Report timing (internal check) | every 4.05 ms ± 0.11, 0 % lost | 4.05 ms ± 0.11 |
+| Command response | **9.3–9.5 ms** (3 runs) | 11.3–11.8 ms |
+| Internal check | all healthy, 3/3; motion 1.04 g, gyro offset 0.04 °/s | all healthy |
+| Checkup, hands-off | **grade A**, 6.4 s, outputs restored (2/2) | A, ~6.5 s |
+| Sticks at rest / drift | L 129·129, R 128·127; drift 1.6 % / 1.8 % "good", jitter 0 | L 128·129 |
+| Range / full travel | 0–255 on all four axes; Range · good both | same |
+| Buttons | **all 19**, PS too (Game Bar didn't take it) | all 19 |
+| Triggers | 255 both; motors 9/9 positions each | 9/9 |
+| Touch | covered 100 %, two fingers, click | — |
+| Motion / steadiness | good / good (hand-held: needed a second try) | — |
+| Quick fine-tune | 1.6 → 0.0 %, 1.8 → 0.0 %, "Temporary" | same flow |
+| Undo / Esc mid-wizard (controller restart) | off USB in 0.05 s, **back in 2.2 s**, saved calibration back (drift re-measured 1.6/1.8 %) | ~2 s |
+| Esc while measuring | "Cancelled. Nothing was changed.", no restart | same |
+| Centre from flicks → **Keep permanently** (owner's choice) | L 1.6 → 0.0 %, R 1.2 → 0.1 %, **"Saved + verified"** after the restart | verified (§46) |
+| Rumble (IMU) | L 182–197, R 182–227 mg, rest 3–8 mg | 118–159 mg per side, rest ≈ 4 |
+| **HD haptics, WASAPI 48 kHz (#15)** | **L 19–28 / R 55–60 mg**, "HD haptics respond" | ≈ 14 / 58–62 mg |
+| Lights, mute LED, mute switch | all steps accepted and restored; status bit follows mic mute | same |
+| Speaker | chime heard by the owner | heard |
+| **Speaker → mic loopback** | **1000 Hz exact, SNR 67 / 56 / 59 dB** (first real numbers on any system) | never measured (mic permission) |
+| Headphones | **untested: no wired headphones** | — |
+
+Not done yet: the 4-corner wizard → Keep and range calibration → Keep (waiting for §72's wizard fixes), and
+headphones. Covered by measurement instead of by hand (owner): trigger effects (same output report as the motor
+test), the bounce test (app logic on reports that arrive with 0 drops).
+
+**Bug found and fixed: the speaker → mic check failed on Windows** ("Unanticipated host error", with a stale
+"WDM-KS" message). The loopback plays and records on a worker thread; a WASAPI *callback* stream (sd.play, playrec)
+only starts on a thread with COM initialised, and PortAudio does that only for its own threads. Reproduced silently
+(volume 0): fails on a worker, starts after CoInitializeEx; a blocking-write stream did not fail, nor MME. Fix:
+`haptics.audio.audio_thread()` around the worker's audio (COM set up and balanced; no-op elsewhere). The app's own
+sounds (MME, PC speakers) and HD haptics (main thread) were not affected. **Rule for new code:** any thread of ours
+that starts audio runs inside `audio_thread()`.
+
+**Also found:**
+- A hand-held "hands-off" check can come out wrong: one haptics run gave "HD haptics weak" because the resting
+  measurement read 17 mg (the controller wasn't still). Part of the gaps list behind §72.
+- `sounddevice`'s callback sets the shape of a NumPy array, which NumPy 2.5 deprecates: harmless warnings in tests
+  today; a future NumPy could break it (watch sounddevice updates).
+- Status chips (`ui/design.py` Chip) become top-level windows for a moment when created without a parent; Windows
+  logs "Unable to set geometry … ChipClassWindow" four times at start-up. Not yet fixed (owner told).
+- The platform check's 262/s counts the reports already waiting in the buffer; the real rate is 250/s.
+- Windows-only fixes from this session: §70, §71 and above. Mac suite on the branch: 778 passed; the one real
+  failure (ULONG is 8 bytes on macOS) fixed with fixed-size fields.
