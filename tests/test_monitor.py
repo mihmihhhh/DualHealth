@@ -176,3 +176,73 @@ def test_second_tracker_exits_while_one_runs(data):
 
     assert claim_single_instance() is True  # stale pid: this one takes over
     assert control.pidfile().read_text() == str(os.getpid())
+
+
+# ------------------------------------------------------------------------------------------ graceful stop (§70)
+POLITE = """import pathlib, sys, time
+from dualsense_health.monitor import settings
+while settings.load()["background_tracking"]:
+    time.sleep(0.2)
+time.sleep(0.3)  # saving the last minute
+pathlib.Path(sys.argv[1]).write_text("saved")
+"""
+
+
+def _fake_tracker(monkeypatch, data, script: str, *args: str):
+    from dualsense_health.monitor import autostart, control, settings
+
+    settings.save("background_tracking", True)
+    monkeypatch.setattr(autostart, "disable", lambda: None)  # never touch the real login item
+    child = subprocess.Popen([sys.executable, "-c", script, *args], env={**os.environ, "DSH_DATA_DIR": str(data)})
+    monkeypatch.setattr(control, "running_pid", lambda: child.pid)
+    return control, child
+
+
+def test_stop_lets_a_working_tracker_save_and_exit(data, monkeypatch):
+    """Windows' terminate() kills on the spot: a tracker holding the controller must be let to save its minute."""
+    marker = data / "saved.txt"
+    control, child = _fake_tracker(monkeypatch, data, POLITE, str(marker))
+    try:
+        control.stop()
+        assert child.wait(timeout=5) == 0  # exited by itself, not terminated
+        assert marker.read_text() == "saved"
+    finally:
+        child.kill()
+
+
+def test_stop_from_the_open_app_does_not_wait(data, monkeypatch):
+    """The app holds the controller, so the tracker is idle: end it at once, the window must not freeze."""
+    import time
+
+    from dualsense_health.monitor import lease
+
+    control, child = _fake_tracker(monkeypatch, data, "import time; time.sleep(60)")
+    lease.app_claims()
+    try:
+        t0 = time.monotonic()
+        control.stop()
+        assert time.monotonic() - t0 < 2.0
+        assert child.poll() is not None
+    finally:
+        lease.app_releases()
+        child.kill()
+
+
+def test_stop_ends_a_tracker_that_never_exits(data, monkeypatch):
+    control, child = _fake_tracker(monkeypatch, data, "import time; time.sleep(60)")
+    try:
+        control.stop(grace_s=0.5)
+        assert child.poll() is not None
+    finally:
+        child.kill()
+
+
+def test_lease_counts_its_own_lock_only_when_asked(data):
+    from dualsense_health.monitor import lease
+
+    lease.app_claims()
+    try:
+        assert lease.app_is_open() is False  # the tracker's view: its own pid is never "the app"
+        assert lease.app_is_open(include_self=True) is True
+    finally:
+        lease.app_releases()

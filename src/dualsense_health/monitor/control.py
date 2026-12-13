@@ -9,7 +9,9 @@ import sys
 import psutil
 
 from ..storage.paths import data_dir
-from . import autostart, settings
+from . import autostart, lease, settings
+
+GRACE_S = 4.0  # the tracker re-reads the setting every second, saves its minute and exits
 
 
 def pidfile():
@@ -46,16 +48,27 @@ def start() -> int:
     return p.pid
 
 
-def stop() -> None:
+def stop(grace_s: float = GRACE_S) -> None:
+    """Switch tracking off. A tracker holding the controller gets `grace_s` to save its last minute and exit by
+    itself: on Windows terminate() is TerminateProcess, which kills it on the spot and loses that minute. While an
+    app window is open the tracker is idle (the app holds the controller) with nothing to save, so it ends at once
+    and the window never waits."""
     settings.save("background_tracking", False)  # the tracker sees this and exits by itself
     autostart.disable()
     pid = running_pid()
-    if pid:
-        try:
-            proc = psutil.Process(pid)
-            proc.terminate()
-            proc.wait(timeout=3)  # also reaps it, so no zombie is left behind if we started it
-        except psutil.TimeoutExpired:
-            proc.kill()
-        except psutil.Error:
-            pass
+    if not pid:
+        return
+    try:
+        proc = psutil.Process(pid)
+        if grace_s > 0 and not lease.app_is_open(include_self=True):
+            try:
+                proc.wait(timeout=grace_s)
+                return
+            except psutil.TimeoutExpired:
+                pass
+        proc.terminate()
+        proc.wait(timeout=3)  # also reaps it, so no zombie is left behind if we started it
+    except psutil.TimeoutExpired:
+        proc.kill()
+    except psutil.Error:
+        pass
