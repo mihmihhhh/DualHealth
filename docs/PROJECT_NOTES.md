@@ -3738,6 +3738,10 @@ there is none, so nothing moved and it said "HD haptics weak" (4 / 6 mg = restin
 snapshot, so the Mac had it too. Now `_check_hd()` uses the pattern buttons' `BtHapticsPlayer` (report 0x32) on
 Bluetooth, USB audio otherwise. The Checkup uses classic rumble only: unaffected.
 
+**Speaker over Bluetooth** (`tools/bt_speaker_demo.py`, standard format, libopus 1.6.1 from `native/`): three soft
+notes heard by the owner; 89 audio reports, 0 late, slowest write 0.7 ms; light and speaker restored, reporting
+normally after (longest gap 32 ms).
+
 **Classic rumble latch:** a normal close stops the motors at once (3.4 mg after). A crash (no cleanup) leaves them
 buzzing, and the controller stops them by itself **~5 s** after the last report (380 mg until 4.2 s, 4 mg from
 6.2 s). Nothing stays latched.

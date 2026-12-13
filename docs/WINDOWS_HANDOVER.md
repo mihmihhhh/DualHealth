@@ -290,7 +290,7 @@ Do it on **Windows 10 first** (the owner's PC), then Windows 11.
 - [x] Report rate (compare with the Mac's ~66/s). (§78: ~690/s, 0 lost)
 - [ ] Everything in B that is ✅ for BT in section 4.
 - [x] HD haptics over BT: % of reports skipped. (§78: 0 %; the check's HD step fixed)
-- [ ] BT speaker (standard 0x39 first). **Never run the GREEN variant of `tools/bt_speaker_light.py`** (it jammed
+- [x] BT speaker (standard 0x39 first). (§78: heard; 89 reports, 0 late) **Never run the GREEN variant of `tools/bt_speaker_light.py`** (it jammed
   the controller until the reset hole, §51).
 - [x] Classic rumble latch: does the app leave the pad latched? (§78: no; a crash buzzes ~5 s)
 - [ ] Range calibration over BT (new).
