@@ -388,6 +388,12 @@ class TriggersPage(QWidget):
                                 f"{r.presses} full press(es), {r.gaps} skipped value(s)."
                                 + (f"\n{diag.line()}" if diag.cause is cz.Cause.HARDWARE else ""))
             u["verdict"].setToolTip(u["detail"].text())  # the numbers live here, not on the main line (P2-13)
+            if r.presses:  # pressed at least once: a result (never pressed is a retest, not a finding)
+                from ...health import issues
+
+                issues.report_result(self.hub, f"trigger:{side}:range", r.verdict.value,
+                                     f"{side.upper()} doesn't travel fully" if r.verdict.value != "good"
+                                     else f"{side.upper()} travels fully", u["detail"].text(), "triggers_test")
         self._say("")
 
     def hideEvent(self, e) -> None:  # noqa: N802
@@ -487,6 +493,11 @@ class TriggersPage(QWidget):
             text = r.summary() + (f"\n{diag.line()}" if diag.cause is cz.Cause.HARDWARE else "")
             u["mdetail"].setText(text)
             u["mverdict"].setToolTip(text)
+            from ...health import issues
+
+            issues.report_result(self.hub, f"trigger:{side}:motor", r.verdict.value,
+                                 f"{side.upper()} trigger motor is weak" if r.verdict.value != "good"
+                                 else f"{side.upper()} trigger motor works", text, "triggers_test")
             if r.verdict.value != "good":
                 reasons.append(_plain_motor(r))
         self._say(why(reasons))  # why it isn't good, on the page (was tooltip only)

@@ -290,6 +290,9 @@ class CheckupRunner(QObject):
                 store.close()
         except Exception:  # noqa: BLE001 - the result still shows even if it can't be saved
             pass
+        from ..health import issues
+
+        issues.report_found(self.hub, issues.from_checkup(result.to_dict()), "checkup")  # known issues (never raises)
         self.finished.emit(result)
 
     def _fail(self, message: str) -> None:

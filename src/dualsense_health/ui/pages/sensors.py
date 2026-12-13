@@ -299,6 +299,11 @@ class SensorsPage(QWidget):
             verdict = "good" if j < 4 else "watch" if j < 10 else "bad"
             self._result(self.jitter_result, verdict, "Steadiness · " + RESULT_WORDS[verdict],
                          f"The finger wandered {j:.1f} px while held still.")  # the unit lives in the tooltip (P2-13)
+            from ...health import issues
+
+            issues.report_result(self.hub, "touch:steadiness", verdict,
+                                 "Touchpad reads a still finger steadily" if verdict == "good"
+                                 else "Touchpad reading wanders", f"{j:.1f} px while held still", "touch_motion_test")
             return
         cal = self.hub.info.calibration if self.hub.info else None
         if not cal or not samples:
@@ -314,4 +319,10 @@ class SensorsPage(QWidget):
         else:
             plain = "The motion sensors drift while the controller is still. Gyro aiming may wander."
         set_prose(self.motion_detail, plain)
+        if not r.moved:  # a moved controller is a retest, not a finding
+            from ...health import issues
+
+            issues.report_result(self.hub, "motion:sensors", r.verdict.value,
+                                 "Motion sensors steady" if r.verdict.value == "good" else "Motion sensors drift",
+                                 r.summary(), "touch_motion_test")
         self.motion_detail.setToolTip(r.summary())  # gyro drift, noise and gravity in numbers, for those who ask

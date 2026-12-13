@@ -316,6 +316,12 @@ class ButtonsPage(QWidget):
             plain += " Cleaning the contact can help; a worn one needs replacing."
         self._detail(plain)
         self.bounce_result.setToolTip(text)  # the tap counts, for those who want them (UX audit P2-13)
+        if verdict != "watch":  # "watch" here means "retest", not a finding: only a clear result goes on record
+            from ...health import issues
+
+            issues.report_result(self.hub, f"button:{key}:bounce", verdict,
+                                 f"{name} is bouncing" if verdict == "bad" else f"{name} clean in the bounce test",
+                                 text, "buttons_test")
 
     def _detail(self, text: str) -> None:
         """The explanation under the verdict gets the height it needs; the controller drawing above gives way

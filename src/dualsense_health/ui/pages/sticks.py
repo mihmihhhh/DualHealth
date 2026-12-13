@@ -530,6 +530,7 @@ class SticksPage(QWidget):
             c["rest"].setToolTip(detail)
             c["rest_d"].setText(detail)
             c["plot"].trail = pts
+            self._record_rest(side, r, off, detail)
             if r.verdict.value != "good" and not r.touched:
                 reasons.append(r.summary(side.capitalize() + " stick"))
             elif off and not r.touched:
@@ -544,6 +545,23 @@ class SticksPage(QWidget):
         self._cards_enabled(True)
         self._unpark()
         self._sync_actions()
+
+    def _record_rest(self, side: str, r, off: bool, detail: str) -> None:
+        """The drift check's result on the controller's known-issues record (health/issues.py). A moved
+        controller is a retest, not a finding."""
+        from ...health import issues
+
+        if r.touched:
+            return
+        name = side.capitalize()
+        if r.stuck:
+            issues.report_problem(self.hub, f"stick:{side}:sensor", "bad", f"{name} stick sensor not responding",
+                                  detail, "sticks_test")
+            return
+        verdict = "watch" if off and r.verdict.value == "good" else r.verdict.value
+        title = (f"{name} stick rests off centre" if verdict != "good" and off else
+                 f"{name} stick drifts" if verdict != "good" else f"{name} stick centred and steady")
+        issues.report_result(self.hub, f"stick:{side}:drift", verdict, title, detail, "sticks_test")
 
     # ------------------------------------------------------------------------------------- range
     def toggle_circ(self) -> None:
@@ -583,6 +601,13 @@ class SticksPage(QWidget):
                       + (f"\n{diag.line()}" if diag.cause is not cz.Cause.NONE else ""))
             c["circ"].setToolTip(detail)
             c["circ_d"].setText(detail)
+            if r.coverage_pct >= COVER_MIN:  # a finished circle is a result; an unfinished one only says "retest"
+                from ...health import issues
+
+                name = side.capitalize()
+                issues.report_result(self.hub, f"stick:{side}:range", r.verdict.value,
+                                     f"{name} stick doesn't reach the edge" if r.verdict.value != "good"
+                                     else f"{name} stick reaches the edge", detail, "sticks_test")
         if short:
             self.say.say(f"Circle the whole edge, then check again.   {'  ·  '.join(short)}")
 

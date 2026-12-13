@@ -551,6 +551,12 @@ class HapticsPage(QWidget):
             diags.append(cz.for_actuator(r))  # hardware or not (§53)
             self._set_result(side, r.verdict.value, f"{side.capitalize()} · " + RESULT_WORDS[r.verdict.value],
                              r.summary())
+            from ...health import issues
+
+            issues.report_result(self.hub, f"haptics:{side}", r.verdict.value,
+                                 f"{side.capitalize()} motor is weak" if r.verdict.value == "watch" else
+                                 f"{side.capitalize()} motor didn't buzz" if r.verdict.value == "bad" else
+                                 f"{side.capitalize()} motor buzzes clearly", r.summary(), "haptics_test")
             if r.verdict.value != "good":
                 reasons.append(_plain_actuator(r))
                 worst = "bad" if r.verdict.value == "bad" else worst if worst == "bad" else "watch"
@@ -562,6 +568,11 @@ class HapticsPage(QWidget):
             hd_ok = all(v > rest_mg * 2.2 for v in hd.values())
             numbers.append(f"HD {hd['left']:.0f} / {hd['right']:.0f} mg")
             self.hd_chip.set("HD haptics respond" if hd_ok else "HD haptics weak", "good" if hd_ok else "watch")
+            from ...health import issues
+
+            issues.report_result(self.hub, "haptics:hd", "good" if hd_ok else "watch",
+                                 "HD haptics respond" if hd_ok else "HD haptics weak",
+                                 f"HD {hd['left']:.0f} / {hd['right']:.0f} mg", "haptics_test")
         numbers.append(f"resting {vibration_mg(rest):.0f} mg")
         hw = any(d.cause is cz.Cause.HARDWARE for d in diags)
         plain = {"good": "Both sides buzz clearly.", "watch": "At least one side is weaker than it should be.",

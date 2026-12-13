@@ -603,6 +603,12 @@ class CalibrateCard(Card):
                 calibration_log.update_last(self.hub.info.mac, verified_after_restart=ok, rest_after=data)
             except OSError:
                 pass
+        if ok:  # a kept, verified calibration resolves the drift issues; new evidence after it reopens them
+            from ...health import issues
+
+            for side in ("left", "right"):
+                issues.report_pass(self.hub, f"stick:{side}:drift", "calibration",
+                                   "Centre recalibrated and kept (verified after a restart)")
 
     def revert(self) -> None:
         ds = self.hub.ds

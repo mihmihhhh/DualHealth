@@ -452,6 +452,12 @@ class RangeCard(Card):
                 calibration_log.update_last(self.hub.info.mac, verified_after_restart=ok, rest_after=data)
             except OSError:
                 pass
+        if ok:  # a kept, verified calibration resolves the range issues; new evidence after it reopens them
+            from ...health import issues
+
+            for side in ("left", "right"):
+                issues.report_pass(self.hub, f"stick:{side}:range", "calibration",
+                                   "Range recalibrated and kept (verified after a restart)")
 
     def _back_after_undo(self, _info) -> None:
         if not self._undoing:

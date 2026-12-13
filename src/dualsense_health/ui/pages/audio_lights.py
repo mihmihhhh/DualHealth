@@ -491,7 +491,18 @@ class AudioLightsPage(QWidget):
         problem = {"speaker": "You didn't hear the speaker.", "headphones": "You didn't hear both ears.",
                    "lightbar": "A colour was missing on a side light.",
                    "players": "One of the player lights stayed dark.", "mute": "The mute light didn't come on."}
+        if key == "lightbar":  # the light-bar cues are only offered on a controller whose light bar was seen working
+            from ...diagnostics import light_cues
+
+            light_cues.confirm(self.hub, yes)
         if key in names:
+            from ...health import issues
+
+            issues.report_result(self.hub, {"speaker": "sound:speaker", "headphones": "sound:headphones",
+                                            "lightbar": "lights:lightbar", "players": "lights:players",
+                                            "mute": "lights:mute"}[key], "good" if yes else "bad",
+                                 f"{names[key]} works" if yes else problem[key], "",
+                                 "lights_test" if key in ("lightbar", "players", "mute") else "sound_test")
             tip = ""
             if key == "speaker" and not yes:
                 tip = "Nothing plugged into the jack? Then the speaker or its connection may be faulty."
@@ -567,6 +578,12 @@ class AudioLightsPage(QWidget):
         self.view.mic_live = False
         res = self.tester.finish_mic(muted=self.mute.muted)
         self._result("mic", "Microphone · " + RESULT_WORDS[res.verdict.value], res.verdict.value, res.message)
+        if not res.silent:  # all-zero input = blocked or no permission: a retest, not the microphone itself
+            from ...health import issues
+
+            issues.report_result(self.hub, "sound:mic", res.verdict.value,
+                                 "Microphone hears clearly" if res.verdict is Verdict.GOOD else res.message, "",
+                                 "sound_test")
         self._say(res.message if res.verdict is not Verdict.GOOD else "")
         if not res.silent:  # the dB readings go in the tooltip; the line says it in words (P2-13)
             self._set_detail("The microphone hears your voice clearly." if res.verdict is Verdict.GOOD else
@@ -611,9 +628,17 @@ class AudioLightsPage(QWidget):
             self._result("loopback", "Speaker → mic · retest", "watch", audio.MIC_BLOCKED)
             self._say(audio.MIC_BLOCKED)
         elif r.detected:
+            from ...health import issues
+
+            issues.report_result(self.hub, "sound:loopback", "good", "The microphone hears the speaker", r.summary(),
+                                 "sound_test")
             self._result("loopback", "Speaker → mic · " + RESULT_WORDS["good"], "good", r.summary())
             self._set_detail("The microphone heard the speaker's test tone clearly.", r.summary())
         else:
+            from ...health import issues
+
+            issues.report_result(self.hub, "sound:loopback", "bad", "The microphone didn't hear the speaker",
+                                 r.summary(), "sound_test")
             self._result("loopback", "Speaker → mic · " + RESULT_WORDS["bad"], "bad", r.summary())
             self._say(r.summary())
 
