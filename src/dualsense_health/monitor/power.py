@@ -28,7 +28,8 @@ def opt_out_of_throttling(kernel32=None, platform: str = sys.platform) -> bool:
     from ctypes import wintypes
 
     class ThrottlingState(ctypes.Structure):
-        _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG), ("StateMask", wintypes.ULONG)]
+        # c_uint32, not wintypes.ULONG: ULONG is 8 bytes on macOS/Linux, so the size test failed there (Windows: same 4)
+        _fields_ = [("Version", ctypes.c_uint32), ("ControlMask", ctypes.c_uint32), ("StateMask", ctypes.c_uint32)]
 
     try:
         if kernel32 is None:
