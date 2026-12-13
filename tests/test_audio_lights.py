@@ -643,8 +643,41 @@ def page(driver, monkeypatch):
     p.hide()
 
 
-def test_page_has_hint_and_actions(page):
-    assert page.hint.text() and page.actions is not None
+def test_page_has_actions_and_no_dead_hint(page):
+    assert page.actions is not None and not hasattr(page, "hint")  # the hint was never shown (Mac UX #17)
+
+
+def test_reset_lights_clears_the_open_question(page, driver):
+    page.test_mute_led()
+    driver.pump(0.6)
+    assert page.ask_row.isVisible()
+    page.reset_lights()
+    assert not page.ask_row.isVisible() and page._ask_key is None
+
+
+def test_a_new_test_drops_the_previous_question(page, driver):
+    page.test_players()
+    driver.pump(0.6)
+    assert page.ask_row.isVisible()
+    page.test_lightbar()
+    assert not page.ask_row.isVisible()
+
+
+def test_check_sound_is_hidden_when_it_can_never_work_and_greyed_with_a_reason_otherwise(page):
+    assert page.check_btn.isHidden()  # simulated controller: permanent
+    page.tester.unavailable_reason = lambda: audio.BT_MESSAGE  # needs the cable: shown, greyed, says why
+    page._refresh_availability()
+    assert not page.check_btn.isHidden() and not page.check_btn.isEnabled()
+    assert page.check_btn.toolTip() and page.detail.text()
+
+
+def test_the_three_icons_stay_in_one_centred_block():
+    from dualsense_health.ui.pages.audio_lights import ICONS_MAX_W, icon_xs
+
+    for w in (600, 900, 1400, 2560):
+        a, b, c = icon_xs(w)
+        assert b == w / 2 and abs((b - a) - (c - b)) < 1e-9
+        assert c - a <= ICONS_MAX_W
 
 
 def test_audio_tests_say_not_available_on_a_simulated_controller(page, driver):

@@ -25,7 +25,7 @@ from ...sound import player
 from .. import theme
 from ..design import Chip, Pill, StepDots, glow, mix
 from ..hub import ControllerHub
-from .common import actions_bar, hint, label, menu_pill, prose, set_prose
+from .common import actions_bar, label, menu_pill, prose, set_prose
 from .haptics import RESULT_WORDS, StatusFlash, centred
 
 TICK_MS = 33
@@ -33,6 +33,16 @@ MIC_DB_FLOOR, MIC_DB_SPAN = -66.0, 50.0  # meter: -66 dBFS = empty, -16 dBFS = f
 MUTE_ORANGE = "#FF9F1C"
 METER_SEGMENTS = 14
 USB_ONLY = "Speaker, headphone and microphone checks need the USB cable."  # BT_MESSAGE minus the report numbers
+ICONS_MAX_W = 900  # the three icons sit in one centred block, never spread across a wide window (Mac UX #17)
+PERMANENT = (audio.SIM_MESSAGE,)  # causes no cable or wait can fix: the "Check sound" button goes, not greys out
+
+
+def icon_xs(width: float) -> tuple[float, float, float]:
+    """Centres of the speaker, lights and microphone: equal gaps inside a block at most ICONS_MAX_W wide."""
+    block = min(width, ICONS_MAX_W)
+    gap = block * 0.32
+    mid = width / 2
+    return mid - gap, mid, mid + gap
 
 
 def meter_fraction(level: float) -> float:
@@ -80,13 +90,14 @@ class AudioLightsView(QWidget):
         w, h = self.width(), self.height()
         cy = h * 0.46
         t = time.monotonic() - self._t0
-        self._speaker(p, QPointF(w * 0.18, cy), t)
-        self._lights(p, QPointF(w * 0.50, cy), t)
-        self._mic(p, QPointF(w * 0.82, cy))
+        xs = icon_xs(w)
+        self._speaker(p, QPointF(xs[0], cy), t)
+        self._lights(p, QPointF(xs[1], cy), t)
+        self._mic(p, QPointF(xs[2], cy))
         p.setFont(theme.label_font(11))
         p.setPen(QColor(theme.MUTED))
-        for x, name in ((0.18, "SPEAKER"), (0.50, "LIGHTS"), (0.82, "MICROPHONE")):
-            p.drawText(QRectF(w * x - 100, cy + 100, 200, 20), Qt.AlignmentFlag.AlignCenter, name)
+        for x, name in zip(xs, ("SPEAKER", "LIGHTS", "MICROPHONE"), strict=True):
+            p.drawText(QRectF(x - 100, cy + 100, 200, 20), Qt.AlignmentFlag.AlignCenter, name)
 
     def _speaker(self, p: QPainter, c: QPointF, t: float) -> None:
         body = QPainterPath()
@@ -276,8 +287,6 @@ class AudioLightsPage(QWidget):
         for pill in (self.audio_btn, self.lights_btn):
             pill.menu_.setToolTipsVisible(True)
         self.actions = actions_bar(self.audio_btn, self.lights_btn, self.check_btn)
-        self.hint = hint("Speaker, headphone and mic tests need the USB cable.\n"
-                         "Press the mute button to toggle its light and the mic.")
 
         self.check_btn.clicked.connect(self.start_check)
         self.yes_btn.clicked.connect(lambda: self._answer(True))
@@ -330,6 +339,7 @@ class AudioLightsPage(QWidget):
             act.setEnabled(not reason)
             act.setToolTip(reason)
         free = self._task is None
+        self.check_btn.setVisible(reason not in PERMANENT)  # no dead grey button for what can never work here
         self.check_btn.setEnabled(free and not reason)
         self.check_btn.setToolTip(reason)
         self.audio_btn.setEnabled(free)
@@ -406,8 +416,7 @@ class AudioLightsPage(QWidget):
             self._seq = None
         self._job = None
         self._task = None
-        self._ask_key = None
-        self.ask_row.hide()
+        self._clear_question()
         self.dots.setVisible(False)
         self.view.speaker_on = False
         self.view.mic_live = False
@@ -456,6 +465,11 @@ class AudioLightsPage(QWidget):
             self._say(audio.DISCONNECTED, flash=True)
 
     # ------------------------------------------------------------------------------------------ questions
+    def _clear_question(self) -> None:
+        """A question belongs to the test that asked it: resetting the lights or starting another test drops it."""
+        self._ask_key = None
+        self.ask_row.hide()
+
     def _ask(self, key: str, question: str) -> None:
         self._ask_key = key
         self.ask_text.setText(question)
@@ -492,6 +506,7 @@ class AudioLightsPage(QWidget):
                    "Did you hear both ears?")
 
     def _play(self, task: str, start, say: str, question: str) -> None:
+        self._clear_question()
         try:
             seconds = start()
         except audio.AudioError as exc:
@@ -518,6 +533,7 @@ class AudioLightsPage(QWidget):
         if self.mute.muted:
             self._say("The microphone is muted. Press the mute button first.", flash=True)
             return
+        self._clear_question()
         try:
             self.tester.start_mic()
         except audio.AudioError as exc:
@@ -557,6 +573,7 @@ class AudioLightsPage(QWidget):
         if self.mute.muted:
             self._say("The microphone is muted. Press the mute button first.", flash=True)
             return
+        self._clear_question()
         try:
             self._job = self.tester.start_loopback()
         except audio.AudioError as exc:
@@ -597,6 +614,7 @@ class AudioLightsPage(QWidget):
     def _run_lights(self, task: str, steps: list[lights.LightStep], say: str) -> None:
         if self._busy() or not self._need_controller():
             return
+        self._clear_question()
         self._task = task
         self._seq = lights.LightSequence(self.hub, steps)
         self._say_base = say
@@ -655,6 +673,7 @@ class AudioLightsPage(QWidget):
     def reset_lights(self) -> None:
         if self._busy() or not self._need_controller():
             return
+        self._clear_question()
         lights.reset_state(self.hub)
         self._show_out()
         self._say("Lights back to the defaults.", flash=True)
