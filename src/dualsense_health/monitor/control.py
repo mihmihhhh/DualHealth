@@ -33,6 +33,13 @@ def running_pid() -> int | None:
     return None
 
 
+def windows_flags() -> int:
+    """No console window, its own process group. DETACHED_PROCESS left the venv launcher without a console, so the
+    real Python it starts got a NEW, visible console window: closing that black window killed the tracker on the spot
+    with no trace (owner's PC, twice, §78). CREATE_NO_WINDOW gives a console with no window, inherited by the child."""
+    return 0x08000000 | 0x00000200  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+
+
 def start() -> int:
     settings.save("background_tracking", True)
     autostart.enable()  # survives a restart: the tracker also starts at login
@@ -41,7 +48,7 @@ def start() -> int:
         return pid
     kwargs = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "stdin": subprocess.DEVNULL}
     if os.name == "nt":
-        kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
+        kwargs["creationflags"] = windows_flags()
     else:
         kwargs["start_new_session"] = True
     p = subprocess.Popen(launch.child_command(launch.TRACKER), env=dict(os.environ), **kwargs)

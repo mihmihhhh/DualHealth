@@ -967,3 +967,48 @@ def test_faq_says_we_work_with_steam_input_and_dsx_not_replace_them():
     assert not any("replace" in q.lower() for q in qa)
     text = " ".join(a for a in qa.values() if a)
     assert "hasn't been measured yet" not in text and "hasn't been tried yet" not in text
+
+
+# ------------------------------------------------------------------------------------------ tracker window (§78)
+def test_tracker_starts_without_a_console_window_flag():
+    from dualsense_health.monitor import control
+
+    flags = control.windows_flags()
+    assert flags & 0x08000000  # CREATE_NO_WINDOW
+    assert not flags & 0x00000008  # never DETACHED_PROCESS: it made the venv's real Python open a NEW console window
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows consoles")
+def test_a_python_started_like_the_tracker_shows_no_window(tmp_path):
+    """The real thing: the venv launcher with the tracker's flags, then look for a visible console window owned by the
+    launcher or the real Python it starts (the owner closed that black window and the tracker died)."""
+    import ctypes
+    import ctypes.wintypes as w
+    import subprocess
+    import time
+
+    import psutil
+
+    from dualsense_health.monitor import control
+
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(8)"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=control.windows_flags())
+    try:
+        time.sleep(2.5)
+        family = {p.pid} | {c.pid for c in psutil.Process(p.pid).children(recursive=True)}
+        u, visible = ctypes.windll.user32, []
+
+        @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+        def each(h, _):
+            pid = w.DWORD()
+            u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            if pid.value in family and u.IsWindowVisible(h):
+                visible.append(h)
+            return True
+
+        u.EnumWindows(each, 0)
+        assert visible == []
+    finally:
+        for c in psutil.Process(p.pid).children(recursive=True):
+            c.kill()
+        p.kill()
