@@ -3511,3 +3511,51 @@ prebuilt 64-bit build from a reputable packager of the official source; check ve
   `native/LICENSE-opus.txt`, source and hashes in CREDITS.md and `native/README.md`.
 - No code change: `bt_audio` already looks in `native/` for `libopus-0.dll`; the PyInstaller spec ships `native/`
   (a test runs its `package_files()`). Platform check: "✓ libopus (Bluetooth speaker): found".
+
+## 75. Windows audit and stress, before Bluetooth (2026-12-13)
+Owner: "audit everything, stress test it to see if Windows fails on things the Mac didn't, create traps; if all is
+okay and the calibration is stable, move on to Bluetooth." Everything run as the owner's normal user, controller on
+USB, flat and hands off.
+
+**Restore an earlier calibration (7B):** restored the pre-Keep values temporarily (read back identical; 0.8 / 1.1 %
+off), Undo → restart → today's saved values back, value for value.
+
+**Stress on the real controller** (`scratchpad stress_hw.py`, checkups, internals, games):
+| | Result |
+|---|---|
+| open / read / close ×50 | 0 failures, ~110 ms each, no handle leak |
+| reading during 200 feature reads + 1500 output reports | 250/s, **0 dropped** |
+| calibration: 20 reads; 10 temporary nudge + restore | identical; 10/10 exact |
+| controller restart ×8 (Undo's path) | back in **1.81–1.83 s**, saved calibration intact, no handle leak |
+| internal check ×20 (+×10 after the fixes) | all healthy; response 9.07–9.37 ms (Mac 11.25–11.69) |
+| hands-off Checkup ×10 (+×5) | grade A every time, outputs restored, both sticks "centred" |
+| games checker ×10 beside the app's reader | all layers good; our reading 250/s, longest gap 16 ms |
+| controller sound after restarts | **failed 40/40 before the fix; 40/40 after** |
+Calibration stable: rest L 127.0/128.0, R 128.7/129.0 (±0, 10 s), "centred" in every Checkup since the Keep.
+
+**Found and fixed (each with traps that fail without the fix):**
+1. **Controller sound dead after any restart or replug until the app restarted** (Windows). Windows brings the
+   controller's sound devices back **8–12 s after the controller** (HID 1.8 s) and **renumbers** them (#5 → #6,
+   #15 → #20 seen); PortAudio's list, read once, then opens nothing. Fix: a real USB connect marks the list stale;
+   the next pick checks the best device and, if it no longer opens, re-reads PortAudio (the app's music stream is
+   closed and reopened around it); meanwhile the tests say "still starting… try again in a few seconds". Verified
+   in the real app: right after Undo the message, 15 s later HD haptics respond on the new device number. Windows
+   only: **Mac to check whether a replug has the same problem.**
+2. **A JSON file saved by Notepad as "ANSI" crashed the app and the tracker at start** (the §71 UTF-8 read raised
+   UnicodeDecodeError). Now UTF-8, then cp1252 (the edit is kept; next save writes UTF-8), else kept aside and the
+   backup used. Traps: ANSI / BOM / UTF-8 open as written; invalid bytes, UTF-16, torn, zeros → backup.
+3. **From source, a tracker started by the app quit at once** (Windows): the venv's python.exe is a launcher that
+   runs the real Python as a child; the pidfile held the launcher's pid. The tracker accepts its parent's pid.
+   (Packaged exe and login start unaffected; the bug predates this branch.)
+4. A test ran platform_check, which opened the real controller and read the real Run key: `--no-hardware`.
+5. The logoff window's `stop()` could raise in the tracker's cleanup (untyped PostMessageW): typed, never raises.
+6. Build script and messages still asked for `opus.dll`: one list `bt_audio.WINDOWS_OPUS`, shipped name first.
+7. Two tracker tests waited with a fixed 50 ms sleep: they join the thread (32/32 ×3 at 100 % CPU).
+8. The aboutToQuit tidy close also ran on the Mac though decided for Windows: Windows only now.
+Also: `tools/games_stress.py` crashed on Windows in its macOS-only last part (gated).
+
+Audit (independent review of every change on the branch) found nothing wrong in: session end (hidden window,
+handshake, Qt filter), power throttling, SetupAPI, reduce motion, audio_thread COM balance, host-API picking,
+libopus loading, the PyInstaller spec, autostart quoting, launch roles, the 4K restart, encodings.
+Noted, not changed: the right-hand rumble read 62–66 mg in the last runs (182–227 earlier) with the same verdict;
+the IMU reading depends on how the controller lies on the table (§28.3).
