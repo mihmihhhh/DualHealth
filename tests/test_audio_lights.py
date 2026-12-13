@@ -668,7 +668,19 @@ def test_check_sound_is_hidden_when_it_can_never_work_and_greyed_with_a_reason_o
     page.tester.unavailable_reason = lambda: audio.BT_MESSAGE  # needs the cable: shown, greyed, says why
     page._refresh_availability()
     assert not page.check_btn.isHidden() and not page.check_btn.isEnabled()
-    assert page.check_btn.toolTip() and page.detail.text()
+    assert page.check_btn.toolTip() and page.idle.text() == "Tests need the USB cable" and page.idle.isVisible()
+
+
+def test_one_line_under_the_hero_and_the_question_takes_its_place(page, driver):
+    """Mac UX #17: status, idle line and question share ONE slot; never two of them at once."""
+    assert page.idle.isVisible() and not page.status.text()
+    page.test_mute_led()
+    assert page.status.text() and not page.idle.isVisible()  # progress replaces the idle line
+    driver.pump(0.6)
+    assert page.ask_row.isVisible() and not page.status.isVisible()  # the question replaces the line
+    page.no_btn.click()
+    assert not page.ask_row.isVisible() and page.status.isVisible()
+    assert "mute light" in page.status.text()  # the finding is said on the same line
 
 
 def test_the_three_icons_stay_in_one_centred_block():

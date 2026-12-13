@@ -17,7 +17,7 @@ import time
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPainterPathStroker, QPen
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QStackedLayout, QVBoxLayout, QWidget
 
 from ...diagnostics import audio, lights
 from ...diagnostics.sticks import Verdict
@@ -25,14 +25,16 @@ from ...sound import player
 from .. import theme
 from ..design import Chip, Pill, StepDots, glow, mix
 from ..hub import ControllerHub
-from .common import actions_bar, label, menu_pill, prose, set_prose
-from .haptics import RESULT_WORDS, StatusFlash, centred
+from .common import actions_bar, menu_pill, status_slot
+from .haptics import RESULT_WORDS, StatusFlash
 
 TICK_MS = 33
 MIC_DB_FLOOR, MIC_DB_SPAN = -66.0, 50.0  # meter: -66 dBFS = empty, -16 dBFS = full
 MUTE_ORANGE = "#FF9F1C"
 METER_SEGMENTS = 14
 USB_ONLY = "Speaker, headphone and microphone checks need the USB cable."  # BT_MESSAGE minus the report numbers
+IDLE_LINE = "Pick a test from Audio or Lights"
+IDLE_NEEDS_CABLE = "Tests need the USB cable"  # the idle line when the sound checks can't run over Bluetooth
 ICONS_MAX_W = 900  # the three icons sit in one centred block, never spread across a wide window (Mac UX #17)
 PERMANENT = (audio.SIM_MESSAGE,)  # causes no cable or wait can fix: the "Check sound" button goes, not greys out
 
@@ -215,10 +217,6 @@ class AudioLightsPage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 4, 0, 0)
         lay.setSpacing(6)
-        self.status = label("", "instruction")
-        self.status.setMinimumHeight(36)  # one 18 px line, so text appearing moves nothing
-        self.flash = StatusFlash(self.status)
-        lay.addWidget(self.status)
         # step dots for the light sequences; the slot keeps its height so showing them moves nothing (P3-12)
         self.dots = StepDots(4)
         self.dots.setVisible(False)
@@ -234,8 +232,15 @@ class AudioLightsPage(QWidget):
         self.view = AudioLightsView()
         lay.addWidget(self.view, 1)
 
-        # The question row and the result chips live in reserved slots, so the three icons above never move when
-        # they appear (UX audit N-11): the widgets still show/hide, the slots don't change height.
+        # ONE line under the hero (Mac UX #17, the other pages' rule): progress, results and findings use it, a quiet
+        # idle line shows while it is empty, and an open question takes its place, never sits next to it. One slot of
+        # fixed height, so the three icons above never move (UX audit N-11).
+        self.status = QLabel("")
+        self.status.setObjectName("instruction")
+        self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status.setWordWrap(True)
+        status_box, self.idle = status_slot(self.status, IDLE_LINE)
+        self.flash = StatusFlash(self.status, idle=self.idle)
         self.ask_row = QWidget()
         ask = QHBoxLayout(self.ask_row)
         ask.setContentsMargins(0, 0, 0, 0)
@@ -250,12 +255,13 @@ class AudioLightsPage(QWidget):
             ask.addWidget(wdg)
         ask.addStretch(1)
         self.ask_row.hide()
-        ask_slot = QWidget()
-        ask_slot.setFixedHeight(34)
-        sl = QVBoxLayout(ask_slot)
-        sl.setContentsMargins(0, 0, 0, 0)
-        sl.addWidget(self.ask_row)
-        lay.addWidget(ask_slot)
+        line = QWidget()
+        line.setFixedHeight(max(34, status_box.height()))
+        self._line = QStackedLayout(line)
+        self._line.setContentsMargins(0, 0, 0, 0)
+        self._line.addWidget(status_box)
+        self._line.addWidget(self.ask_row)
+        lay.addWidget(line)
 
         self.chips = {k: Chip("", "") for k in ("jack", "speaker", "headphones", "mic", "loopback",
                                                 "lightbar", "players", "mute")}
@@ -271,10 +277,6 @@ class AudioLightsPage(QWidget):
             chip_slot.setLayout(row)
             chip_slot.setFixedHeight(24)
             lay.addWidget(chip_slot)
-        self.detail = prose("", "faint", align=Qt.AlignmentFlag.AlignHCenter)
-        self.detail.setMinimumHeight(46)  # a line reserved (also holds the "needs the USB cable" note)
-        lay.addWidget(centred(self.detail))
-        self._result_detail = ""  # what the last check said; empty → the page shows why a check can't run, if so
 
         self.check_btn = Pill("Check sound")
         audio_menu = [("Speaker tone", self.test_speaker), ("Headphone tone", self.test_headphones),
@@ -314,13 +316,16 @@ class AudioLightsPage(QWidget):
         self.flash.say(text, flash)
 
     def _set_detail(self, text: str = "", tip: str = "") -> None:
-        self._result_detail = text
-        self._show_detail(tip)
+        """A result's finding goes on the one line (it stays until replaced); its numbers in the tooltip."""
+        self._say(text)
+        self.status.setToolTip(tip if text else "")
 
-    def _show_detail(self, tip: str = "") -> None:
-        text = self._result_detail or self._limit
-        set_prose(self.detail, text)
-        self.detail.setToolTip(tip if self._result_detail else "")
+    def _show_idle(self) -> None:
+        """The quiet line under the hero: what to do, or why the sound checks can't run (Mac UX #17)."""
+        why = self._limit
+        self.idle.setText(IDLE_NEEDS_CABLE if why == USB_ONLY else IDLE_LINE if not why or why in PERMANENT else why)
+        self.idle.setToolTip(self._limit)
+        self.idle.setVisible(not self.status.text() and self._line.currentIndex() == 0)
 
     def _limit_reason(self) -> str:
         """Why the audio checks can't run right now ('' when they can), in plain words (UX audit P2-21)."""
@@ -348,7 +353,7 @@ class AudioLightsPage(QWidget):
         for act in self.lights_btn.menu_.actions():
             act.setEnabled(not no_pad)
             act.setToolTip("Connect the controller first." if no_pad else "")
-        self._show_detail()
+        self._show_idle()
 
     def _result(self, key: str, text: str, verdict: str, tip: str = "") -> None:
         self.chips[key].set(text, verdict)
@@ -469,16 +474,18 @@ class AudioLightsPage(QWidget):
         """A question belongs to the test that asked it: resetting the lights or starting another test drops it."""
         self._ask_key = None
         self.ask_row.hide()
+        self._line.setCurrentIndex(0)
 
     def _ask(self, key: str, question: str) -> None:
         self._ask_key = key
         self.ask_text.setText(question)
-        self.ask_row.show()
         self._say("")
+        self._line.setCurrentIndex(1)  # the question takes the line's place
+        self.ask_row.show()
 
     def _answer(self, yes: bool) -> None:
-        key, self._ask_key = self._ask_key, None
-        self.ask_row.hide()
+        key = self._ask_key
+        self._clear_question()
         names = {"speaker": "Speaker", "headphones": "Headphones", "lightbar": "Side lights",
                  "players": "Player LEDs", "mute": "Mute LED"}
         problem = {"speaker": "You didn't hear the speaker.", "headphones": "You didn't hear both ears.",
