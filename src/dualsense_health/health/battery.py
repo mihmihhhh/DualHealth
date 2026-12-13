@@ -19,7 +19,10 @@ from dataclasses import dataclass
 from ..storage.history import FULL_LEVEL, HistoryStore
 
 STABLE_S = 30.0  # a new level must hold this long before it counts (levels can flicker at a boundary)
-RESUME_S = 20.0  # app ↔ tracker hand-over: continue the same run if the gap is this short
+# app ↔ tracker hand-over: continue the same run if it was last seen this recently. The holder refreshes last_seen
+# once a minute (recorder flush), so the window must cover a whole minute plus the switch: with 20 s, a hand-over
+# after the other side had held the controller under a minute split the run in two (owner's test, 2026-12-13).
+RESUME_S = 60.0 + 20.0
 DISCHARGING, CHARGING, FULL = 0x0, 0x1, 0x2
 
 
@@ -45,6 +48,7 @@ class BatteryTracker:
         if old is not None:
             if now - old["last_seen"] <= RESUME_S and old["transport"] == transport:
                 self.run_id, self.mode, self.level = old["id"], old["kind"], old["level"]
+                self.heartbeat(now)  # this process holds the run now: say so at once, not at the next flush
             else:
                 store.end_run(old["id"], old["last_seen"], self._offline_reason(old["kind"], old["level"]))
 

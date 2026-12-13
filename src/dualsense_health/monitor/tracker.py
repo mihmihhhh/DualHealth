@@ -58,7 +58,14 @@ class Tracker:
                     return False
                 self.dev = d
                 self.product_id = info["product_id"]
-                self.cid = self._identify(d, info)
+                cid = self._identify(d, info)
+                if cid is None:  # never file history under a made-up id: it would split from the owner's record
+                    try:
+                        d.close()
+                    except (OSError, ValueError):
+                        pass
+                    return False
+                self.cid = cid
                 if info.get("bus_type") == 2:
                     # Bluetooth: until something reads feature 0x05 the controller sends the short 0x01 report,
                     # which carries no sticks/motion/battery: with the app closed, nothing would ever be recorded
@@ -70,7 +77,7 @@ class Tracker:
         return False
 
     @staticmethod
-    def _identify(d, info: dict) -> str:
+    def _identify(d, info: dict) -> str | None:
         """The controller's MAC (feature 0x09) keys its history; same value over USB and Bluetooth."""
         for size in (FEATURE_PAIRING_SIZE, FEATURE_PAIRING_SIZE + 4):  # BT appends a CRC32
             try:
@@ -79,7 +86,8 @@ class Tracker:
                     return parse_mac(data)
             except (OSError, ValueError):
                 continue
-        return (info.get("serial_number") or "").upper().replace("-", ":") or "unknown"
+        serial = (info.get("serial_number") or "").upper().replace("-", ":")
+        return serial if len(serial) == 17 else None  # the Bluetooth address, same MAC; anything else: retry later
 
     def _close(self, handover: bool = False) -> None:
         if self.recorder is not None:

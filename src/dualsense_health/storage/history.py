@@ -8,12 +8,18 @@ while the tracker writes. PROJECT_NOTES §10 / §18.6 / §34.
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import sqlite3
 import threading
 import time
 from pathlib import Path
 
+from . import backup
 from .paths import data_dir
+
+SCHEMA_VERSION = 1  # PRAGMA user_version. Changes are ADDITIVE only (new tables/columns): never drop or rewrite data
+_checked: set[str] = set()  # paths whose health was checked by this process (once, at first open)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS controllers(id TEXT PRIMARY KEY, product_id INTEGER, first_seen REAL, last_seen REAL);
@@ -42,6 +48,11 @@ def _loads(text):
         return None
 
 
+def _damaged(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return any(k in text for k in ("not a database", "malformed", "failed its check", "corrupt"))
+
+
 def _retry_locked(fn, seconds: float = 5.0):
     deadline = time.monotonic() + seconds
     while True:
@@ -57,7 +68,52 @@ class HistoryStore:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or data_dir() / "history.sqlite"
         self._local = threading.local()
+        self._backup_day = ""
+        try:
+            self._open_checked()
+        except sqlite3.DatabaseError as exc:
+            if not _damaged(exc):
+                raise  # locked, no permission, disk full…: the file is fine, so never touch it
+            self._recover()  # unreadable file: kept aside, newest backup restored, never just started over
+            self._open_checked()
+
+    def _open_checked(self) -> None:
         _retry_locked(lambda: self._db().executescript(SCHEMA))
+        key = str(self.path)
+        if key not in _checked:
+            row = self._db().execute("PRAGMA quick_check").fetchone()
+            if not row or row[0] != "ok":
+                raise sqlite3.DatabaseError(f"history failed its check: {row}")
+            if self._db().execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+                self._db().execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            _checked.add(key)
+
+    def _recover(self) -> None:
+        self.close()
+        stamp = int(time.time())
+        for suffix in ("", "-wal", "-shm"):
+            f = self.path.with_name(self.path.name + suffix)
+            if f.exists():
+                try:
+                    os.replace(f, f.with_name(f"{f.name}.corrupt-{stamp}"))
+                except OSError:
+                    pass
+        good = backup.latest(self.path.parent, self.path.name)
+        if good is not None:
+            shutil.copy2(good, self.path)
+        _checked.discard(str(self.path))
+
+    def backup_if_due(self, now: float | None = None) -> None:
+        """Once a day, by whoever writes the history (see storage/backup.py). Never raises."""
+        day = time.strftime("%Y-%m-%d", time.localtime(now or time.time()))
+        if day == self._backup_day:
+            return
+        self._backup_day = day
+        try:
+            if backup.due(self.path.parent, now):
+                backup.make(self._db(), self.path.parent, now)
+        except (OSError, sqlite3.Error):
+            self._backup_day = ""  # try again next minute
 
     def _db(self) -> sqlite3.Connection:
         db = getattr(self._local, "db", None)
@@ -66,7 +122,7 @@ class HistoryStore:
             # switching a brand-new file to WAL ignores the busy timeout: the app and the tracker starting at the
             # same moment got "database is locked" here (measured: 5 of 20 tries), so retry it ourselves
             _retry_locked(lambda: db.execute("PRAGMA journal_mode=WAL"))
-            db.execute("PRAGMA synchronous=NORMAL")
+            db.execute("PRAGMA synchronous=FULL")  # a power cut can't take back a saved minute (one write/minute)
             self._local.db = db
         return db
 
@@ -94,6 +150,7 @@ class HistoryStore:
     def add_minute(self, cid: str, session_id: int, ts: float, data: dict) -> None:
         self._db().execute("INSERT INTO minutes VALUES(?,?,?,?)", (cid, ts, session_id, json.dumps(data)))
         self._db().execute("UPDATE controllers SET last_seen=? WHERE id=?", (ts, cid))
+        self.backup_if_due()
 
     def add_event(self, cid: str, ts: float, kind: str, detail: dict) -> None:
         self._db().execute("INSERT INTO events(controller_id, ts, kind, detail) VALUES(?,?,?,?)",
@@ -137,6 +194,7 @@ class HistoryStore:
                       "alerts"):
             db.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed table names
         db.execute("VACUUM")
+        backup.drop_history(self.path.parent)  # a deleted history must not live on in a backup
 
     # ------------------------------------------------------------------------------------------ reads
     def controllers(self) -> list[dict]:

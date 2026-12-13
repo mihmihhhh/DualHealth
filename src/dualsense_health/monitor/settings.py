@@ -13,6 +13,13 @@ DEFAULTS = {"background_tracking": False, "reduced_motion": False, "health_notic
             "controller_nav": True}  # 50 % = the levels the sounds were designed at (§46)
 
 
+def is_scratch() -> bool:
+    """A scratch data folder (tests, tools, DSH_DATA_DIR): nothing from the real user's preferences leaks in."""
+    import os
+
+    return bool(os.environ.get("DSH_DATA_DIR"))
+
+
 def _file() -> Path:
     return data_dir() / "settings.json"
 

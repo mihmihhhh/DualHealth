@@ -256,6 +256,20 @@ def test_handover_resumes_only_within_the_window(store):
     assert store.runs(CID, "discharge")[0]["ended_reason"] == "offline"
 
 
+def test_handover_back_after_under_a_minute_keeps_one_run(store):
+    """Owner's test, 2026-12-13: app closed at 0 → tracker held it 54 s (no flush yet) → app reopened and read the run
+    BEFORE the tracker's closing heartbeat landed. The run was split in two; it must stay one."""
+    app = _bt(store, 0.0)
+    app.feed(0.0, 8, battery.CHARGING)
+    app.close(0.0, handover=True)
+    tracker = _bt(store, 3.0)
+    assert tracker.run_id == app.run_id
+    reopened = _bt(store, 54.0)  # tracker's heartbeat at close comes later
+    assert reopened.run_id == app.run_id
+    tracker.close(54.5, handover=True)
+    assert len(store.runs(CID, "charge")) == 1
+
+
 def test_estimate_with_no_data_is_honest():
     est = battery.estimate([], "discharge")
     assert not est.usable and est.confidence == "none"

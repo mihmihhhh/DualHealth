@@ -1,9 +1,15 @@
 import os
+import tempfile
 from pathlib import Path
 
 import pytest
 
 os.environ.setdefault("DSH_SILENT", "1")  # tests never play sounds on the computer
+# never a real window: a test that creates the QApplication before importing the simulator driver got the real
+# desktop platform, where an inactive window ignores focus moves (a test-order failure, 2026-12-13)
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# and never read or write the owner's real data folder (settings, theme, history), even a test that forgets to
+os.environ.setdefault("DSH_DATA_DIR", tempfile.mkdtemp(prefix="dsh-tests-"))
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

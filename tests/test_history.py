@@ -6,7 +6,6 @@ import csv
 import json
 import os
 import re
-import sqlite3
 import time
 from datetime import datetime
 from html.parser import HTMLParser
@@ -295,11 +294,12 @@ def test_corrupt_rows_are_skipped_not_fatal(store):
     assert report.write_csv(store, CID, store.path.with_name("c.csv")) >= 6 * 40
 
 
-def test_garbage_database_file_never_raises_out_of_analysis(tmp_path):
+def test_garbage_database_file_is_kept_aside_and_a_fresh_one_opens(tmp_path):
     path = tmp_path / "bad.sqlite"
     path.write_bytes(b"this is not a database" * 50)
-    with pytest.raises(sqlite3.DatabaseError):
-        HistoryStore(path)  # the page catches this in its worker and shows a message instead
+    store = HistoryStore(path)  # §59: damaged → moved aside (never deleted), newest backup or a fresh file
+    assert store._db().execute("SELECT count(*) FROM minutes").fetchone()[0] == 0
+    assert list(tmp_path.glob("bad.sqlite.corrupt-*"))
 
 
 def test_summary_is_json_serialisable(store):
@@ -470,7 +470,7 @@ def test_page_shows_empty_state_without_history(app, page_for, tmp_path):
     page.show()
     assert pump(app, lambda: page._last_refresh > 0 and not page._busy)
     assert page.stack.currentIndex() == 0 and not page.export_btn.isEnabled()
-    assert "background tracking in Settings" in page.empty_sub.text()
+    assert "Track in the background" in page.empty_sub.text()
     # a database that exists but holds nothing is empty too
     empty = HistoryStore(tmp_path / "e.sqlite")
     empty.close()
@@ -544,5 +544,5 @@ def test_page_survives_a_damaged_database(app, page_for, tmp_path):
     page = page_for(bad)
     page.show()
     assert pump(app, lambda: page._last_refresh > 0 and not page._busy)
-    assert page.stack.currentIndex() == 0
-    assert "couldn't be read" in page.hint.text()
+    assert page.stack.currentIndex() == 0  # empty state, no crash
+    assert list(tmp_path.glob("bad.sqlite.corrupt-*")), "§59: the damaged file is kept aside, a backup/fresh one opens"
