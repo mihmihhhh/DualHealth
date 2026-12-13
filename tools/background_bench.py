@@ -7,6 +7,8 @@ Silent, offscreen, scratch data folder. Numbers are % of one core for the whole 
 
 from __future__ import annotations
 
+import dualsense_health  # noqa: F401  (UTF-8 output on Windows, §70)
+
 import os
 import resource
 import subprocess

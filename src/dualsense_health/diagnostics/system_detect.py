@@ -132,8 +132,23 @@ def check_hid() -> tuple[Layer, str | None]:
 
 
 # ------------------------------------------------------------------------------------------------ sdl
+def use_bundled_sdl() -> None:
+    """Point pysdl2 at pysdl2-dll's own SDL2, unless PYSDL2_DLL_PATH already names a folder.
+
+    pysdl2-dll fills the variable only when it is unset. The old code set it to "" first, so pysdl2 searched the
+    system instead: Homebrew's copy on the Mac, nothing at all on Windows (the games check lost its SDL layer)."""
+    if os.environ.get("PYSDL2_DLL_PATH"):
+        return
+    try:
+        import sdl2dll
+    except ImportError:  # no bundled copy: let pysdl2 search the system
+        os.environ.pop("PYSDL2_DLL_PATH", None)
+        return
+    os.environ["PYSDL2_DLL_PATH"] = sdl2dll.get_dllpath()
+
+
 def _sdl():
-    os.environ.setdefault("PYSDL2_DLL_PATH", "")  # use pysdl2-dll's bundled library
+    use_bundled_sdl()
     import warnings
 
     with warnings.catch_warnings():

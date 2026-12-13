@@ -10,6 +10,8 @@ Usage: uv run python tools/games_stress.py [runs]
 
 from __future__ import annotations
 
+import dualsense_health  # noqa: F401  (UTF-8 output on Windows, §70)
+
 import collections
 import json
 import subprocess

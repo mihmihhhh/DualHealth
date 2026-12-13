@@ -226,3 +226,29 @@ def test_game_scan_in_the_app(page, tmp_path):
     while time.monotonic() < end and g.game_rows.count() < 2:
         d.pump(0.05)
     assert g.game_rows.count() == 2  # verdict + "Found: …"
+
+
+# ------------------------------------------------------------------------------------------ SDL library (Windows, §70)
+def test_bundled_sdl_is_used_when_the_path_is_empty(monkeypatch):
+    """An empty PYSDL2_DLL_PATH used to hide pysdl2-dll's copy: Windows then had no SDL at all."""
+    sdl2dll = pytest.importorskip("sdl2dll")
+    monkeypatch.setenv("PYSDL2_DLL_PATH", "")
+    sd.use_bundled_sdl()
+    assert os.environ["PYSDL2_DLL_PATH"] == sdl2dll.get_dllpath()
+    assert Path(os.environ["PYSDL2_DLL_PATH"]).is_dir()
+
+
+def test_a_path_set_by_the_user_is_kept(monkeypatch, tmp_path):
+    monkeypatch.setenv("PYSDL2_DLL_PATH", str(tmp_path))
+    sd.use_bundled_sdl()
+    assert os.environ["PYSDL2_DLL_PATH"] == str(tmp_path)
+
+
+def test_sdl_loads_in_a_fresh_process():
+    """The games check's SDL layer must start on every system (fresh process: sdl2 caches its library on import)."""
+    code = ("import os; os.environ.pop('PYSDL2_DLL_PATH', None)\n"
+            "from dualsense_health.diagnostics.system_detect import _sdl\n"
+            "s = _sdl(); v = s.SDL_version(); s.SDL_GetVersion(v); print(v.major); s.SDL_Quit()")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip().splitlines()[-1] == "2"
