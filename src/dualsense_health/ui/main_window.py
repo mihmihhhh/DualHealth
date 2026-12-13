@@ -288,6 +288,18 @@ class MainWindow(QMainWindow):
         self.gamepad.enabled = cfg.get("controller_nav", True)
         self.pages[PAGES.index("Settings")].pad.toggled.connect(lambda on: setattr(self.gamepad, "enabled", on))
         activity().changed.connect(self._on_activity)
+        from . import session_end
+
+        app = QApplication.instance()
+        self._session_filter = session_end.install(app, self.shutdown_once)  # Windows log off: close tidily first
+        if app is not None:
+            app.aboutToQuit.connect(self._quitting)  # app.quit() skips closeEvent: the same tidy close
+
+    def _quitting(self) -> None:
+        try:
+            self.shutdown_once()
+        except RuntimeError:  # the window is already gone (shiboken)
+            pass
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
@@ -566,6 +578,23 @@ class MainWindow(QMainWindow):
         self.update()
 
     def closeEvent(self, event) -> None:  # noqa: N802
+        self.shutdown_once()
+        super().closeEvent(event)
+
+    def shutdown_once(self) -> None:
+        """The app's tidy close, run once by whichever comes first: the window closing, app.quit() (aboutToQuit) or
+        Windows logging off (ui/session_end.py, before Windows ends the process)."""
+        if getattr(self, "_shut_down", False):
+            return
+        self._shut_down = True
+        app = QApplication.instance()
+        if app is not None:
+            if getattr(self, "_session_filter", None) is not None:
+                app.removeNativeEventFilter(self._session_filter)
+            try:
+                app.aboutToQuit.disconnect(self._quitting)
+            except (RuntimeError, TypeError):
+                pass
         self.sound.shutdown()
         for page in self.pages:  # a test still running (tone, lights) puts the controller back first
             stop = getattr(page, "shutdown", None)
@@ -579,7 +608,6 @@ class MainWindow(QMainWindow):
             from ..monitor import lease
 
             lease.app_releases()  # background tracking (if on) takes over again
-        super().closeEvent(event)
 
 
 def parse_simulate(argv: list[str]) -> str | None:

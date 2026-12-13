@@ -420,3 +420,51 @@ def test_no_playstation_symbols_as_text_and_hints_name_this_systems_keys():
         assert key_text("Ctrl+M") in d.page("Settings").hint.text()
     finally:
         d.close()
+
+
+# ------------------------------------------------------------------------------------------ app: log off (§71)
+def _msg(message: int, wparam: int):
+    from ctypes import addressof, wintypes
+
+    m = wintypes.MSG()
+    m.message, m.wParam = message, wparam
+    return m, addressof(m)
+
+
+def test_app_filter_acts_only_on_a_real_session_end():
+    from dualsense_health.monitor.session_end import WM_ENDSESSION, WM_QUERYENDSESSION
+    from dualsense_health.ui.session_end import EndSessionFilter
+
+    calls = []
+    f = EndSessionFilter(lambda: calls.append(1))
+    for message, wparam in ((WM_QUERYENDSESSION, 0), (WM_ENDSESSION, 0), (0x0200, 1)):
+        keep, ptr = _msg(message, wparam)
+        assert f.nativeEventFilter(b"windows_generic_MSG", ptr) == (False, 0)
+    assert calls == []
+    keep, ptr = _msg(WM_ENDSESSION, 1)
+    f.nativeEventFilter(b"windows_generic_MSG", ptr)
+    f.nativeEventFilter(b"windows_generic_MSG", ptr)
+    assert calls == [1]  # once, and Qt still carries on (False)
+
+
+def test_session_end_runs_the_normal_close_once(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from dualsense_health.monitor.session_end import WM_ENDSESSION
+    from dualsense_health.sim.driver import AppDriver
+    from dualsense_health.ui import session_end
+
+    d = AppDriver("healthy", size=(1280, 820))
+    d.wait_connected()
+    w = d.window
+    f = w._session_filter or session_end.install(QApplication.instance(), w.shutdown_once, platform="win32")
+    closes = []
+    real = w.hub.shutdown
+    monkeypatch.setattr(w.hub, "shutdown", lambda: (closes.append(1), real()))
+    keep, ptr = _msg(WM_ENDSESSION, 1)
+    f.nativeEventFilter(b"windows_generic_MSG", ptr)
+    assert w._shut_down and closes == [1]
+    assert w.hub.reader is None or not w.hub.reader._thread.is_alive()  # reading stopped, recorder closed
+    w._quitting()  # aboutToQuit afterwards: nothing twice
+    d.close()  # and the window closing: nothing twice
+    assert closes == [1]
