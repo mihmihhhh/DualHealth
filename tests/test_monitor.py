@@ -511,3 +511,27 @@ def test_tracker_end_session_is_quick_when_idle(data, monkeypatch):
     t.run()
     time.sleep(0.05)
     assert took and took[0] < 0.5
+
+
+# ------------------------------------------------------------------------------------------ launcher pid (§75)
+def test_tracker_started_through_a_launcher_still_runs(data, monkeypatch):
+    """Windows venv: control.start() records the launcher's pid; the real tracker is its child and must not see
+    "another tracker already running" (it quit at once when started from the app)."""
+    import os
+
+    from dualsense_health.monitor import control, tracker
+
+    monkeypatch.setattr(control, "running_pid", lambda: os.getppid())
+    assert tracker.claim_single_instance() is True
+    assert control.pidfile().read_text().strip() == str(os.getpid())  # the real tracker's pid from now on
+
+
+def test_a_different_tracker_still_blocks(data, monkeypatch):
+    import os
+
+    from dualsense_health.monitor import control, tracker
+
+    other = next(p for p in (os.getpid() + 4, os.getpid() + 8, 999_999) if p not in (os.getpid(), os.getppid()))
+    monkeypatch.setattr(control, "running_pid", lambda: other)
+    assert tracker.claim_single_instance() is False
+
