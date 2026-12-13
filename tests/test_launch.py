@@ -50,3 +50,20 @@ def test_frozen_login_item_runs_the_exe_not_pythonw(monkeypatch):
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "executable", r"C:\Apps\DualHealth\DualHealth.exe")
     assert autostart._command() == [r"C:\Apps\DualHealth\DualHealth.exe", "--tracker"]
+
+
+def test_the_bundle_keeps_every_model_the_viewer_loads():
+    """The spec ships only the models in MODELS_KEPT (the rest are old versions). If the 3D viewer starts loading
+    another file, the packaged app would show no controller: keep the two lists in step."""
+    import ast
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    spec = (root / "packaging" / "windows" / "DualHealth.spec").read_text(encoding="utf-8")
+    kept = ast.literal_eval(re.search(r"MODELS_KEPT = (\{[^}]*\})", spec).group(1))
+    widget = (root / "src" / "dualsense_health" / "ui" / "view3d" / "widget.py").read_text(encoding="utf-8")
+    loaded = set(re.findall(r'"(?:/model/)?([\w.-]+\.glb)"', widget))
+    assert loaded and loaded <= kept, loaded - kept
+    model_dir = root / "src" / "dualsense_health" / "ui" / "assets" / "model"
+    assert all((model_dir / name).is_file() for name in kept)

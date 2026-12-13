@@ -44,3 +44,6 @@ platform-check.json
 *.exe
 *.msi
 installer/Output/
+
+# our own PyInstaller spec is source
+!packaging/windows/DualHealth.spec
