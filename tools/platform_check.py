@@ -17,12 +17,12 @@ See docs/WINDOWS_HANDOVER.md for what each result means and what to do next.
 
 from __future__ import annotations
 
-import dualsense_health  # noqa: F401  (UTF-8 output on Windows, §70)
-
 import json
 import platform
 import sys
 import time
+
+import dualsense_health  # noqa: F401  (UTF-8 output on Windows, §70)
 
 RESULTS: list[dict] = []
 
