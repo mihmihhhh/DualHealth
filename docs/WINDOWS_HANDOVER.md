@@ -277,7 +277,7 @@ Do it on **Windows 10 first** (the owner's PC), then Windows 11.
 - [ ] Centre wizard → Keep permanently → verified after the restart. (§75: Keep permanently + verify passed via
   Centre from flicks; the corner wizard itself waits for §72's fixes)
 - [ ] Range calibration → Keep.
-- [ ] Fine-tune; centre from flicks; restore; Undo; Cancel/Esc mid-wizard. (§75: all but restore)
+- [x] Fine-tune; centre from flicks; restore; Undo; Cancel/Esc mid-wizard. (§75; restore §77)
 - [x] Buttons: all 19 inputs; bounce test. (§75: bounce covered by 0 drops)
 - [x] Triggers: effects, motor test, range. (§75)
 - [x] Haptics: rumble and HD haptics. (§75, WASAPI)
@@ -286,13 +286,13 @@ Do it on **Windows 10 first** (the owner's PC), then Windows 11.
 - [x] Touch & motion. (§75)
 
 **C. Bluetooth**
-- [ ] Pair using the in-app steps (Windows 10 wording).
-- [ ] Report rate (compare with the Mac's ~66/s).
+- [x] Pair using the in-app steps (Windows 10 wording). (§78)
+- [x] Report rate (compare with the Mac's ~66/s). (§78: ~690/s, 0 lost)
 - [ ] Everything in B that is ✅ for BT in section 4.
-- [ ] HD haptics over BT: % of reports skipped.
+- [x] HD haptics over BT: % of reports skipped. (§78: 0 %; the check's HD step fixed)
 - [ ] BT speaker (standard 0x39 first). **Never run the GREEN variant of `tools/bt_speaker_light.py`** (it jammed
   the controller until the reset hole, §51).
-- [ ] Classic rumble latch: does the app leave the pad latched?
+- [x] Classic rumble latch: does the app leave the pad latched? (§78: no; a crash buzzes ~5 s)
 - [ ] Range calibration over BT (new).
 
 **D. Background**

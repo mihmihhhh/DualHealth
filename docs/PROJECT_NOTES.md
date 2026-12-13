@@ -3713,3 +3713,38 @@ not the code. This morning's code (93f07ff, before every fix) reads the same 67 
 vibration mode is fixed by the firmware. The IMU sits nearer the left motor and the reading depends on how the
 controller lies (§28.3). Verdict "good" (13–16× resting) on a hard flat table, twice. The old-code run said
 "worth a look" only because the rest was noisy (11 mg vs 4–5): the §72 rest-quality gap.
+
+## 78. Windows 10, Bluetooth (checklist 7C, owner's controller, 2026-12-13)
+Paired with the in-app Windows 10 steps (`troubleshoot.connection.pairing_steps`, verbatim). App and tools run as
+the normal user; Steam and DSX closed. The full test suite ran in the background during these checks, so timing
+numbers here are provisional (re-measured on a quiet PC in 7D).
+
+| | Windows 10, Bluetooth | Windows USB (§75) | Mac Bluetooth |
+|---|---|---|---|
+| Report | 0x31, 78 bytes, all distinct (no repeats, sequence steps all 1) | 0x01 | 0x31 |
+| Reports / s | **~690**, 0 lost (app's LinkStats: 697/s) | 250 | ~66 |
+| Gap between reports | median 1.25 ms, p99 ~4 ms, max 25–28 ms | 4.0 ms | ~15 ms |
+| Command response (internal check ×3) | **5.4–5.9 ms**, slowest 28 ms | 9.1–9.2 ms | — |
+| Checkup hands-off ×2 | grade A, outputs restored | grade A | |
+| Internal check ×3 | all healthy (temporary calibration write/restore works over BT) | all healthy | |
+| Motors (Haptics check) | 214–228 / 133–147 mg, good | ~160–190 / 62–70 | |
+| HD haptics (Haptics check) | **72 / 143 mg**, 0 of 92 packets skipped (after the fix below) | 15–28 / 44–60 | works |
+| HD patterns (Sweep, Rain) | 470 / 42 mg; 0 of 432 skipped, worst 2.3 ms late | | |
+The Mac session explains the Mac's ~66/s as a macOS Bluetooth link-mode limit; Windows on this PC runs the link
+about ten times faster, so the cross-platform numbers differ by design, not by fault.
+
+**Found and fixed:** the Haptics page's check played its HD step through the USB audio device only. Over Bluetooth
+there is none, so nothing moved and it said "HD haptics weak" (4 / 6 mg = resting). Shared code since the first
+snapshot, so the Mac had it too. Now `_check_hd()` uses the pattern buttons' `BtHapticsPlayer` (report 0x32) on
+Bluetooth, USB audio otherwise. The Checkup uses classic rumble only: unaffected.
+
+**Classic rumble latch:** a normal close stops the motors at once (3.4 mg after). A crash (no cleanup) leaves them
+buzzing, and the controller stops them by itself **~5 s** after the last report (380 mg until 4.2 s, 4 mg from
+6.2 s). Nothing stays latched.
+
+**Noted:**
+- At ~690/s the Bluetooth sequence counter (4 bits) wraps every ~23 ms: a dropout of 16+ reports in a row is
+  invisible to the "lost" count (at 250/s on USB its 8-bit counter covers ~1 s). The sensor timestamp could catch
+  it; to look at with the timing tests (7D).
+- The left stick rests at 127/126 over Bluetooth (drift "1.8 % off centre", good) against 127/128 over USB
+  ("centred"). To compare directly on the cable.
