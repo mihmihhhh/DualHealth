@@ -178,6 +178,26 @@ class Tracker:
             self._finished.set()
 
 
+LOG_KEEP = 200  # lines
+
+
+def note(text: str) -> None:
+    """One line in tracker.log beside the pidfile: why a tracker started, skipped or ended. It runs with no window,
+    so without this a tracker that quietly ended left no trace (owner's PC, §78). Never raises."""
+    import os
+    import time as _t
+
+    from . import control
+
+    try:
+        log = control.pidfile().with_name("tracker.log")
+        lines = log.read_text(encoding="utf-8").splitlines()[-(LOG_KEEP - 1):] if log.exists() else []
+        lines.append(f"{_t.strftime('%Y-%m-%d %H:%M:%S')} pid {os.getpid()}: {text}")
+        log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except Exception:  # noqa: BLE001 - a log must never stop the tracker
+        pass
+
+
 def claim_single_instance() -> bool:
     """One tracker at a time: a login start and an app start must not both hold the controller."""
     import os
@@ -188,6 +208,7 @@ def claim_single_instance() -> bool:
     # From source on Windows, .venv\Scripts\python(w).exe is a small launcher that runs the real Python as a child
     # with the same arguments: control.start() wrote the LAUNCHER's pid, which is this process's parent (§77)
     if pid and pid not in (os.getpid(), os.getppid()):
+        note(f"not started: another tracker is running (pid {pid})")
         return False
     control.pidfile().write_text(str(os.getpid()))
     return True
@@ -200,13 +221,24 @@ def main(argv: list[str] | None = None) -> None:
     args = sys.argv[1:] if argv is None else argv
     if "--data-dir" in args:  # Windows Run entries can't carry environment variables
         os.environ["DSH_DATA_DIR"] = args[args.index("--data-dir") + 1]
-    if not settings.load()["background_tracking"] or not claim_single_instance():
+    if not settings.load()["background_tracking"]:
+        note("not started: background tracking is off")
         return
-    power.opt_out_of_throttling()  # Windows: no efficiency-mode throttling of the reads (no-op elsewhere)
-    tracker = Tracker()
-    watcher = session_end.watch(tracker.end_session)  # Windows log off / shut down: save first (no-op elsewhere)
+    if not claim_single_instance():
+        return
+    note(f"started (parent {os.getppid()})")
     try:
-        tracker.run()
-    finally:
-        if watcher is not None:
-            watcher.stop()
+        power.opt_out_of_throttling()  # Windows: no efficiency-mode throttling of the reads (no-op elsewhere)
+        tracker = Tracker()
+        watcher = session_end.watch(tracker.end_session)  # Windows log off / shut down: save first (no-op elsewhere)
+        try:
+            tracker.run()
+        finally:
+            if watcher is not None:
+                watcher.stop()
+    except BaseException as exc:
+        import traceback
+
+        note("stopped by an error: " + " | ".join(traceback.format_exception_only(exc)).strip())
+        raise
+    note("stopped normally")

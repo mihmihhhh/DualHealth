@@ -560,3 +560,53 @@ def test_session_watcher_stop_closes_a_real_window_and_its_thread():
     assert w is not None and w._thread.is_alive()
     w.stop()
     assert not w._thread.is_alive() and w.hwnd == 0
+
+
+# ------------------------------------------------------------------------------------------ tracker.log (§78)
+def test_tracker_log_says_why_it_did_not_start(data, monkeypatch):
+    """A tracker started by the Settings switch quietly ended on the owner's PC and left no trace: now it writes a
+    line for every start, skip and stop beside its pidfile."""
+    import os
+
+    from dualsense_health.monitor import control, settings, tracker
+
+    settings.save("background_tracking", False)
+    tracker.main([])
+    settings.save("background_tracking", True)
+    monkeypatch.setattr(control, "running_pid", lambda: os.getpid() + 999999)
+    tracker.main([])
+    log = control.pidfile().with_name("tracker.log").read_text(encoding="utf-8")
+    assert "not started: background tracking is off" in log
+    assert "not started: another tracker is running" in log
+
+
+def test_tracker_log_records_a_crash_and_a_normal_stop(data, monkeypatch):
+    import pytest
+
+    from dualsense_health.monitor import control, lease, settings, tracker
+
+    monkeypatch.setattr(lease, "app_is_open", lambda **_k: False)
+    monkeypatch.setattr(control, "running_pid", lambda: None)
+    settings.save("background_tracking", True)
+
+    def boom(self):
+        raise RuntimeError("hid gone")
+
+    monkeypatch.setattr(tracker.Tracker, "run", boom)
+    with pytest.raises(RuntimeError):
+        tracker.main([])
+    monkeypatch.setattr(tracker.Tracker, "run", lambda self: None)
+    tracker.main([])
+    log = control.pidfile().with_name("tracker.log").read_text(encoding="utf-8").splitlines()
+    assert any("started" in x for x in log)
+    assert any("stopped by an error: RuntimeError: hid gone" in x for x in log)
+    assert log[-1].endswith("stopped normally")
+
+
+def test_tracker_log_keeps_only_the_last_lines(data):
+    from dualsense_health.monitor import control, tracker
+
+    for i in range(tracker.LOG_KEEP + 30):
+        tracker.note(f"line {i}")
+    lines = control.pidfile().with_name("tracker.log").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == tracker.LOG_KEEP and lines[-1].endswith(f"line {tracker.LOG_KEEP + 29}")
