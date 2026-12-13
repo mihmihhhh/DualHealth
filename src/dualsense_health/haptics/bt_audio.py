@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import sys
 import zlib
+from pathlib import Path
 
 import numpy as np
 
@@ -36,11 +38,30 @@ OPUS_SET_COMPLEXITY = 4010
 OPUS_GET_COMPLEXITY = 4011
 
 
+NATIVE_DIR = Path(__file__).resolve().parent.parent / "native"  # libraries shipped with the app (opus.dll on Windows)
+
+
+def _opus_candidates(platform: str = sys.platform) -> list[str]:
+    """Where libopus may be, first match wins. Windows has no system copy, so the app ships opus.dll in `native/`
+    (or beside a frozen .exe). Full paths only: since Python 3.8 a bare "opus.dll" never searches PATH."""
+    names = {"win32": ["opus.dll", "libopus-0.dll"], "darwin": ["libopus.dylib", "libopus.0.dylib"]}.get(
+        platform, ["libopus.so.0", "libopus.so"])
+    dirs = [NATIVE_DIR]
+    if getattr(sys, "frozen", False):
+        dirs.append(Path(sys.executable).resolve().parent)
+    found = [str(d / n) for d in dirs for n in names if (d / n).is_file()]
+    if platform == "darwin":
+        found += ["/opt/homebrew/lib/libopus.dylib", "/usr/local/lib/libopus.dylib"]
+    system = ctypes.util.find_library("opus")  # on Windows this searches PATH and returns a full path
+    if system:
+        found.append(system)
+    if platform not in ("win32", "darwin"):
+        found += ["libopus.so.0"]
+    return found
+
+
 def _libopus():
-    for name in ("/opt/homebrew/lib/libopus.dylib", "/usr/local/lib/libopus.dylib", ctypes.util.find_library("opus"),
-                 "libopus.so.0", "opus.dll"):
-        if not name:
-            continue
+    for name in _opus_candidates():
         try:
             return ctypes.CDLL(name)
         except OSError:
@@ -48,12 +69,20 @@ def _libopus():
     return None
 
 
+def opus_missing_text(platform: str = sys.platform) -> str:
+    if platform == "win32":
+        return "libopus isn't available (opus.dll belongs in the app's native folder)"
+    if platform == "darwin":
+        return "libopus isn't installed (macOS: brew install opus)"
+    return "libopus isn't installed (install your system's libopus package)"
+
+
 class OpusEncoder:
     def __init__(self, frame: int = FRAME, frame_bytes: int = OPUS_BYTES) -> None:
         self.frame, self.frame_bytes = frame, frame_bytes
         lib = _libopus()
         if lib is None:
-            raise RuntimeError("libopus isn't installed (macOS: brew install opus)")
+            raise RuntimeError(opus_missing_text())
         self._lib = lib
         lib.opus_encoder_create.restype = ctypes.c_void_p
         lib.opus_encoder_create.argtypes = [ctypes.c_int32, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_int)]

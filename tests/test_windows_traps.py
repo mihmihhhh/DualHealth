@@ -191,3 +191,33 @@ def test_mic_error_hint_never_says_macos_on_windows(monkeypatch):
     assert "Privacy & Security" in audio.mic_blocked_text("darwin")  # the Mac text is unchanged
     if sys.platform == "win32":
         assert "macOS" not in audio.mic_settings_hint() and "Microphone" in audio.mic_settings_hint()
+
+
+# ------------------------------------------------------------------------------------------ libopus (§70)
+def test_opus_is_looked_for_in_the_native_folder_first(monkeypatch, tmp_path):
+    from dualsense_health.haptics import bt_audio
+
+    (tmp_path / "opus.dll").write_bytes(b"MZ")
+    monkeypatch.setattr(bt_audio, "NATIVE_DIR", tmp_path)
+    found = bt_audio._opus_candidates("win32")
+    assert found[0] == str(tmp_path / "opus.dll")
+    assert "opus.dll" not in found  # never a bare name: Python 3.8+ doesn't search PATH for it
+
+
+def test_opus_beside_a_frozen_exe(monkeypatch, tmp_path):
+    from dualsense_health.haptics import bt_audio
+
+    app = tmp_path / "DualHealth"
+    app.mkdir()
+    (app / "opus.dll").write_bytes(b"MZ")
+    monkeypatch.setattr(bt_audio, "NATIVE_DIR", tmp_path / "nothing-here")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(app / "DualHealth.exe"))
+    assert bt_audio._opus_candidates("win32")[0] == str(app / "opus.dll")
+
+
+def test_opus_missing_text_fits_the_system():
+    from dualsense_health.haptics import bt_audio
+
+    assert "brew" not in bt_audio.opus_missing_text("win32") and "opus.dll" in bt_audio.opus_missing_text("win32")
+    assert "brew install opus" in bt_audio.opus_missing_text("darwin")
