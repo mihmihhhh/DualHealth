@@ -470,12 +470,24 @@ class HapticsPage(QWidget):
             self.view.set_level("right", 0.6 if name == "hd_right" else 0)
         if name in ("hd_left", "hd_right"):
             wave = waveforms.tone(150, STEP_S)
-            audio.play(wave if name == "hd_left" else None, wave if name == "hd_right" else None)
+            self._check_hd(wave if name == "hd_left" else None, wave if name == "hd_right" else None)
         if ramp_up:
             self._rec_timer.start(RAMP_UP_MS)  # measure the steady buzz, not the ramp
         elif name != "gap":
             self.hub.begin_recording()
         self._timer.start(int((0.3 if name == "gap" else STEP_S + (RAMP_UP_MS / 1000 if ramp_up else 0)) * 1000))
+
+    def _check_hd(self, left, right) -> None:
+        """The check's HD step: report 0x32 over Bluetooth (the pattern buttons' player), the USB audio device
+        otherwise. It played USB audio only, so over Bluetooth nothing moved and the check said "weak" (§77)."""
+        if self.hub.ds is not None and self.hub.ds.transport is Transport.BLUETOOTH:
+            from ...haptics import bt
+
+            if self._bt_player is None or self._bt_player_ds is not self.hub.ds:
+                self._bt_player, self._bt_player_ds = bt.BtHapticsPlayer(self.hub.ds.write), self.hub.ds
+            self._bt_player.play(bt.to_blocks(left, right, src_rate=waveforms.SR))
+        else:
+            audio.play(left, right)
 
     def _finish(self) -> None:
         self._ramp = None
