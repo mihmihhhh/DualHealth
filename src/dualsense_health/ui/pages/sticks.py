@@ -8,6 +8,7 @@ import time
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
+from ...device import bt_range_ok
 from ...diagnostics import cause as cz
 from ...diagnostics.sticks import analyse_circularity, analyse_rest
 from ...protocol.constants import Transport
@@ -211,19 +212,22 @@ class SticksPage(QWidget):
         usb = self._usb() if hasattr(self, "hub") else True
         if kind == "centre":
             return "Recalibrate centre · rests off-centre, start here" if usb else f"Recalibrate centre · {NEEDS_USB}"
-        return "Recalibrate range · stick stops short of the edge" if usb else f"Recalibrate range · {NEEDS_USB}"
+        ok = usb or bt_range_ok()  # range works over Bluetooth where tested (temporary; Keep needs the cable)
+        return "Recalibrate range · stick stops short of the edge" if ok else f"Recalibrate range · {NEEDS_USB}"
 
     def _refresh_transport(self) -> None:
         """Over Bluetooth the two calibrations that need the cable say so BEFORE the click: disabled, with the reason as
         a tooltip and a short faint line (UX audit P2-21). Quick fine-tune, centre from flicks and Restore work."""
         usb = self._usb()
         for kind, act in self._fix_items.items():
+            ok = usb or (kind == "range" and bt_range_ok())
             act.setText(self._fix_text(kind))
-            act.setEnabled(usb)
-            act.setToolTip("" if usb else "Needs the USB cable for now. Over Bluetooth use Quick fine-tune or "
+            act.setEnabled(ok)
+            act.setToolTip("" if ok else "Needs the USB cable for now. Over Bluetooth use Quick fine-tune or "
                            "Centre from flicks.")
         if not usb:
-            self.hint.setText("Thumbs off for the drift check.\nCentre and range calibration need the USB cable.")
+            needs = "Centre calibration needs" if bt_range_ok() else "Centre and range calibration need"
+            self.hint.setText(f"Thumbs off for the drift check.\n{needs} the USB cable.")
         else:
             self.hint.setText(self._hint_usb)
 

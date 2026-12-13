@@ -3961,3 +3961,17 @@ UI note from the merge (for the UI pass, 7G): on Windows the menu pills' "⌃" (
 box, though the same font draws it in a plain painter; pre-existing. Main reintroduced ✕ ○ in the Settings row and the
 Help hint; the Windows branch keeps the words (Cross, Circle) from 684ffd2 (the app's fonts lack those symbols).
 
+### Range calibration over Bluetooth works (owner's controller, Windows, 2026-12-13)
+Never tried on any system before (the Mac gated it as untested). The range commands (report 0x82) were the one
+calibration path still sent without the Bluetooth CRC; with it (`_set_feature`), over Bluetooth, permanent memory
+LOCKED throughout: range begin acknowledged (83 01 02 01), 20 s of circling (6,184 reports, 0–255 every axis), range
+end acknowledged (83 01 02 02). It took effect, temporarily: left end-points moved by 1–8, right by up to 128 (RR
+3458 → 3586, RT 723 → 696); centres untouched; reach afterwards 0–255 on all four axes. Undo = restart over Bluetooth:
+back by itself, all 12 values equal to the saved calibration. (The right stick rests at RY ~131 with the saved
+calibration too: the stick, not the test.)
+App: `device.BT_RANGE_ON = {"win32"}` / `bt_range_ok()`: range calibration over Bluetooth on Windows (temporary, with
+Undo); Keep says to plug in the cable first (`range_card.KEEP_NEEDS_CABLE`) instead of asking and then refusing. The
+centre wizard (0x82 centre steps) stays on the cable: not tried over Bluetooth. Mac: unchanged; the Mac session adds
+"darwin" after trying it on its slower link. Traps in test_bt_polish_traps.py. Open: does a temporary range survive
+plugging the cable in (so Keep can follow without redoing it)? Not tested.
+

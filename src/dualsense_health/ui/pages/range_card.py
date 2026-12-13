@@ -13,7 +13,7 @@ import time
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
 
-from ...device import DeviceError
+from ...device import DeviceError, bt_range_ok
 from ...diagnostics.sticks import SECTORS, analyse_circularity
 from ...protocol.constants import Transport
 from ...protocol.input_report import ControllerState
@@ -56,6 +56,8 @@ def worst_direction(sector_radius: tuple[float, ...]) -> str:
     return names[int(((i + 0.5) * 360 / SECTORS + 22.5) // 45) % 8]
 
 
+KEEP_NEEDS_CABLE = ("Keeping it permanently needs the USB cable (safer than saving over the air). This range stays "
+                    "until the controller restarts or turns off.")
 RECENTRE_SKIPPED = "The sticks didn't rest, so the centre wasn't re-tuned (Quick fine-tune can do it later)."
 
 
@@ -178,7 +180,7 @@ class RangeCard(Card):
         if ds is None:
             self.step.setText("Connect the controller first.")
             return
-        if ds.transport is not Transport.USB:
+        if ds.transport is not Transport.USB and not bt_range_ok():
             self.step.setText("Range calibration needs the USB cable for now.")
             return
         try:
@@ -408,6 +410,9 @@ class RangeCard(Card):
     def make_permanent(self) -> None:
         ds = self.hub.ds
         if ds is None:
+            return
+        if ds.transport is not Transport.USB:  # said before the question, not after a "Keep permanently" click
+            self.step.setText(KEEP_NEEDS_CABLE)
             return
         if not ask(self, "Keep this calibration permanently?",
                    "The centre and range are written into the controller's memory, so PS5, PC and Steam all use "

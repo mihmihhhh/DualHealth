@@ -375,6 +375,12 @@ class SimDualSense:
         if self.transport is not Transport.USB:
             raise DeviceError("Stick calibration needs the USB cable for now (safer while saving).")
 
+    def _need_usb_unless_range(self) -> None:
+        from ..device import bt_range_ok  # the real controller's rule (range over Bluetooth where tested)
+
+        if not bt_range_ok():
+            self._need_usb()
+
     def calib_center_begin(self) -> None:
         self._need_usb()
         if self.trap_refuse_calibration:
@@ -401,14 +407,14 @@ class SimDualSense:
                     self._correction[side] = (128 - mx, 128 - my)
 
     def calib_range_begin(self) -> None:
-        self._need_usb()
+        self._need_usb_unless_range()
         if self.trap_refuse_calibration:
             raise DeviceError("Controller refused calibration step (1, 1, 2): reply 83010000")
         with self._lock:
             self._range_track = {"left": [0.0, 0.0, 0.0, 0.0], "right": [0.0, 0.0, 0.0, 0.0]}
 
     def calib_range_end(self) -> None:
-        self._need_usb()
+        self._need_usb_unless_range()
         with self._lock:
             track, self._range_track = self._range_track, None
             if track is None:

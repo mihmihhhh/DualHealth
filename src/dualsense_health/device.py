@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import struct
+import sys
 from dataclasses import dataclass
 
 import hid
@@ -32,6 +33,17 @@ HIDAPI_BUS_BLUETOOTH = 2
 
 class DeviceError(RuntimeError):
     pass
+
+
+# Range calibration over Bluetooth: the temporary range step (report 0x82 with the Bluetooth CRC) was acknowledged and
+# took effect on the owner's controller on Windows (§81, 2026-12-13); a restart brought the saved one back. Untested on
+# the Mac's slower link: switched on per system; the Mac session adds "darwin" after trying it there.
+BT_RANGE_ON = frozenset({"win32"})
+RANGE_COMMANDS = (cal.RANGE_BEGIN, cal.RANGE_END)
+
+
+def bt_range_ok(platform: str | None = None) -> bool:
+    return (platform or sys.platform) in BT_RANGE_ON
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,12 +155,12 @@ class DualSense:
             raise OSError(f"empty feature report 0x{report_id:02X}")
         return data
 
-    # ---------- on-controller stick calibration (USB only until verified over BT, PROJECT_NOTES §22) ----------
+    # ---------- on-controller stick calibration (range also over Bluetooth where tested, bt_range_ok) ----------
     def _calib_command(self, command: tuple[int, ...]) -> None:
-        if self.transport is not Transport.USB:
+        if self.transport is not Transport.USB and not (command in RANGE_COMMANDS and bt_range_ok()):
             raise DeviceError("Stick calibration needs the USB cable for now (safer while saving).")
         try:
-            self._dev.send_feature_report(cal.payload(cal.REPORT_CALIB, command))
+            self._set_feature(cal.payload(cal.REPORT_CALIB, command))  # with the CRC Bluetooth needs
             reply = bytes(self._dev.get_feature_report(cal.REPORT_CALIB_REPLY, cal.SIZES[cal.REPORT_CALIB_REPLY] + 1))
         except OSError as exc:
             raise DeviceError("Calibration command failed") from exc

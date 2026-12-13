@@ -662,3 +662,115 @@ def test_undo_over_bluetooth_says_what_to_do_when_the_controller_stays_away(tmp_
     finally:
         monkeypatch.undo()
         d.close()
+
+
+# ------------------------------------------------------------------------------------------ range over Bluetooth (§81)
+def _acking_ds(monkeypatch, transport):
+    import dualsense_health.device as dev
+    from dualsense_health.protocol import calibration as cal
+
+    sent = []
+
+    class FakeHid:
+        def open_path(self, _p): pass
+        def set_nonblocking(self, _v): pass
+        def send_feature_report(self, data): sent.append(bytes(data))
+        def close(self): pass
+
+        def get_feature_report(self, rid, size):
+            cmd = tuple(sent[-1][1:4]) if sent else ()  # the controller acknowledges the command it was sent
+            return list(cal.EXPECTED_ACK.get(cmd, bytes([rid]))) + [0] * size
+
+    monkeypatch.setattr(dev.hid, "device", FakeHid)
+    monkeypatch.setattr(dev, "share_with_games", lambda: True)
+    return dev.DualSense(dev.DeviceInfo(b"x", 0x0CE6, "DualSense", transport, "DualSense")), sent
+
+
+def test_range_calibration_runs_over_bluetooth_on_windows_with_the_crc(monkeypatch):
+    """Owner's controller, Windows, Bluetooth: 0x82 range begin/end acknowledged and took effect (§81). It needs the
+    Bluetooth CRC like every feature report sent to the controller."""
+    import struct
+
+    import dualsense_health.device as dev
+    from dualsense_health.protocol import calibration as cal
+    from dualsense_health.protocol.constants import CRC_SEED_SET_FEATURE, Transport
+    from dualsense_health.protocol.crc import report_crc
+
+    monkeypatch.setattr(dev.sys, "platform", "win32")
+    ds, sent = _acking_ds(monkeypatch, Transport.BLUETOOTH)
+    ds.calib_range_begin()
+    ds.calib_range_end()
+    p = cal.payload(cal.REPORT_CALIB, cal.RANGE_BEGIN)
+    assert sent[0][:-4] == p[:-4] and sent[0][-4:] == struct.pack("<I", report_crc(CRC_SEED_SET_FEATURE, p[:-4]))
+    with pytest.raises(dev.DeviceError, match="USB cable"):
+        ds.calib_center_begin()  # the centre wizard stays on the cable: not tested over Bluetooth
+    with pytest.raises(dev.DeviceError, match="USB cable"):
+        ds.save_calibration_permanently()  # and keeping stays on the cable everywhere
+
+
+def test_range_over_bluetooth_stays_off_on_the_mac_until_tested_there(monkeypatch):
+    import dualsense_health.device as dev
+    from dualsense_health.protocol.constants import Transport
+
+    monkeypatch.setattr(dev.sys, "platform", "darwin")
+    ds, sent = _acking_ds(monkeypatch, Transport.BLUETOOTH)
+    with pytest.raises(dev.DeviceError, match="USB cable"):
+        ds.calib_range_begin()
+    assert not sent
+
+
+def test_range_over_usb_is_sent_unchanged(monkeypatch):
+    from dualsense_health.protocol import calibration as cal
+    from dualsense_health.protocol.constants import Transport
+
+    ds, sent = _acking_ds(monkeypatch, Transport.USB)
+    ds.calib_range_begin()
+    assert sent[0] == cal.payload(cal.REPORT_CALIB, cal.RANGE_BEGIN)
+
+
+@pytest.mark.parametrize("platform", ["win32", "darwin"])
+def test_sticks_menu_offers_range_over_bluetooth_only_where_tested(monkeypatch, tmp_path, platform):
+    import dualsense_health.device as dev
+    from dualsense_health.protocol.constants import Transport
+    from dualsense_health.sim import device as simdev
+    from dualsense_health.sim.driver import AppDriver
+
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(dev.sys, "platform", platform)
+    simdev.SIM_NVM.clear()
+    d = AppDriver("offset")
+    try:
+        d.sim.info = d.sim.info.__class__(b"sim", d.sim.info.product_id, d.sim.info.model, Transport.BLUETOOTH, "")
+        page = d.page("Sticks")
+        page._refresh_transport()
+        assert page._fix_items["range"].isEnabled() is (platform == "win32")
+        assert not page._fix_items["centre"].isEnabled()
+    finally:
+        d.close()
+
+
+def test_range_flow_over_bluetooth_ends_with_keep_asking_for_the_cable(monkeypatch, tmp_path):
+    """The whole flow over Bluetooth in the app (Windows): measure, store (temporary), and Keep says to plug in
+    instead of opening the "Keep permanently" question."""
+    import dualsense_health.device as dev
+    from dualsense_health.protocol.constants import Transport
+    from dualsense_health.sim import device as simdev
+    from dualsense_health.sim.driver import AppDriver
+    from dualsense_health.ui.pages import range_card
+
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(dev.sys, "platform", "win32")
+    asked = []
+    monkeypatch.setattr(range_card, "ask", lambda *a, **k: asked.append(a) or True)
+    simdev.SIM_NVM.clear()
+    d = AppDriver("offset")
+    try:
+        d.sim.info = d.sim.info.__class__(b"sim", d.sim.info.product_id, d.sim.info.model, Transport.BLUETOOTH, "")
+        card = d.page("Sticks").range_fix
+        card.advance()
+        assert card._stage == "measure_before", card.step.text()
+        card.keep.show()
+        card.make_permanent()
+        assert card.step.text() == range_card.KEEP_NEEDS_CABLE and not asked
+    finally:
+        d.close()
