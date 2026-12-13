@@ -485,11 +485,13 @@ def test_tracker_saves_its_minute_and_keeps_the_battery_run_at_session_end(data,
 
     monkeypatch.setattr(t, "_open", lambda: _open_with(t, Streaming()) or True)
     saved = []
-    threading.Timer(0.6, lambda: saved.append(t.end_session())).start()  # Windows' message, on another thread
+    windows = threading.Timer(0.6, lambda: saved.append(t.end_session()))  # Windows' message, on another thread
+    windows.start()
     t0 = time.monotonic()
     t.run()  # the main loop, in the main thread as in the real tracker
-    time.sleep(0.05)
-    assert saved == [True] and time.monotonic() - t0 < 3.0
+    took = time.monotonic() - t0
+    windows.join(10)  # its answer, however busy the machine (was a fixed 50 ms sleep, §75)
+    assert saved == [True] and took < 3.0
     mins = t.store.minutes(t.cid)
     assert len(mins) == 1 and mins[0][1]["reports"] > 50  # the minute in memory was written
     assert t.store.open_run(t.cid) is not None  # handover: the next holder continues the same battery run
@@ -507,9 +509,10 @@ def test_tracker_end_session_is_quick_when_idle(data, monkeypatch):
     t = _tracker(data)
     monkeypatch.setattr(t, "_open", lambda: False)
     took = []
-    threading.Timer(0.3, lambda: (s := time.monotonic(), t.end_session(), took.append(time.monotonic() - s))).start()
+    windows = threading.Timer(0.3, lambda: (s := time.monotonic(), t.end_session(), took.append(time.monotonic() - s)))
+    windows.start()
     t.run()
-    time.sleep(0.05)
+    windows.join(10)
     assert took and took[0] < 0.5
 
 
