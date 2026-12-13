@@ -273,6 +273,8 @@ class MainWindow(QMainWindow):
             lambda on: None if on else self.notice.dismiss(acknowledge=False))
         self.hub.connected.connect(lambda _info: QTimer.singleShot(3000, self.notices.check))
 
+        history = self.pages[PAGES.index("History")]
+        history.issues_open.connect(lambda n: self.nav.set_badge("History", n))  # a small number, no badge shape
         self.hub.connected.connect(self._on_connected)
         self.hub.disconnected.connect(lambda r: (self.subtitle.setText("Not connected"), self._colour_status(False)))
         self.offline = OfflineVeil(stage, lambda: self.go("Help"), lambda: self.hub.other_pad)
