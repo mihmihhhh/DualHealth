@@ -72,3 +72,21 @@ def test_reduce_motion_real_windows_call_answers():
     from dualsense_health.ui import theme
 
     assert theme.os_reduce_motion() in (True, False)
+
+
+# ------------------------------------------------------------------------------------------ Unix-only modules (§70)
+UNIX_ONLY = {"resource", "fcntl", "termios", "pwd", "grp"}
+
+
+def test_no_unix_only_module_at_the_top_of_tools_or_the_app():
+    """background_bench imported `resource` at the top, so it couldn't start on Windows."""
+    import ast
+
+    files = [*sorted((ROOT / "tools").glob("*.py")), *sorted((ROOT / "src" / "dualsense_health").rglob("*.py"))]
+    bad = []
+    for f in files:
+        for node in ast.parse(f.read_text(encoding="utf-8")).body:  # top level only: guarded imports are fine
+            names = ([a.name for a in node.names] if isinstance(node, ast.Import)
+                     else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
+            bad += [f"{f.relative_to(ROOT)}: {n}" for n in names if n.split(".")[0] in UNIX_ONLY]
+    assert not bad, bad
