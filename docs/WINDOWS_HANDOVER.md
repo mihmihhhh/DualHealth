@@ -333,7 +333,10 @@ Do it on **Windows 10 first** (the owner's PC), then Windows 11.
 6. Windows wording + reduce motion (6.1.5–6).
 7. Packaging (6.2).
 8. Windows 11 pass of 7A–7G.
-9. Then, by choice: Xbox translator, PS4, toasts.
+9. Then, by choice: PS4, toasts.
+10. **Last of all: the Xbox translator** (owner, 2026-12-13): only after everything works, the UI is done
+    (3D controller included) and Mac/Windows parity is proven. Needs a warning before installing the driver and a
+    disclaimer first (§45–46).
 
 ## 9. Rules that carry over (don't break these)
 
