@@ -292,8 +292,15 @@ class MainWindow(QMainWindow):
 
         app = QApplication.instance()
         self._session_filter = session_end.install(app, self.shutdown_once)  # Windows log off: close tidily first
-        if app is not None:
-            app.aboutToQuit.connect(self._quitting)  # app.quit() skips closeEvent: the same tidy close
+        self._quit_hooked = self.hook_quit(app)
+
+    def hook_quit(self, app, platform: str = sys.platform) -> bool:
+        """Windows: app.quit() skips closeEvent, so aboutToQuit runs the same tidy close (§71). Windows only, as the
+        owner decided: the Mac's quit path stays exactly as it was (§75)."""
+        if app is None or platform != "win32":
+            return False
+        app.aboutToQuit.connect(self._quitting)
+        return True
 
     def _quitting(self) -> None:
         try:
@@ -591,10 +598,12 @@ class MainWindow(QMainWindow):
         if app is not None:
             if getattr(self, "_session_filter", None) is not None:
                 app.removeNativeEventFilter(self._session_filter)
-            try:
-                app.aboutToQuit.disconnect(self._quitting)
-            except (RuntimeError, TypeError):
-                pass
+            if getattr(self, "_quit_hooked", False):
+                self._quit_hooked = False
+                try:
+                    app.aboutToQuit.disconnect(self._quitting)
+                except (RuntimeError, TypeError):
+                    pass
         self.sound.shutdown()
         for page in self.pages:  # a test still running (tone, lights) puts the controller back first
             stop = getattr(page, "shutdown", None)

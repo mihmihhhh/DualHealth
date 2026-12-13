@@ -706,3 +706,29 @@ def test_settings_and_notices_survive_an_ansi_file(tmp_path, monkeypatch):
     (tmp_path / "notices.json").write_bytes('{"k": "ã"}'.encode("cp1252"))
     assert settings.load()["background_tracking"] is False
     assert notices._load() == {"k": "ã"}
+
+
+# ------------------------------------------------------------------------------------------ quit hook (§75)
+def test_quit_hook_is_windows_only():
+    """aboutToQuit → the tidy close was asked for Windows only; the Mac's quit path must not change."""
+    from dualsense_health.ui.main_window import MainWindow
+
+    class FakeSignal:
+        def __init__(self):
+            self.slots = []
+
+        def connect(self, slot):
+            self.slots.append(slot)
+
+    class FakeApp:
+        aboutToQuit = FakeSignal()
+
+    class Probe:
+        _quitting = object()
+        hook_quit = MainWindow.hook_quit
+
+    app = FakeApp()
+    assert Probe().hook_quit(app, platform="darwin") is False and app.aboutToQuit.slots == []
+    assert Probe().hook_quit(app, platform="linux") is False and app.aboutToQuit.slots == []
+    assert Probe().hook_quit(app, platform="win32") is True and len(app.aboutToQuit.slots) == 1
+    assert Probe().hook_quit(None, platform="win32") is False
