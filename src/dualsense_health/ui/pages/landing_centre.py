@@ -104,9 +104,8 @@ class LandingCentreRunner(QObject):
         self._round_t0 = time.monotonic()
         first = not self.before
         self.status.emit(
-            f"Push each stick out and let it snap back, {need} times each, any direction. It doesn't "
-            "have to be exact: about two-thirds out is enough."
-            if first else f"Checking: {need} more flicks per stick, same as before.")
+            f"Flick each stick out and let go, {need} times. Any direction."
+            if first else f"Checking: {need} more flicks per stick.")
 
     def _landings(self) -> dict[str, list[tuple[float, float]]]:
         batch, self._buf = self._buf, []
@@ -134,8 +133,8 @@ class LandingCentreRunner(QObject):
                 self._restore()
                 which = "left" if nl < self._need and nr >= self._need else \
                     "right" if nr < self._need and nl >= self._need else "both"
-                self.status.emit(f"Not enough flicks seen on the {which} stick{'s' if which == 'both' else ''}. "
-                                 "Nothing was changed: try again, letting go completely each time.")
+                self.status.emit(f"Too few flicks on the {which} stick{'s' if which == 'both' else ''}. "
+                                 "Nothing was changed. Let go fully each time.")
                 self.finished.emit(False, {}, {}, {})
             return
         avg = self._check_avg(lands)

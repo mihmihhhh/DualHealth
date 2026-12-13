@@ -6,8 +6,8 @@
                Up/Down or the D-pad move, Enter / Cross opens, Esc / Circle / a click outside closes.
 
 Same small API the old section bar had (items, index, select(), changed, width_for(), set_density()), so the rest of
-the window, the shortcuts (Ctrl/⌘ 1–8), L1/R1 and the tests keep working unchanged. `items` = the sections L1/R1
-cycle through; Help and Settings are in the list but not in that cycle (as before).
+the window, the shortcuts (Ctrl/⌘ 1–9, Ctrl+, for Settings), L1/R1 and the tests keep working unchanged.
+`items` = the sections L1/R1 cycle through; Help and Settings are in the list but not in that cycle (as before).
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ ROW_H = 40
 PANEL_W = 260
 PANEL_PAD = 8
 SEPARATOR_H = 13
+CHEVRON_W = 40  # reserved on BOTH sides of the pill's label, so the name sits exactly in the middle (UX explore #4)
 
 
 class PageMenu(QWidget):
@@ -49,7 +50,7 @@ class PageMenu(QWidget):
     def width_for(self, _level: int) -> int:
         """Wide enough for the longest page name, so the pill never changes size when the page changes."""
         fm = QFontMetrics(theme.label_font(11))
-        return max(fm.horizontalAdvance(t.upper()) for t in self.all_items) + 2 * 22 + 22
+        return max(fm.horizontalAdvance(t.upper()) for t in self.all_items) + 2 * CHEVRON_W
 
     def set_density(self, level: int) -> None:
         self.density = level
@@ -68,7 +69,7 @@ class PageMenu(QWidget):
 
     # ------------------------------------------------------------------------------------------ opening
     def toggle(self) -> None:
-        if self.panel is None:
+        if self.panel is None or not self.isEnabled():  # off while the registration sheet covers the page (#25)
             return
         if self.panel.isVisible():
             self.panel.close_menu()
@@ -103,16 +104,21 @@ class PageMenu(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if not self.isEnabled():
+            p.setOpacity(0.45)
         r = QRectF(self.rect())
         glass(p, r, 1.0 + 0.6 * self._hover + (0.6 if self.is_open() else 0.0))
         focus_ring(p, r, r.height() / 2, self)
         name = self.all_items[self.index] if self.index < len(self.all_items) else ""
         p.setPen(QColor(theme.TEXT))
         p.setFont(self.font_)
-        text_r = r.adjusted(22, 0, -40, 0)
-        p.drawText(text_r, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, name.upper())
+        # centred, with the chevron's room kept free on the left too; the tracking adds a trailing gap after the last
+        # letter, so the box is nudged by half of it to put the *ink* in the middle
+        nudge = self.font_.letterSpacing() / 2
+        text_r = r.adjusted(CHEVRON_W + nudge, 0, nudge - CHEVRON_W, 0)
+        p.drawText(text_r, Qt.AlignmentFlag.AlignCenter, name.upper())
         # chevron: down when closed, up when open
-        cx, cy = r.right() - 24, r.center().y()
+        cx, cy = r.right() - CHEVRON_W / 2 - 4, r.center().y()
         d = -1 if self.is_open() else 1
         p.setPen(QPen(mix(theme.MUTED, theme.TEXT, self._hover), 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         path = QPainterPath()
@@ -164,6 +170,7 @@ class MenuPanel(QWidget):
     def open_menu(self) -> None:
         self.setGeometry(self.parentWidget().rect())
         self.cursor_i = self.menu.index
+        self._glass = self._frost()  # what's behind the list, blurred: taken before the list is shown
         self.show()
         self.raise_()
         self.setFocus(Qt.FocusReason.OtherFocusReason)
@@ -235,23 +242,63 @@ class MenuPanel(QWidget):
         return False
 
     # ------------------------------------------------------------------------------------------ paint
+    def _frost(self):
+        """Frosted glass (owner, 2026-12-13: "transparent, glass morphism, not a colour"): the page under the list,
+        grabbed once as the list opens and blurred by shrinking it a lot and scaling it back up smoothly. The list
+        is open for a moment, so a still picture of what's behind is enough (and costs nothing per frame)."""
+        from PySide6.QtCore import QRect, QSize
+
+        stage = self.parentWidget()
+        pr = self._panel_rect().toAlignedRect().adjusted(-24, -24, 24, 24)
+        pr = pr.intersected(QRect(0, 0, stage.width(), stage.height()))
+        if pr.isEmpty():
+            return None
+        img = stage.grab(pr).toImage()
+        small = img.scaled(QSize(max(1, img.width() // 14), max(1, img.height() // 14)),
+                           Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        for _ in range(2):  # twice through a tiny size: a soft, even blur without a blur filter
+            small = small.scaled(QSize(max(1, small.width() // 2), max(1, small.height() // 2)),
+                                 Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        blurred = small.scaled(img.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
+                               Qt.TransformationMode.SmoothTransformation)
+        blurred.setDevicePixelRatio(img.devicePixelRatio())
+        return pr, blurred
+
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setOpacity(self._alpha)
         pr = self._panel_rect()
-        bg = QColor(theme.MENU_BG)
-        bg.setAlphaF(0.97)
-        p.setPen(QPen(QColor(theme.HAIRLINE), 1))
-        p.setBrush(bg)
-        p.drawRoundedRect(pr, 18, 18)
-        p.setFont(self.font_)
         dark = theme.MODE == "dark"
+        shape = QPainterPath()
+        shape.addRoundedRect(pr, 18, 18)
+        # frosted glass: the blurred page behind, a light veil so the names always read, a fine bright edge
+        glass_img = getattr(self, "_glass", None)
+        if glass_img is not None:
+            at, img = glass_img
+            p.save()
+            p.setClipPath(shape)
+            p.drawImage(at.topLeft(), img)
+            p.restore()
+        veil = QColor(theme.BG)
+        veil.setAlphaF(0.55 if dark else 0.62)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(veil)
+        p.drawPath(shape)
+        sheen = QColor(255, 255, 255, 14) if dark else QColor(255, 255, 255, 60)
+        p.setBrush(sheen)
+        p.drawPath(shape)
+        edge = QColor(theme.TEXT)
+        edge.setAlphaF(0.16 if dark else 0.14)
+        p.setPen(QPen(edge, 1.0))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(shape)
+        p.setFont(self.font_)
         for i, r in self._rows():
             current = i == self.menu.index
             under = i == self.cursor_i
             if under or current:
-                tint = QColor(255, 255, 255, 30 if under else 18) if dark else QColor(0, 0, 0, 16 if under else 9)
+                tint = QColor(255, 255, 255, 30 if under else 18) if dark else QColor(0, 0, 0, 20 if under else 12)
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(tint)
                 p.drawRoundedRect(r, 12, 12)
@@ -259,8 +306,7 @@ class MenuPanel(QWidget):
             f = QFont(self.font_)
             f.setWeight(QFont.Weight.Medium if current else QFont.Weight.Normal)
             p.setFont(f)
-            p.drawText(r.adjusted(16, 0, -16, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                       self.menu.all_items[i])
+            p.drawText(r.adjusted(16, 0, -16, 0), Qt.AlignmentFlag.AlignCenter, self.menu.all_items[i])  # centred (#4)
         sep_y = self._rows()[self.menu.extras_from][1].top() - SEPARATOR_H / 2
         p.setPen(QPen(QColor(theme.HAIRLINE), 1))
         p.drawLine(QPointF(pr.left() + 18, sep_y), QPointF(pr.right() - 18, sep_y))

@@ -4,7 +4,16 @@ import re
 
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QSizePolicy,
+    QStackedLayout,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .. import theme
 from ..design import Pill, fade_in, glow
@@ -95,6 +104,27 @@ def hint(text: str) -> QLabel:
     lab.setObjectName("faint")
     lab.setWordWrap(True)
     return lab
+
+
+SLOT_H = 36  # one 22 px line: text appearing or changing in the slot moves nothing
+
+
+def status_slot(status: QLabel, idle_text: str = "") -> tuple[QWidget, QLabel]:
+    """The page's ONE instruction line, under the hero, the same place on every page (UX explore #5/#9). `status` is
+    the live line (progress, results, one-off messages); `idle_text` is the quiet line shown only while `status` is
+    empty, so an idle page still says what to do. Both share one slot of fixed height, so nothing ever moves."""
+    slot = QWidget()
+    slot.setFixedHeight(SLOT_H)
+    lay = QStackedLayout(slot)
+    lay.setStackingMode(QStackedLayout.StackingMode.StackAll)
+    lay.setContentsMargins(0, 0, 0, 0)
+    idle = label(idle_text, "muted")
+    idle.setWordWrap(False)
+    idle.setVisible(bool(idle_text) and not status.text())
+    status.setMinimumHeight(0)
+    lay.addWidget(idle)
+    lay.addWidget(status)
+    return slot, idle
 
 
 def actions_bar(*widgets: QWidget) -> QWidget:

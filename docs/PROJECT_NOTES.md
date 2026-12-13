@@ -3500,3 +3500,120 @@ Screenshots: `<local media folder>/ux-fixes/menu/`.
   Sticks (+98 px at 930×600), Touch & motion (−40), Buttons (−36), and Help/Settings top-aligned on big screens.
 - Tests updated: `test_fix_sticks_round` checks centred + "only shrinks, never pushed down"; one-place-for-the-
   instruction is now measured relative to the dials.
+
+### §32.17 addendum (s33): relief "scratches" were cutter UVs, fixed post-export
+The v10 `_paddle_relief` boolean faces inherit the cutter's UVs (~600x the paddle texel density, whole-atlas span), so
+three.js squeezes the white-shell albedo + normal map into streaks and the exported TANGENTs are garbage. Not z-fight,
+not normals, not original grain (orig paddle albedo uniform [38,38,48]). Fix = work/s33/fixuv.py on the exported GLB:
+planar-project relief-only vertices into one uniform paddle patch of the same atlas (same material, colourway-safe) and
+recompute tangents. Rule: any boolean that adds VISIBLE faces must set their UVs (project from the source surface or a
+uniform patch) and the tangents; check with uv-density ratio new/old faces (must be ~0.05-5, not 1e5).
+
+### 32.18 Controller light profiles: engine + viewer + demos (session 34, 2026-12-13, Opus subagent)
+Owner: "add these options, since this will all be in the app for the person to decide and test." Integration
+note for the app session: **docs/3d/LIGHT_PROFILES.md** (API, per-tick OutputState mapping, send rates,
+lightbar_setup once per connection, persistence, what needs a real controller).
+- **Engine** `src/dualsense_health/lights/profiles.py` (pure, deterministic): `evaluate(profile, t) -> LightFrame`
+  (lightbar_rgb, player_leds_mask, player_brightness_level 0..2, mute_led 0/1/2); `LightFrame.output_fields()` ->
+  OutputState kwargs; `LightDriver` (rate-gated + dedup), `frame_rate_hint` (0 static / 30 slow smooth / 60 edges);
+  to_dict/from_dict with validation. Lightbar: steady, breathe, pulse, blink (duty, 2-colour alternate), cycle
+  (hue or colour list), fade_out, off. Player LEDs: static mask, player 1-5, all_on, off, sweep, blink + low/medium/
+  high. Mute: off/on/pulse. Presets: ps5_default, pairing, charging, low_battery, rainbow, stealth, sunset, focus,
+  ps5_player_2/3/4 (basis per preset in the note).
+- **Player masks** from Linux hid-playstation `dualsense_set_player_leds()`: P1 00100, P2 01010, P3 10101,
+  P4 11011, P5 11111 (symmetric: unaffected by the §33.4 bit-order assumption).
+- **Brightness byte** (byte 42): 0 high / 1 medium / 2 low per community drivers: UNVERIFIED, isolated in
+  `PLAYER_BRIGHTNESS_BYTES`.
+- **Payload** (state.py): + `player_brightness` (0..2, default 2) and `light_anim` (animation stream: no cross-fade).
+  `StateAdapter.light_anim`, `widget.update_from(..., light_anim=)`.
+- **Viewer**: lights.js `Light.set(c, instant)` for animation streams (a blink stays a blink; user colour changes
+  keep the 150 ms fade), `LED_LEVELS = [0.18, 0.45, 1.0]` (estimate). rig.js: `SmoothAnalog` no longer keeps the
+  loop at full rate for renderLag after a payload whose analog values didn't change (`Track.changes`): before it,
+  any payload stream (e.g. a 30 Hz breathe) rendered at 60 fps. Measured (native demo): static 0 fps; breathe 30 Hz
+  send -> 21.7 fps; sunset cycle 19.7; 3 Hz blink 5.9 (edges only); pulse 28.8 (before the rig fix: 60 / 59.3 /
+  27.8 / 56.6).
+- **Native demo**: G / Shift+G presets, V lightbar mode, B LED brightness, O off; `--light-preset`,
+  `--cycle-light-presets`, `--light-profiles-record`, `--light-profiles-shots` (demo_light_profiles.py).
+- **Web demo** (work/play_v10): "Controller lights" panel (preset, colour, mode, speed, LED preset, 5-bit custom mask,
+  brightness, mute; collapsible), `js/lightprofiles.js` = demo-only JS port; `test_js_parity` runs it under node
+  (every preset + mode variant, 428 instants each: masks/levels exact, RGB within ±1). lights.js/rig.js re-copied.
+- Evidence: <local media folder>/dualsense3d/lights_v10/ (light_profiles_cycle.mp4 + .json, record.log, stills/
+  player_leds_sheet.png, web/*.png). Model untouched (157,221 tris incl. non-indexed; web counter 149,856 indexed).
+
+### 32.19 Final optimisation check + package clean-up + implementation package (session 35)
+Package clean-up + final perf gate + implementation package (session 35, 2026-12-13, Opus subagent). Backup GLBs (v1-v9c, sdf_v0, _v6_candidate, _v6g_test; 8 tracked, 6 untracked) moved to ~/side-projects/dualsense-3d-src/archive/model_backups/ (README); demo.py/demo_lights.py/demo_light_profiles.py moved to src/dualsense_health_dev/view3d/ (not shipped; run: uv run python -m dualsense_health_dev.view3d.demo, new --final [JSON] --soak S gate). Wheel 209.2 MB -> 15.9 MB (sdist 209.2 -> 15.8), only dualsense.glb + CREDITS.md ship; no reference/, media, pycache or dev package. New test test_view3d_release::test_package_ships_only_what_the_3d_view_needs. Tests: 214 passed (view3d_* + light_profiles + audio_lights). Perf numbers: docs/handoff/DUALSENSE_3D_PACKAGE.md section 5 (raw: ~/side-projects/dualsense-3d-src/work/perf_final_20261213). Playable demo: JS/colourways/vendor byte-identical to the app, label -> v10f, launcher serves sha 7ff011cd; Playwright re-check NOT run (playwright module not installed in any reachable Python). Package: docs/handoff/DUALSENSE_3D_PACKAGE.md (+ README), copy <local media folder>/dualsense3d/DUALSENSE_3D_PACKAGE.md. Nothing committed: the app session commits the moves (package section 10). No pyproject change needed.
+
+## 75. UX exploration and its fixes (2026-12-13, evening)
+Report: `docs/ux-explore-2026-12-13.md`. Every page and flow was explored at 4 sizes in both themes: 33 findings
+(P1 2, P2 16, P3 15), no crashes, no tracebacks, no Qt warnings. Fixed in parallel by three helpers (brief:
+`notes-incoming/BRIEF-explore.md`; per-finding detail: `notes-incoming/explore-shell.md`, `explore-flows.md`,
+`explore-pages.md`):
+- **P1:**
+  - Help answers scroll into view; the USB/Bluetooth answer is a third shorter.
+  - A steady stick that rests off centre says "Steady · rests 5 % low" with a pointer to Fix (it used to say
+    "Drift · good"), the same line the Overview chip uses (2.5 %).
+- **Frame:**
+  - The action row is centred at the bottom; the menu label and list are centred.
+  - ACCENT is neutral ink everywhere (only GOOD/WATCH/BAD keep colour).
+  - One message pill (toast + hold cue).
+  - L1/R1 from Help/Settings go to History/Overview.
+  - Ctrl+1–9 = Overview…Help, Ctrl+, = Settings.
+  - The offline/PS4 veil and the registration sheet fully hide the page.
+  - Auto-scale from 1.25 on QHD, never on top of OS scaling.
+- **Pages:**
+  - One quiet idle line under each hero; no reserved top line.
+  - Haptics capsules labelled and filled live.
+  - Triggers: bigger glyphs, reserved rows, "start point".
+  - History: a centred 1100 px page with each dot fixed to its text; Export at the end of the page.
+  - Checkup result: "Grade A · 2 skipped".
+  - Buttons: one column; the parts still to press pulse and show their name on hover.
+  - Touch: a tilt dial beside the pad.
+- **Flows:**
+  - Card button rows centred as a group; the "Temporary" badge is gone (the footnote says it).
+  - Help/Settings centred vertically.
+  - Volume folded into the Sounds/Music rows; "Show data folder".
+  - Help reordered by need.
+  - Shorter wording; the wrong-flick message names both sticks.
+- **Sound & light** (#17) was not touched: a ready note for the Windows session is in `explore-pages.md`.
+
+## 76. Owner's polish before the 3D session (2026-12-13, late)
+- **Hover is visible.** Secondary pills fill with a soft tint and their outline turns to ink; primary pills get a
+  soft halo. Menu rows get a clear tint.
+- **Sticks "focus" kept.** The owner liked the dials stepping back when a fix card opens, so it's kept on purpose.
+  - At rest the dials are as big as the window allows.
+  - Opening a card shrinks them smoothly (`_focus` 0→1, animated); closing it restores them exactly.
+  - This replaces explore #6's "never change size".
+- **Background lines** are a bit more present (alpha ~0.085–0.09, was 0.04–0.05), still neutral and subtle (PS3
+  waves).
+- **Page list is frosted glass.** It grabs the page behind as it opens, blurs it (repeated smooth down-scaling) and
+  adds a translucent veil, a sheen and a fine edge. There is no solid colour any more.
+- **Overview "Signal … Hz" is calm.**
+  - The rate is smoothed (EMA), rounded to 10 Hz (5 under 100), and changes at most every 2 s; a state change shows
+    at once.
+  - The healthy threshold depends on the link: USB > 200, Bluetooth > 40.
+
+## 77. Hand-over to the 3D session (next session starts fresh)
+State of the app on `main` at this point:
+- §56–§76 cover everything since the Mac phase. The Windows work is on the `windows-phase` branch: USB parity done
+  on Windows 10, Bluetooth in progress, 690 reports/s. It merges `main` regularly and renumbers its notes after §77.
+- The 3D package is ready: `docs/handoff/DUALSENSE_3D_PACKAGE.md`, from the 3D session, which owns `ui/view3d/` and
+  the light profiles in `src/dualsense_health/lights/`.
+  - The Overview orbit (`widgets/glyphs.OrbitView`) is the placeholder the 3D view replaces.
+  - Keep its slot behaviour: the status chips stay centred under it, and nothing re-flows while a Checkup runs.
+- Design rules to keep:
+  - minimal, centred, symmetric;
+  - one dropdown for navigation;
+  - no hint text;
+  - neutral ink, colour only for status;
+  - one quiet idle line under each hero;
+  - action row centred at the bottom;
+  - nothing jumps; messages fade;
+  - plain words (good · worth a look · needs attention · retest);
+  - text with room to breathe (`prose()`).
+- Tools to check work: `tools/centre_check.py` (centring), `tools/frame_bench.py` (fps), `tools/screens.py`,
+  `tools/platform_check.py`.
+- Open items:
+  - The Sound & light note goes to the Windows session (#17).
+  - Audio device re-read after a controller restart: verify on the Mac (Windows already re-reads).
+  - Windows: Bluetooth speaker, range calibration over Bluetooth, background measurements (7D), games (F),
+    packaging.

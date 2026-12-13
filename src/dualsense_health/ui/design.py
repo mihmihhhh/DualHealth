@@ -88,13 +88,16 @@ def note_focus(widget: QWidget, e) -> None:
     widget.update()
 
 
-def focus_ring(p: QPainter, rect: QRectF, radius: float, widget: QWidget) -> None:
-    """Keyboard focus, drawn flat: the outline turns accent. Only when focus came from the keyboard, so mouse use and
-    the window's initial focus stay calm."""
+def focus_ring(p: QPainter, rect: QRectF, radius: float, widget: QWidget, solid: bool = False) -> None:
+    """Keyboard focus, drawn flat: a 1.6 px ink outline (no blue: UX explore #8). On a solid ink pill the same ring
+    would vanish into the fill, so `solid` draws it inside the pill in the pill's own text colour instead. Only when
+    focus came from the keyboard, so mouse use and the window's initial focus stay calm."""
     if widget.hasFocus() and getattr(widget, "_kbd_focus", False):
-        p.setPen(QPen(QColor(theme.ACCENT), 1.6))
+        inset = 3.4 if solid else 0.8
+        p.setPen(QPen(QColor(theme.PRIMARY_FG if solid else theme.TEXT), 1.6))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(rect.adjusted(0.8, 0.8, -0.8, -0.8), radius, radius)
+        p.drawRoundedRect(rect.adjusted(inset, inset, -inset, -inset), max(0.0, radius - inset + 0.8),
+                          max(0.0, radius - inset + 0.8))
 
 
 class Stage(QWidget):
@@ -222,22 +225,33 @@ class Pill(QPushButton):
         p.translate(-r.center())
         alpha = 1.0 if self.isEnabled() else 0.35
         echo = self._echo.value
+        # Hover must be SEEN (owner, 2026-12-13: "the fix buttons don't show you can select them"): a secondary pill
+        # fills with a soft tint and its outline turns to ink; a primary pill gets a soft halo around it.
+        dark = theme.MODE == "dark"
+        hov = max(self._hover, echo) if self.isEnabled() else 0.0
         if self.objectName() in ("secondary", "ghost"):
-            fill = mix(theme.HOVER_FILL, theme.OUTLINE, 0.6 * echo)
-            fill.setAlphaF(max(self._hover, echo) * alpha)
-            pen = mix(mix(theme.OUTLINE, theme.OUTLINE_HOVER, self._hover), theme.TEXT, 0.5 * echo)
+            fill = QColor(theme.TEXT)
+            fill.setAlphaF((0.12 if dark else 0.07) * hov * alpha)
+            pen = mix(theme.OUTLINE, theme.TEXT, 0.65 * hov)
             pen.setAlphaF(alpha)
             p.setPen(QPen(pen, 1))
             p.setBrush(fill)
             fg = QColor(theme.TEXT)
         else:
-            bg = mix(theme.PRIMARY_BG, theme.PRIMARY_HOVER, max(self._hover, echo))
+            if hov > 0.01:
+                halo = QColor(theme.PRIMARY_BG)
+                halo.setAlphaF(0.22 * hov)
+                p.setPen(QPen(halo, 3.0))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                hr = r.adjusted(-2.5, -2.5, 2.5, 2.5)
+                p.drawRoundedRect(hr, hr.height() / 2, hr.height() / 2)
+            bg = mix(theme.PRIMARY_BG, theme.PRIMARY_HOVER, hov)
             bg.setAlphaF(alpha)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(bg)
             fg = QColor(theme.PRIMARY_FG)
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
-        focus_ring(p, r, r.height() / 2, self)
+        focus_ring(p, r, r.height() / 2, self, solid=self.objectName() not in ("secondary", "ghost"))
         fg.setAlphaF(alpha)
         p.setPen(fg)
         p.setFont(self.font())
@@ -282,7 +296,7 @@ class RoundButton(QPushButton):
         p.setBrush(fill)
         p.drawEllipse(r)
         if self.hasFocus() and getattr(self, "_kbd_focus", False):
-            p.setPen(QPen(QColor(theme.ACCENT), 1.6))
+            p.setPen(QPen(QColor(theme.TEXT), 1.6))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawEllipse(r.adjusted(0.8, 0.8, -0.8, -0.8))
         c = r.center()

@@ -37,6 +37,9 @@ from .common import VerdictDot, actions_bar, hint, label, prose, prose_html, set
 
 REFRESH_MS = 30_000
 STALE_S = 10.0  # showing the page again within this time reuses what is on screen
+PAGE_MAX = 1100  # px: the page is centred and never wider than this (UX explore #13)
+COL_GAP = 56
+MARGIN = 18  # the same either side of the page (it used to be 14 on the right only)
 PERIOD_ITEMS = (("7d", "7 days"), ("30d", "30 days"), ("all", "All time"))
 
 
@@ -129,7 +132,7 @@ class _Finding(QWidget):
         lay.setContentsMargins(0, 7, 0, 7)
         lay.setSpacing(10)
         lay.addWidget(VerdictDot(level, top=9), 0, Qt.AlignmentFlag.AlignTop)
-        self.labels: list[QLabel] = []
+        self.labels: list[QLabel] = []  # the text is left-aligned right next to its dot, whatever the width (#13)
         col = QVBoxLayout()
         col.setSpacing(3)
         word = SEVERITY_WORDS.get(level)
@@ -140,24 +143,25 @@ class _Finding(QWidget):
         t.setFont(theme.ui_font(13 if quiet else 14))
         if quiet:
             t.setObjectName("muted")  # the all-clear line under the problems: present, not competing
-        col.addWidget(t)
+        col.addWidget(t, 0, Qt.AlignmentFlag.AlignLeft)
         self.labels.append(t)
         if detail and level != "good":
             d = QLabel(prose_html(detail, line=120, gap_px=0).replace('<p style="', '<p style="font-size:12px; '))
             d.setTextFormat(Qt.TextFormat.RichText)
             d.setObjectName("faint")
             d.setWordWrap(True)
-            col.addWidget(d)
+            col.addWidget(d, 0, Qt.AlignmentFlag.AlignLeft)
             self.labels.append(d)
         elif detail:
             t.setToolTip(detail)
-        lay.addLayout(col, 1)
+        lay.addLayout(col, 0)
+        lay.addStretch(1)  # spare width goes to the right of the text, never between the dot and the text
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
     def fit(self, width: int) -> None:
         """Give the text its real width and the height that wrapping needs. A wrapping QLabel in a row of columns
         otherwise reports its narrowest wrap, and the page scrolled although everything fits (UX audit N-10)."""
-        w = max(120, min(540, width - 24))  # 24 = the dot and its gap; 540 keeps lines a readable length
+        w = max(120, min(480, width - 24))  # 24 = the dot and its gap; 480 keeps lines a readable length
         for lab in self.labels:
             lab.setMinimumSize(0, 0)  # an earlier fixed size would clamp heightForWidth to itself
             lab.setMaximumSize(16777215, 16777215)
@@ -214,7 +218,7 @@ class _Chart(QWidget):
     def __init__(self, title: str, height: int = 150) -> None:
         super().__init__()
         self.title = title
-        self.legend: list[tuple[str, str]] = []  # (text, colour key: "text" | "accent" | hex)
+        self.legend: list[tuple[str, str]] = []  # (text, colour key: "text" ink | "grey" | "soft" light grey | hex)
         self.empty_text = "Not enough data yet"
         self.hover_text = ""
         self._reveal = 1.0
@@ -245,7 +249,15 @@ class _Chart(QWidget):
 
     @staticmethod
     def colour(key: str) -> QColor:
-        return QColor(theme.TEXT if key == "text" else theme.ACCENT if key == "accent" else key)
+        if key == "text":
+            return QColor(theme.TEXT)
+        if key == "grey":  # the second series: a mid grey, readable on both backgrounds
+            return QColor(theme.OUTLINE_HOVER)
+        if key == "soft":  # the quiet bar behind the ink one
+            c = QColor(theme.TEXT)
+            c.setAlphaF(0.28)
+            return c
+        return QColor(key)
 
     def has_data(self) -> bool:
         return False
@@ -366,7 +378,7 @@ class TrendChart(_Chart):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPath(path)
             end = self._xy(r, *pts[-1])
-            glow(p, end, 9, col, 0.4 if key != "text" else 0.12)
+            glow(p, end, 9, col, 0.12)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(col)
             p.drawEllipse(end, 2.8, 2.8)
@@ -433,14 +445,14 @@ class BarChart(_Chart):
         ymax = self.axis()[0]
         slot = self._slot(r)
         bw = max(2.0, min(22.0, slot * 0.6))
-        accent = QColor(theme.ACCENT)
+        ink = QColor(theme.TEXT)
         for i, (_t, v, inner, op, _tip) in enumerate(self.bars):
             x = r.left() + slot * (i + 0.5) - bw / 2
             for value, alpha in ((v, op * (0.28 if inner is not None else 1.0)), (inner, 1.0)):
                 if value is None:
                     continue
                 h = r.height() * value / ymax * self._reveal
-                col = QColor(accent)
+                col = QColor(ink)
                 col.setAlphaF(min(1.0, alpha * (1.0 if i != self._hover else 1.0)))
                 if i == self._hover:
                     col = mix(col, QColor(theme.TEXT), 0.35)
@@ -490,8 +502,8 @@ class HistoryPage(QWidget):
         self._note_until = 0.0
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 6, 0, 0)
-        outer.setSpacing(14)
+        outer.setContentsMargins(0, 22, 0, 0)  # air above the period switch: the health note never crowds it (#14/#30)
+        outer.setSpacing(12)
         self.switch = PeriodSwitch(self.period)
         self.switch.changed.connect(self._on_period)
         outer.addWidget(self.switch)
@@ -526,9 +538,21 @@ class HistoryPage(QWidget):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         body = QWidget()
-        cols = QHBoxLayout(body)
-        cols.setContentsMargins(0, 4, 14, 8)
-        cols.setSpacing(56)
+        # a centred page, at most PAGE_MAX wide, two even columns with the same gap either side (UX explore #13)
+        page_row = QHBoxLayout(body)
+        page_row.setContentsMargins(MARGIN, 4, MARGIN, 0)
+        page_row.addStretch(1)
+        self.inner = QWidget()
+        self.inner.setMaximumWidth(PAGE_MAX)
+        self.inner.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        page_row.addWidget(self.inner, 100)
+        page_row.addStretch(1)
+        flow = QVBoxLayout(self.inner)
+        flow.setContentsMargins(0, 0, 0, 0)
+        flow.setSpacing(8)
+        cols = QHBoxLayout()
+        cols.setContentsMargins(0, 0, 0, 0)
+        cols.setSpacing(COL_GAP)
         self.left = QVBoxLayout()
         self.left.setSpacing(2)
         self.findings_box = QVBoxLayout()
@@ -543,20 +567,28 @@ class HistoryPage(QWidget):
         for c in (self.drift, self.runs, self.usage):
             right.addWidget(c, 1)
         right.addStretch(0)
-        cols.addLayout(self.left, 5)
-        cols.addLayout(right, 6)
+        cols.addLayout(self.left, 1)
+        cols.addLayout(right, 1)
+        flow.addLayout(cols)
+        # Export closes the page, in the flow: no floating pill over a chart, nothing in a corner (UX explore #14)
+        self.export_btn = Pill("Export report…")
+        self.export_btn.setEnabled(False)
+        sp = self.export_btn.sizePolicy()
+        sp.setRetainSizeWhenHidden(True)
+        self.export_btn.setSizePolicy(sp)
+        self.export_btn.setObjectName("secondary")
+        self.export_btn.clicked.connect(self.export)
+        export_row = QHBoxLayout()
+        export_row.addStretch(1)
+        export_row.addWidget(self.export_btn)
+        export_row.addStretch(1)
+        flow.addLayout(export_row)
         scroll.setWidget(body)
         self.stack.addWidget(scroll)
         self.content = scroll
         self._body = body
 
-        self.export_btn = Pill("Export report…")
-        self.export_btn.setEnabled(False)
-        sp = self.export_btn.sizePolicy()
-        sp.setRetainSizeWhenHidden(True)  # the bar keeps its width when the button hides on the empty page
-        self.export_btn.setSizePolicy(sp)
-        self.export_btn.clicked.connect(self.export)
-        self.actions = actions_bar(self.export_btn)
+        self.actions = actions_bar()  # nothing in the corner: Export lives at the end of the page
         self.hint = hint("")
         self.hint.setText(self._default_hint())
 
@@ -575,9 +607,10 @@ class HistoryPage(QWidget):
         self._fit_findings()
 
     def _fit_findings(self) -> None:
-        """The left column is 5 of 11 parts of the body (spacing 56, right margin 14)."""
+        """The findings column is half of the centred page (two even columns)."""
         vw = self.content.viewport().width() or self.width()
-        left_w = round((vw - 14 - 56) * 5 / 11)
+        inner_w = min(PAGE_MAX, vw - 2 * MARGIN)
+        left_w = (inner_w - COL_GAP) // 2
         for i in range(self.findings_box.count()):
             w = self.findings_box.itemAt(i).widget()
             if isinstance(w, _Finding):
@@ -745,7 +778,7 @@ class HistoryPage(QWidget):
         self._fit_findings()
 
     def _show_charts(self, s: Summary) -> None:
-        self.drift.set_series([(st.name.split()[0], "text" if st.side == "left" else "accent",
+        self.drift.set_series([(st.name.split()[0], "text" if st.side == "left" else "grey",
                                 [(p.ts, p.offset) for p in st.points]) for st in s.sticks],
                               {st.name.split()[0]: st.current for st in s.sticks})
         # battery: one bar per run, rougher runs fainter
@@ -754,7 +787,7 @@ class HistoryPage(QWidget):
                  if r.confidence == "medium" else 0.4,
                  f"{_day(r.ts)}   {r.hours:g} h · {r.steps} steps") for r in b.runs]
         lasts = b.recent_h or b.hours
-        self.runs.set_bars(bars, b.baseline_h, [(f"lasts about {lasts:g} h", "accent")] if bars and lasts else [])
+        self.runs.set_bars(bars, b.baseline_h, [(f"lasts about {lasts:g} h", "text")] if bars and lasts else [])
         self.runs.empty_text = "Needs a few runs over Bluetooth"
         # use: fill the days without play, so gaps look like gaps
         step = timedelta(days=7 if s.bucket == "week" else 1)
@@ -768,7 +801,7 @@ class HistoryPage(QWidget):
                 conn, hand = (u.connected_h, u.hand_h) if u else (0.0, 0.0)
                 use.append((ts, conn, hand, 1.0, f"{_day(ts)}   {conn:.1f} h · {hand:.1f} h in hand"))
                 d += step
-        self.usage.set_bars(use, None, [("In hand", "accent"), ("Connected", "#552F7BFF")] if use else [])
+        self.usage.set_bars(use, None, [("In hand", "text"), ("Connected", "soft")] if use else [])
         self.usage.empty_text = "No use recorded yet"
 
     # ------------------------------------------------------------------------------------- hint + export

@@ -12,6 +12,8 @@ from PySide6.QtWidgets import QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, 
 from .. import theme
 from ..design import EASE, fade_in, fade_out
 
+# the instruction text on a card, one step down from the page's 22 px so a sentence fits one line (UX explore #22)
+STEP_CSS = "font-size: 19px; font-weight: 300;"
 ONE_OFF_MS = 6000  # a one-off status message stays this long, then fades (UX audit P2-4)
 
 
@@ -105,29 +107,32 @@ class OneOff(QObject):
         return self._oneoff
 
 
-def button_row(go: QWidget, left: list[QWidget], right: list[QWidget], side: int = 290) -> QHBoxLayout:
-    """The card's buttons with the main one dead centre: Cancel/Undo share the left cell (never visible together),
-    Keep and the result badge fill the right one, both cells the same width. Buttons appearing or vanishing move
-    nothing (UX audit P2-2, P3-3)."""
-    row = QHBoxLayout()
-    row.setSpacing(10)
-    lw = QWidget()
-    lw.setFixedWidth(side)
-    grid = QGridLayout(lw)
-    grid.setContentsMargins(0, 0, 0, 0)
-    for w in left:
-        grid.addWidget(w, 0, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-    rw = QWidget()
-    rw.setFixedWidth(side)
-    box = QHBoxLayout(rw)
-    box.setContentsMargins(0, 0, 0, 0)
-    box.setSpacing(12)
-    for w in right:
-        box.addWidget(w)
-    box.addStretch(1)
-    row.addStretch(1)
-    row.addWidget(lw)
-    row.addWidget(go)
-    row.addWidget(rw)
-    row.addStretch(1)
+def button_row(*buttons: QWidget) -> QWidget:
+    """The card's buttons as ONE group, centred (Cancel + Start, or Undo / Again / Keep). A hidden button takes no
+    room, so whatever is visible is what gets centred; the row keeps its height, so the card never grows or shrinks
+    when a button appears (UX explore #7, P2-2). Buttons fade in (show_fade), they don't pop."""
+    row = QWidget()
+    row.setMinimumHeight(max(b.sizeHint().height() for b in buttons))
+    lay = QHBoxLayout(row)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(10)
+    lay.addStretch(1)
+    for b in buttons:
+        lay.addWidget(b)
+    lay.addStretch(1)
     return row
+
+
+def footer(note: QLabel, badge: QLabel) -> QWidget:
+    """The card's footnote and its saved/verified badge in ONE cell: the note ("Temporary until you press Keep…") says
+    it until the change is saved, then the badge says "Saved + verified" in the same place. A real gap above, so the
+    note never touches the instruction (UX explore #6)."""
+    cell = QWidget()
+    grid = QGridLayout(cell)
+    grid.setContentsMargins(0, 0, 0, 0)
+    note.setContentsMargins(0, 7, 0, 0)
+    badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    badge.setContentsMargins(0, 2, 0, 0)
+    grid.addWidget(note, 0, 0, Qt.AlignmentFlag.AlignCenter)
+    grid.addWidget(badge, 0, 0, Qt.AlignmentFlag.AlignCenter)
+    return cell

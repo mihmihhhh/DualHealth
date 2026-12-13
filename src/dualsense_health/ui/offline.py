@@ -1,6 +1,6 @@
 """The "no controller" state (UX audit P1-2): a flat veil over the live pages so a missing controller never looks like
-a perfectly healthy one at rest (128 · 128, 0 %). One calm sentence, one way forward (Help). Clicks don't reach the
-dimmed page underneath."""
+a perfectly healthy one at rest (128 · 128, 0 %). One calm sentence, one way forward (Help). The page underneath is
+hidden (opaque; the window also hides its action pills) and doesn't get the clicks."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from . import theme
 from .design import Pill, eased, run
 
 OFFLINE_GRACE_MS = 2500  # at start, give the controller this long to appear before saying it isn't there
+VEIL_OPACITY = 1.0  # the page behind must not ghost through ("LEFT 128 · 128" under the sentence: UX explore #24)
 VEIL_WAIT_MS = 900  # after a drop: a reconnect within this never shows the veil at all
 
 
@@ -56,7 +57,7 @@ class OfflineVeil(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         bg = QColor(theme.BG)
-        bg.setAlphaF(0.9 * self._alpha)
+        bg.setAlphaF(VEIL_OPACITY * self._alpha)
         p.fillRect(self.rect(), bg)
         r = QRectF(self.rect())
         title = QColor(theme.TEXT)

@@ -14,8 +14,9 @@ from pathlib import Path
 from PySide6.QtCore import QSettings
 from PySide6.QtGui import QFont, QFontDatabase
 
-# One "key" (§38): pitch black / pure white, greys cooled a touch toward the blue accent so every neutral belongs to the
-# same family, and verdict colours softened to sit at the same gentle intensity (nothing shouts). Contrast (WCAG):
+# One "key" (§38): pitch black / pure white, cool greys, and verdict colours softened to sit at the same gentle
+# intensity (nothing shouts). ACCENT is NEUTRAL (= ink; owner, 2026-12-13: no blue; UX explore #8): the only colours in
+# the UI are the status ones (GOOD / WATCH / BAD). Contrast (WCAG):
 # TEXT/MUTED/SUBTLE are ≥ 4.5:1 for text; FAINT is decoration only (lines, unlit dots), never text.
 PALETTES = {
     "dark": {
@@ -23,14 +24,14 @@ PALETTES = {
         "FAINT": "#3B404A", "HAIRLINE": "#23272E", "OUTLINE": "#363B44", "OUTLINE_HOVER": "#646B77",
         "HOVER_FILL": "#101216", "PRIMARY_BG": "#F3F4F6", "PRIMARY_FG": "#000000", "PRIMARY_HOVER": "#FFFFFF",
         "GLYPH": "#7E8693", "GLYPH_LIT": "#FFFFFF", "MENU_BG": "#111318",
-        "ACCENT": "#5B95FF", "GOOD": "#6CD4A1", "WATCH": "#F2C46D", "BAD": "#FF8286",
+        "ACCENT": "#F3F4F6", "GOOD": "#6CD4A1", "WATCH": "#F2C46D", "BAD": "#FF8286",
     },
     "light": {
         "BG": "#FFFFFF", "INK": "#0B0B0C", "TEXT": "#0B0B0C", "MUTED": "#5F6672", "SUBTLE": "#6B7280",
         "FAINT": "#C3C8D0", "HAIRLINE": "#ECEEF1", "OUTLINE": "#D2D6DC", "OUTLINE_HOVER": "#8C929C",
         "HOVER_FILL": "#F4F5F7", "PRIMARY_BG": "#0B0B0C", "PRIMARY_FG": "#FFFFFF", "PRIMARY_HOVER": "#2A2C30",
         "GLYPH": "#868C96", "GLYPH_LIT": "#0B0B0C", "MENU_BG": "#FFFFFF",
-        "ACCENT": "#2F6FE8", "GOOD": "#1E9E68", "WATCH": "#9A6512", "BAD": "#D9474F",  # WATCH 3.6 → 4.9:1 (P2-17)
+        "ACCENT": "#0B0B0C", "GOOD": "#1E9E68", "WATCH": "#9A6512", "BAD": "#D9474F",  # WATCH 3.6 → 4.9:1 (P2-17)
     },
 }
 
@@ -158,6 +159,8 @@ def label_font(size: float = 11) -> QFont:
 def stylesheet() -> str:
     chevron = (_ASSETS / f"chevron_{'dark' if MODE == 'dark' else 'light'}.svg").as_posix()
     families = ", ".join(f"'{f}'" for f in FAMILIES)
+    # a menu row under the pointer: a clear tint, not the near-black HOVER_FILL (owner: hover must be visible)
+    menu_hover = "rgba(255, 255, 255, 0.11)" if MODE == "dark" else "rgba(0, 0, 0, 0.07)"
     return f"""
 * {{ outline: none; }}
 QWidget {{ color: {TEXT}; font-family: {families}; font-size: 14px; background: transparent; }}
@@ -178,7 +181,7 @@ QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
 #eyebrow {{ color: {MUTED}; font-size: 12px; font-weight: 500; letter-spacing: 2px; }}
 #instruction {{ font-size: 22px; font-weight: 300; }}
 QLineEdit {{ background: transparent; border: 1px solid {OUTLINE}; border-radius: 20px; padding: 9px 18px;
-    min-height: 20px; selection-background-color: {ACCENT}; selection-color: #FFFFFF; }}
+    min-height: 20px; selection-background-color: {ACCENT}; selection-color: {PRIMARY_FG}; }}
 QLineEdit:hover {{ border-color: {OUTLINE_HOVER}; }}
 QLineEdit:focus {{ border-color: {ACCENT}; }}
 QComboBox {{ background: transparent; border: 1px solid {OUTLINE}; border-radius: 17px; padding: 7px 16px;
@@ -199,7 +202,7 @@ QSlider::handle:horizontal {{ background: {BG}; border: 1px solid {INK}; width: 
 QMenu {{ background: {MENU_BG}; border: 1px solid {HAIRLINE}; border-radius: 16px; padding: 6px; }}
 QMenu::item {{ padding: 9px 20px; border-radius: 10px; min-height: 22px; }}
 QMenu::item:disabled {{ color: {SUBTLE}; }}
-QMenu::item:selected {{ background: {HOVER_FILL}; }}
+QMenu::item:selected {{ background: {menu_hover}; color: {TEXT}; }}
 QMenu::separator {{ height: 1px; background: {HAIRLINE}; margin: 6px 10px; }}
 QMessageBox {{ background: {MENU_BG}; }}
 """

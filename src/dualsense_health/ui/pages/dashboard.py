@@ -3,11 +3,12 @@
 
 from __future__ import annotations
 
+import re
 import time
 from collections import deque
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
 from ...diagnostics import cause as cz
 from ...diagnostics import checkup as cu
@@ -19,7 +20,10 @@ from ..design import Chip, Pill, StepDots, fade_in
 from ..hub import ControllerHub, ControllerInfo
 from ..internal_check import InternalCheckRunner
 from ..widgets.glyphs import OrbitView
-from .common import VerdictRow, actions_bar, hint, label
+from .common import VerdictRow, actions_bar, label
+
+FAIL_NOTE_MS = 6000  # a one-off message fades back to the chips (brief rule 4)
+STATUS_H = 84  # the chips and the check's words share this slot under the hero
 
 
 def with_cause(detail: str, cause: str, note: str, verdict: str) -> str:
@@ -57,9 +61,10 @@ class DashboardPage(QWidget):
 
     def __init__(self, hub: ControllerHub) -> None:
         super().__init__()
+        self.hub = hub  # the transport decides what a healthy report rate is (_on_stats)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 10, 0, 10)
-        lay.setSpacing(18)
+        lay.setSpacing(12)
         self.orbit = OrbitView()  # space reserved for the 3D DualSense; tilts with the real controller
         lay.addWidget(self.orbit, 1)
 
@@ -75,27 +80,43 @@ class DashboardPage(QWidget):
         chips.addStretch(1)
         self.chips_w = QWidget()
         self.chips_w.setLayout(chips)
-        lay.addWidget(self.chips_w)
 
-        # checkup / internal check: the step, a live line, progress dots, then the grade and one row per result
+        # checkup / internal check: the step, a live line, progress dots, then the grade and one row per result.
+        # The chips and this block share ONE slot of fixed height under the hero, so starting a Checkup swaps the
+        # words in place and the hero does not re-flow (UX explore #18).
         self.step_title = label("", "instruction")
         self.step_title.hide()
-        lay.addWidget(self.step_title)
         self.check_status = label("", "muted")
         self.check_status.setWordWrap(True)
         self.check_status.hide()
-        for w in (self.step_title, self.check_status):  # text lines take their height, the orbit keeps the rest
+        for w in (self.step_title, self.check_status):  # text lines take their height
             w.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        lay.addWidget(self.check_status)
         dots_row = QHBoxLayout()
         dots_row.addStretch(1)
         self.dots = StepDots(len(cu.STEPS))
         self.dots.hide()
         dots_row.addWidget(self.dots)
         dots_row.addStretch(1)
-        lay.addLayout(dots_row)
+        check_block = QWidget()
+        cb = QVBoxLayout(check_block)
+        cb.setContentsMargins(0, 0, 0, 0)
+        cb.setSpacing(6)
+        cb.addWidget(self.step_title)
+        cb.addWidget(self.check_status)
+        cb.addLayout(dots_row)
+        cb.addStretch(1)
+        chips_top = QWidget()
+        ct = QVBoxLayout(chips_top)
+        ct.setContentsMargins(0, 0, 0, 0)
+        ct.addWidget(self.chips_w)
+        ct.addStretch(1)
+        self.status_stack = QStackedWidget()
+        self.status_stack.setFixedHeight(STATUS_H)
+        self.status_stack.addWidget(chips_top)
+        self.status_stack.addWidget(check_block)
+        lay.addWidget(self.status_stack)
         self.results = QWidget()
-        self.results.setFixedWidth(700)  # room for a result row and its "Open …" button
+        self.results.setFixedWidth(620)  # a centred block: a result row and its "Open …" button
         self.results_lay = QVBoxLayout(self.results)
         self.results_lay.setContentsMargins(0, 0, 0, 0)
         self.results_lay.setSpacing(0)
@@ -108,7 +129,6 @@ class DashboardPage(QWidget):
         row.addStretch(1)
         lay.addLayout(row)
 
-        self.hint = hint("Checkup: about a minute, it guides you.\nTilt the controller to see it move.")
         self.check_btn = Pill("Internals only")
         self.check_btn.setObjectName("secondary")
         self.check_btn.setToolTip("About 5 seconds. Leave the controller still on a table. Nothing is saved to it.")
@@ -164,15 +184,19 @@ class DashboardPage(QWidget):
     # ------------------------------------------------------------------------------------- checkup
     def _compact(self, on: bool) -> None:
         """While a check runs or its results show, the orbit steps back so the results have the room."""
-        self.orbit.setMinimumHeight(120 if on else 240)
+        self.orbit.setMinimumHeight(96 if on else 240)
         self.orbit.setMaximumHeight(170 if on else 16777215)
+
+    def _show_status(self, checking: bool) -> None:
+        """Chips (idle) or the check's words, in the same fixed slot."""
+        self.status_stack.setCurrentIndex(1 if checking else 0)
 
     def close_results(self) -> None:
         self._clear_results()
         self.step_title.hide()
         self.check_status.hide()
         self.done_btn.hide()
-        self.chips_w.show()
+        self._show_status(False)
         self._compact(False)
 
     def _checkup_clicked(self) -> None:
@@ -180,10 +204,9 @@ class DashboardPage(QWidget):
             self.checkup.stop()
             return
         self._clear_results()
-        self._compact(True)
-        self.done_btn.hide()
+        self.done_btn.hide()  # the hero keeps its size while the steps run; it only gives way for the results
         self.step_title.setStyleSheet("")
-        self.chips_w.hide()
+        self._show_status(True)
         self.check_btn.setEnabled(False)
         self.checkup_btn.setText("Stop")
         self.checkup_btn.setObjectName("secondary")
@@ -209,33 +232,52 @@ class DashboardPage(QWidget):
         self.skip_btn.hide()
         self.dots.hide()
 
+    def _note_failure(self, text: str) -> None:
+        """A one-off message ("Stopped: …") takes the chips' slot, then the chips come back by themselves."""
+        self.step_title.hide()
+        self.dots.hide()
+        self.check_status.show()
+        self.check_status.setText(text)
+        self._show_status(True)
+        self._compact(False)
+        QTimer.singleShot(FAIL_NOTE_MS, self._restore_chips)
+
+    def _restore_chips(self) -> None:
+        busy = self.checkup.running or self.runner.running
+        if not busy and not self.results.isVisible() and not self.done_btn.isVisible():
+            self._show_status(False)
+
     def _on_checkup_failed(self, text: str) -> None:
         self._end_checkup_ui()
-        self.step_title.hide()
-        self.check_status.setText(text)
-        self.chips_w.show()
-        self._compact(False)
+        self._note_failure(text)
 
     def _on_checkup(self, result) -> None:
         self._end_checkup_ui()
-        self.step_title.setText(f"Grade  {result.grade}")
+        skipped = sum(1 for i in result.items if i.verdict == "info")
+        self.step_title.setText(f"Grade {result.grade}" + (f" · {skipped} skipped" if skipped else ""))
         self.step_title.setStyleSheet("font-size: 34px; font-weight: 300;")
+        self._compact(True)  # the results need room: the hero steps back now, once
         self.done_btn.show()
-        self.chips_w.hide()
+        self._show_status(True)
         self.step_title.show()
         self.check_status.show()
-        self.check_status.setText(result.headline)
+        self.check_status.setText(re.sub(r"\s*\d+ not checked\.$", "", result.headline))  # "skipped" is in the grade
         self._clear_results()
         # problems first (each with its way to the fix); everything fine on one quiet line; then what wasn't checked
         order = {"bad": 0, "watch": 1}
         for item in sorted((i for i in result.items if i.verdict in order), key=lambda i: order[i.verdict]):
             self.results_lay.addWidget(ResultRow(item, self._go))
+        # one short line per group; the names are in the tooltip (a run-on list of nine names wrapped raggedly)
         fine = [i.name for i in result.items if i.verdict == "good"]
         if fine:
-            self.results_lay.addWidget(VerdictRow("good", "Fine: " + ", ".join(fine), quiet=True))
+            row = VerdictRow("good", f"{len(fine)} fine", quiet=True)
+            row.setToolTip(", ".join(fine))
+            self.results_lay.addWidget(row)
         unchecked = [i.name for i in result.items if i.verdict == "info"]
         if unchecked:
-            self.results_lay.addWidget(VerdictRow("info", "Not checked: " + ", ".join(unchecked), quiet=True))
+            row = VerdictRow("info", f"{len(unchecked)} skipped", quiet=True)
+            row.setToolTip("Not checked: " + ", ".join(unchecked))
+            self.results_lay.addWidget(row)
         self.results_lay.addWidget(self._hardware_row(result.hardware_summary))
         self.results.show()
         fade_in(self.results)
@@ -263,10 +305,9 @@ class DashboardPage(QWidget):
     def start_check(self) -> None:
         self.results.hide()
         self.step_title.hide()
-        self._compact(True)
         self.check_btn.setEnabled(False)
         self.checkup_btn.setEnabled(False)
-        self.chips_w.hide()
+        self._show_status(True)
         self.check_status.show()
         self.runner.start()
 
@@ -276,14 +317,13 @@ class DashboardPage(QWidget):
     def _on_failed(self, text: str) -> None:
         self.check_btn.setEnabled(True)
         self.checkup_btn.setEnabled(True)
-        self.check_status.setText(text)
-        self.chips_w.show()
-        self._compact(False)
+        self._note_failure(text)
 
     def _on_report(self, report) -> None:
         self.check_btn.setEnabled(True)
         self.checkup_btn.setEnabled(True)
         self.done_btn.show()
+        self._compact(True)  # the results need room: the hero steps back now, once (not while the check runs)
         self.check_status.setText(report.headline)
         while self.results_lay.count():
             item = self.results_lay.takeAt(0)
@@ -297,10 +337,25 @@ class DashboardPage(QWidget):
         fade_in(self.results)
 
     def _on_stats(self, st) -> None:
-        good = st.rate_hz > 200 and st.dropped == 0
-        text = f"Signal {st.rate_hz:.0f} Hz" if good else f"Signal {st.rate_hz:.0f} Hz · {st.dropped} lost"
-        if self.chip_link.text() != text:
-            self.chip_link.set(text, "good" if good else "watch")
+        """A calm number (owner, 2026-12-13: "values like Hz keep blinking"): the report rate is smoothed over a few
+        seconds, rounded to a step (10 Hz from 100 up, 5 below), and the chip only changes when that rounded value
+        moves, at most every 2 s. A state change (lost reports appear) shows at once."""
+        now = time.monotonic()
+        prev = getattr(self, "_rate_ema", None)
+        self._rate_ema = st.rate_hz if prev is None or st.rate_hz <= 0 else prev + (st.rate_hz - prev) * 0.08
+        rate = self._rate_ema
+        step = 10 if rate >= 100 else 5
+        shown = int(round(rate / step) * step)
+        info = getattr(self.hub, "info", None)
+        bluetooth = info is not None and info.transport_name == "Bluetooth"
+        good = rate > (40 if bluetooth else 200) and st.dropped == 0
+        last_shown, last_at = getattr(self, "_rate_shown", (None, 0.0))
+        changed_state = self.chip_link.verdict != ("good" if good else "watch")
+        if shown != last_shown and (now - last_at >= 2.0 or last_shown is None) or changed_state:
+            self._rate_shown = (shown, now)
+            text = f"Signal {shown} Hz" if good else f"Signal {shown} Hz · {st.dropped} lost"
+            if self.chip_link.text() != text:
+                self.chip_link.set(text, "good" if good else "watch")
 
     def on_state(self, s: ControllerState) -> None:
         self._frame = getattr(self, "_frame", 0) + 1

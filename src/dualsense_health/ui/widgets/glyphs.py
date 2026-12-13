@@ -260,7 +260,7 @@ class TriggerGlyph(QWidget):
         p.setPen(QPen(QColor(theme.TEXT), 1.3))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(path)
-        # resistance zone: a short accent line where the motor arm sits (zone 0 = top of travel)
+        # resistance zone: a short ink line where the motor arm sits (zone 0 = top of travel)
         if self.zone is not None and self.zone < 9:
             y = r.bottom() - r.height() * (self.zone + 0.5) / 10
             pen = QPen(QColor(theme.ACCENT), 2)

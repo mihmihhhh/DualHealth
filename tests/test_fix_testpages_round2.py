@@ -282,7 +282,7 @@ def test_trigger_readout_says_resistance_on_and_keeps_the_zone_in_the_tooltip(dr
     tp.preset.setCurrentText("Heavy")
     d.pump(0.5)
     u = tp.ui["l2"]["motor"]
-    assert u.text() == "resistance on" and "zone" in u.toolTip()
+    assert u.text() == "resistance on" and "point" in u.toolTip()
 
 
 def test_touch_results_are_plain_and_do_not_move_the_pad(driver):

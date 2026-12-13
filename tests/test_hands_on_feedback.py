@@ -111,7 +111,7 @@ def test_range_check_half_circle_is_a_retest_not_a_weak_stick(driver):
     d.sim.release_stick("right")
     page.toggle_circ()
     d.pump(0.2)
-    assert "retest" in page.cards["left"]["circ"].text() and "all the way round" in page.status.text()
+    assert "retest" in page.cards["left"]["circ"].text() and "whole edge" in page.status.text()  # (#22 wording)
 
 
 def test_bounce_shows_a_live_count_and_the_wrong_button(driver):

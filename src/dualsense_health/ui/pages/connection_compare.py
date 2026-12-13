@@ -21,16 +21,16 @@ from .games_check import help_prose, set_help_prose
 YES, NO, TODO = "✓", "—", "to test"
 COLUMNS = ("Mac · USB", "Mac · Bluetooth", "Windows · USB", "Windows · Bluetooth")
 ROWS = (  # what, then one value per column
-    ("Buttons, sticks, triggers, motion", YES, YES, TODO, TODO),
-    ("Vibration and adaptive triggers", YES, YES, TODO, TODO),
-    ("Light bar, player lights, mute light", YES, YES, TODO, TODO),
-    ("Health check and Checkup", YES, YES, TODO, TODO),
-    ("Calibrate (fine-tune, from flicks)", YES, YES, TODO, TODO),
-    ("Keep a calibration permanently", YES, "cable", TODO, "cable"),
+    ("Buttons, sticks, motion", YES, YES, TODO, TODO),
+    ("Vibration and triggers", YES, YES, TODO, TODO),
+    ("Lights", YES, YES, TODO, TODO),
+    ("Health check, Checkup", YES, YES, TODO, TODO),
+    ("Calibrate", YES, YES, TODO, TODO),
+    ("Keep a calibration", YES, "cable", TODO, "cable"),
     ("HD haptics", YES, "✓ patchy", TODO, TODO),
-    ("Speaker, headphones, microphone", YES, "speaker: tested once", TODO, TODO),
+    ("Speaker and mic", YES, "speaker: tested once", TODO, TODO),
     ("Charges while you play", YES, NO, YES, NO),
-    ("Updates a second (measured)", "250", "~65", TODO, TODO),
+    ("Updates a second", "250", "~65", TODO, TODO),
 )
 QUIET = (NO, TODO, "cable", "experimental", "✓ patchy")
 
@@ -46,7 +46,7 @@ class ConnectionCompare(QWidget):
         lay.addWidget(self.live)
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
-        grid.setVerticalSpacing(6)
+        grid.setVerticalSpacing(4)
         self.heads: list[QLabel] = []
         grid.addWidget(label("", "faint"), 0, 0)
         for col, text in enumerate(COLUMNS, start=1):
@@ -68,11 +68,8 @@ class ConnectionCompare(QWidget):
         grid.setColumnStretch(0, 1)
         lay.addLayout(grid)
         lay.addWidget(help_prose(
-            "USB is the best connection: more updates a second, faster answers, full HD haptics and sound. It is also "
-            "the one to use for keeping a calibration. Bluetooth is fine for everything else.\n\n"
-            "Over Bluetooth this Mac sends the controller only a little data a second, so HD haptics are slightly "
-            "patchy. The speaker plays, but the app's sound tests use the cable.\n\n"
-            "Windows is tested next.", "faint", 560))
+            "USB is the most complete link, and the one to keep a calibration on. Bluetooth does the rest; "
+            "HD haptics are a little patchy on it.\n\nWindows is tested next.", "faint", 560))
         self._rate = 0.0
         hub.stats.connect(self._on_stats)
         hub.connected.connect(lambda _i: self._reset_rate())

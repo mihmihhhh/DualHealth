@@ -25,21 +25,23 @@ from ...protocol.input_report import ControllerState
 from ..design import Pill, fade_in
 from ..hub import ControllerHub
 from ..widgets.glyphs import TriggerGlyph
-from .common import actions_bar, flat_combo, hint, label, menu_pill, verdict_badge, why
+from .common import actions_bar, flat_combo, label, menu_pill, status_slot, verdict_badge, why
 from .haptics import RESULT_WORDS, StatusFlash
 
 EFFECT_NAMES = {0: "none", 1: "resistance", 2: "gun trigger", 3: "vibration"}
 VERDICT_LABELS = RESULT_WORDS  # good · worth a look · needs attention, the same words on every page (P2-11)
+IDLE_LINE = "Pick an effect, then press a trigger"
+FX_SLOT_H = 124  # effect picker and custom editor share this height: picker row + note + ask, or mode row + 2 sliders
 STEP_TIMEOUT_S = 0.6
 TOUCH_LIMIT = 40  # trigger value above this during the hands-off motor check = a finger was on it: retest
 
 # Custom editor: mode → list of (label, min, max, default)
 CUSTOM = {
-    "Resistance": [("Starts at zone", 0, 9, 3), ("Strength", 1, 8, 5)],
-    "Gun trigger": [("Starts at zone", 2, 7, 4), ("Breaks at zone", 3, 8, 7), ("Strength", 1, 8, 7)],
-    "Vibration": [("Starts at zone", 0, 9, 2), ("Amplitude", 1, 8, 5), ("Frequency", 1, 255, 30)],
+    "Resistance": [("Start point", 0, 9, 3), ("Strength", 1, 8, 5)],  # "zone" was jargon (UX explore #11)
+    "Gun trigger": [("Start point", 2, 7, 4), ("Break point", 3, 8, 7), ("Strength", 1, 8, 7)],
+    "Vibration": [("Start point", 0, 9, 2), ("Amplitude", 1, 8, 5), ("Frequency", 1, 255, 30)],
     "Ramp (slope)": [
-        ("From zone", 0, 8, 0), ("To zone", 1, 9, 9), ("Start strength", 1, 8, 1), ("End strength", 1, 8, 8),
+        ("From point", 0, 8, 0), ("To point", 1, 9, 9), ("Start strength", 1, 8, 1), ("End strength", 1, 8, 8),
     ],
 }
 
@@ -69,15 +71,11 @@ class TriggersPage(QWidget):
         super().__init__()
         self.hub = hub
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 4, 0, 0)
-        lay.setSpacing(6)
-        self.status = label("", "instruction")
-        self.status.setMinimumHeight(36)  # one 18 px line, so text appearing moves nothing
-        self.flash = StatusFlash(self.status)
-        lay.addWidget(self.status)
-        lay.addStretch(1)
+        lay.setContentsMargins(0, 22, 0, 10)  # air under the health note (#30), no reserved top line (#5)
+        lay.setSpacing(8)
 
         # hero: two triggers, a big light number each
+        self.status = label("", "instruction")
         row = QHBoxLayout()
         row.setSpacing(120)
         row.addStretch(1)
@@ -88,7 +86,7 @@ class TriggersPage(QWidget):
             eyebrow = label(side.upper(), "eyebrow")
             glyph = TriggerGlyph(side)
             glyph.setMinimumSize(80, 64)  # scales with the window, like the stick dials
-            glyph.setMaximumSize(320, 360)
+            glyph.setMaximumSize(360, 420)
             glyph.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             value = label("0", "big")
             value.setStyleSheet("font-size: 40px; font-weight: 200;")
@@ -107,13 +105,17 @@ class TriggersPage(QWidget):
                 col.addWidget(w)
             col.addWidget(motor)
             chips = QHBoxLayout()
+            chips.setContentsMargins(0, 0, 0, 0)
             chips.setSpacing(8)
             chips.addStretch(1)
             chips.addWidget(verdict)
             chips.addWidget(mverdict)
             chips.addStretch(1)
-            col.addSpacing(6)
-            col.addLayout(chips)
+            chips_slot = QWidget()  # reserved from the start: "Range · good" appearing moves nothing (UX explore #11)
+            chips_slot.setLayout(chips)
+            chips_slot.setFixedHeight(32)
+            col.addSpacing(4)
+            col.addWidget(chips_slot)
             holder = QWidget()  # no wider than the trigger, so L2 and R2 stay a pair on wide windows
             holder.setLayout(col)
             holder.setMaximumWidth(340)
@@ -122,13 +124,17 @@ class TriggersPage(QWidget):
             self.ui[side] = {"bar": bar, "value": value, "digital": digital, "motor": motor, "verdict": verdict,
                              "detail": detail, "mverdict": mverdict, "mdetail": mdetail, "glyph": glyph}
         row.addStretch(1)
-        lay.addLayout(row, 4)  # the hero takes most of a tall window (up to its maximum size)
-        lay.addStretch(1)
+        lay.addLayout(row, 1)  # the hero takes all the room the other rows leave
+        # ONE instruction line under the hero, the same place on every page (UX explore #5/#9)
+        slot, idle = status_slot(self.status, IDLE_LINE)
+        self.flash = StatusFlash(self.status, idle=idle)
+        lay.addWidget(slot)
 
         # The effect picker and the custom editor share ONE reserved slot: opening the editor swaps the picker out
         # instead of squeezing the hero, and its slider rows are fully visible above the bottom fade (UX audit
         # P2-6b). Everything in the slot appears by opacity only.
         self.fx_stack = QStackedWidget()
+        self.fx_stack.setFixedHeight(FX_SLOT_H)  # tall enough for the 2-row editor: the hero never shifts
         picker = QWidget()
         pv = QVBoxLayout(picker)
         pv.setContentsMargins(0, 0, 0, 0)
@@ -209,7 +215,6 @@ class TriggersPage(QWidget):
         cb.addLayout(holder)
         self.fx_stack.addWidget(self.custom_box)
         lay.addWidget(self.fx_stack)
-        lay.addStretch(1)
         self.sliders: list[tuple[QSlider, QLabel, str]] = []
 
         self.motor_btn = Pill("Check motors")
@@ -219,7 +224,6 @@ class TriggersPage(QWidget):
         self.more = menu_pill("More", [("Custom effect…", self.toggle_custom),
                                        ("Turn effects off", lambda: self._set_preset("Off"))], kind="ghost")
         self.actions = actions_bar(self.more, self.range_btn, self.motor_btn)
-        self.hint = hint("Pick an effect, then press the trigger.\nThe motor check runs by itself.")
 
         self.range_btn.clicked.connect(self.toggle_range)
         self.motor_btn.clicked.connect(self.start_motor_test)
@@ -296,7 +300,7 @@ class TriggersPage(QWidget):
             word = "" if fb.effect == 0 else f"{EFFECT_NAMES.get(fb.effect, fb.effect)} on"  # the zone is jargon:
             if u["motor"].text() != word:  # it lives in the tooltip (UX audit P2-13)
                 u["motor"].setText(word)
-            u["motor"].setToolTip("" if fb.effect == 0 else f"Starts at zone {fb.stop}")
+            u["motor"].setToolTip("" if fb.effect == 0 else f"Starts at point {fb.stop}")
 
     # ---------- effects ----------
     def build_sliders(self, mode: str) -> None:
@@ -306,7 +310,8 @@ class TriggersPage(QWidget):
                 w.hide()  # gone at once, not at the next event-loop turn (it would overlay the new rows)
                 w.deleteLater()
         self.sliders = []
-        for i, (name, lo, hi, default) in enumerate(CUSTOM[mode]):
+        items = CUSTOM[mode]
+        for i, (name, lo, hi, default) in enumerate(items):
             sl = QSlider(Qt.Orientation.Horizontal)
             sl.setRange(lo, hi)
             sl.setValue(default)
@@ -314,12 +319,18 @@ class TriggersPage(QWidget):
             val = QLabel(str(default))
             val.setMinimumWidth(24)
             sl.valueChanged.connect(lambda v, lab=val: lab.setText(str(v)))
+            cell = QWidget()  # label · slider · value as one unit, so a lone one can be centred as a whole
+            ch = QHBoxLayout(cell)
+            ch.setContentsMargins(0, 0, 0, 0)
+            ch.setSpacing(12)
+            ch.addWidget(QLabel(name))
+            ch.addWidget(sl)
+            ch.addWidget(val)
             r, c = divmod(i, 2)  # two columns: 4 sliders stay two rows tall (UX audit P2-6b)
-            self.sliders_box.addWidget(QLabel(name), r, c * 4)
-            self.sliders_box.addWidget(sl, r, c * 4 + 1)
-            self.sliders_box.addWidget(val, r, c * 4 + 2)
-            if c == 0:
-                self.sliders_box.setColumnMinimumWidth(3, 18)
+            if i == len(items) - 1 and len(items) % 2 == 1 and len(items) > 1:
+                self.sliders_box.addWidget(cell, r, 0, 1, 2, Qt.AlignmentFlag.AlignHCenter)  # the lone one: centred
+            else:
+                self.sliders_box.addWidget(cell, r, c)
             self.sliders.append((sl, val, name))
 
     def apply_custom(self) -> None:
