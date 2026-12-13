@@ -1,14 +1,20 @@
 """Use the app with the controller itself (§48).
 
     L1 / R1          previous / next page (on the Buttons page: HOLD L1 / R1 for a second, a tap is a test)
-    D-pad, left stick move between buttons (up/down = previous/next; left/right = arrows where they mean something,
+    D-pad            move between buttons (up/down = previous/next; left/right = arrows where they mean something,
                      e.g. the page names or a slider, otherwise previous/next)
     ✕                press the focused button
     ○                back: close a note or a sheet
 
 Only while DualHealth is the app in front (never while you play), and paused whenever a test needs your buttons:
-the Buttons page, a running Checkup, a calibration in progress. Keys are sent as ordinary keyboard events, so the
-keyboard focus ring and every widget's own keyboard handling are reused as they are.
+the Buttons page, a running Checkup, a calibration in progress.
+
+The sticks NEVER navigate (owner, 2026-12-13). Most pages show the sticks live and testing them is the point (Sticks,
+Overview, the Checkup), and people rest a thumb on a stick: a stick that also moved the focus walked it onto the
+section bar and switched pages under you. The D-pad is the one way to move; nothing else is ambiguous.
+
+Keys are sent as ordinary keyboard events, so the keyboard focus ring and every widget's own keyboard handling
+are reused as they are.
 """
 
 from __future__ import annotations
@@ -21,8 +27,6 @@ from PySide6.QtWidgets import QApplication
 
 REPEAT_DELAY_S = 0.40
 REPEAT_EVERY_S = 0.12
-STICK_ON = 0.6  # past 60 % of travel the left stick acts like the D-pad
-STICK_OFF = 0.35
 HOLD_TO_LEAVE_S = 1.0  # Buttons page: every tap is a test, so leaving it takes a deliberate hold of L1 or R1
 
 
@@ -54,17 +58,8 @@ class GamepadNav(QObject):
         return False
 
     # ------------------------------------------------------------------------------------------ input
-    def _directions(self, s) -> set[str]:
-        held: set[str] = set()  # the D-pad already comes in as dpad_up … from buttons.pressed()
-        x, y = (s.left_x - 128) / 127.5, (s.left_y - 128) / 127.5
-        was = {d for d in ("up", "down", "left", "right") if f"stick_{d}" in self._down}
-        for d, v in (("left", -x), ("right", x), ("up", -y), ("down", y)):
-            if v >= STICK_ON or (d in was and v >= STICK_OFF):
-                held.add(f"stick_{d}")
-        return held
-
     def on_state(self, s) -> None:
-        pressed = set(s.buttons.pressed()) | self._directions(s)
+        pressed = set(s.buttons.pressed())  # D-pad comes in as dpad_up …; sticks are never navigation
         new = pressed - self._down
         now = time.monotonic()
         if self.blocked():
@@ -126,7 +121,7 @@ class GamepadNav(QObject):
 
     @staticmethod
     def _is_move(name: str) -> bool:
-        return name.startswith(("dpad_", "stick_"))
+        return name.startswith("dpad_")
 
     # ------------------------------------------------------------------------------------------ actions
     def _fire(self, name: str) -> None:
