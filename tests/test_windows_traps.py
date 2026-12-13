@@ -320,3 +320,14 @@ def test_empty_game_folder_names_this_systems_programs(tmp_path, monkeypatch):
     assert ".exe)" in gs.scan(tmp_path / "Game").detail and ".app" not in gs.scan(tmp_path / "Game").detail
     monkeypatch.setattr(sys, "platform", "darwin")
     assert ".app)" in gs.scan(tmp_path / "Game").detail
+
+
+# ------------------------------------------------------------------------------------------ 7E data safety (§71)
+def test_damaged_files_come_back_end_to_end():
+    """The whole 7E check in real app processes: make, damage settings/controllers/history, reopen (scratch folder).
+    Windows refuses to move an open file, which once kept a damaged history from being restored (§69)."""
+    out = subprocess.run([sys.executable, str(ROOT / "tools" / "data_safety_check.py")], capture_output=True,
+                         cwd=ROOT, timeout=600)
+    text = out.stdout.decode("utf-8", errors="replace")
+    assert out.returncode == 0, text + out.stderr.decode("utf-8", errors="replace")
+    assert text.count("✓") == 6
