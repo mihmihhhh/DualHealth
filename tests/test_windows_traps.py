@@ -877,3 +877,65 @@ def test_only_a_real_usb_connect_marks_the_list(monkeypatch, tmp_path):
     d = AppDriver("healthy")
     d.close()
     assert marks == []
+
+
+# ------------------------------------------------------------------------------ Windows' sound defaults (§78)
+def test_switched_roles_and_words():
+    from dualsense_health.diagnostics import windows_audio as wa
+
+    read = lambda: {"speaker": "Altifalantes (Realtek(R) Audio)",  # noqa: E731
+                    "microphone": "Auscultadores com Microfone (DualSense Wireless Controller)",
+                    "calls speaker": "Altifalantes (DualSense Wireless Controller)", "calls microphone": ""}
+    roles = wa.switched_to_controller(read)
+    assert roles == ["microphone", "calls speaker"]
+    assert "your PC's microphone" in wa.switched_text(roles)
+    assert "for calls" in wa.switched_text(["calls speaker"])
+    assert wa.switched_text([]) == ""
+    assert wa.switched_to_controller(lambda: {}) == []
+
+
+def test_default_devices_reads_windows_without_raising():
+    from dualsense_health.diagnostics import windows_audio as wa
+
+    got = wa.default_devices()
+    if sys.platform != "win32":
+        assert got == {}
+        return
+    assert set(got) == set(wa.ROLES) and all(isinstance(v, str) for v in got.values())
+    assert got["speaker"]  # this PC has speakers
+
+
+def test_the_app_says_it_once_and_again_only_when_it_changes(tmp_path, monkeypatch):
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    from dualsense_health.sim.driver import AppDriver
+
+    d = AppDriver("healthy")
+    try:
+        w, shown = d.window, []
+        monkeypatch.setattr(w, "toast", lambda text, s=4.0: shown.append(text))
+        mic = {"speaker": "Realtek", "microphone": "DualSense Wireless Controller"}
+        assert w.check_sound_defaults(lambda: mic)
+        assert w.check_sound_defaults(lambda: mic) == ""  # a restart or replug: not again
+        both = {"speaker": "DualSense Wireless Controller", "microphone": "DualSense Wireless Controller"}
+        assert "speaker and microphone" in w.check_sound_defaults(lambda: both)
+        assert w.check_sound_defaults(lambda: {"speaker": "Realtek"}) == ""  # put back: nothing to say
+        assert len(shown) == 2
+    finally:
+        d.close()
+
+
+def test_the_simulator_never_reads_windows_sound(tmp_path, monkeypatch):
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    from dualsense_health.diagnostics import windows_audio as wa
+    from dualsense_health.sim.driver import AppDriver
+    from dualsense_health.ui import main_window
+
+    reads = []
+    monkeypatch.setattr(wa, "default_devices", lambda: reads.append(1) or {})
+    monkeypatch.setattr(main_window, "SOUND_DEFAULTS_DELAY_MS", 0)
+    d = AppDriver("healthy")
+    try:
+        d.pump(0.3)
+        assert reads == []
+    finally:
+        d.close()

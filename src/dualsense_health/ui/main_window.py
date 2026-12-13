@@ -135,6 +135,9 @@ def fit(page: QWidget) -> QScrollArea:
     return area
 
 
+SOUND_DEFAULTS_DELAY_MS = 15000  # Windows sets the controller's sound up 8–12 s after it connects (§77)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, simulate: str | None = None) -> None:
         super().__init__()
@@ -502,6 +505,22 @@ class MainWindow(QMainWindow):
         self._controller_name = registry.display_name(info.mac, "")
         if registry.needs_asking(info.mac) and (self.hub.simulate is None or os.environ.get("DSH_REGISTER") == "1"):
             QTimer.singleShot(400, self.ask_registration)
+        if sys.platform == "win32" and self.hub.simulate is None and info.transport_name == "USB":
+            QTimer.singleShot(SOUND_DEFAULTS_DELAY_MS, self.check_sound_defaults)
+
+    def check_sound_defaults(self, read=None) -> str:
+        """Windows: say once if Windows made the controller the PC's speaker or microphone (it does after a plug-in
+        on a new port, §78). Only read, never changed; said again only if what Windows chose changes."""
+        from ..diagnostics import windows_audio
+
+        roles = windows_audio.switched_to_controller(*(() if read is None else (read,)))
+        if tuple(roles) == getattr(self, "_sound_defaults_told", ()):
+            return ""
+        self._sound_defaults_told = tuple(roles)
+        text = windows_audio.switched_text(roles)
+        if text:
+            self.toast(text, 9.0)
+        return text
 
     def ask_registration(self, force: bool = False) -> None:
         """Show the sheet once the intro is over; never on top of another flow."""
