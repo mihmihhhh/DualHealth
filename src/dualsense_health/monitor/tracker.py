@@ -10,6 +10,7 @@ background tracking is switched off in Settings.
 from __future__ import annotations
 
 import signal
+import threading
 import time
 
 import hid
@@ -28,7 +29,7 @@ from ..protocol.constants import (
 )
 from ..protocol.feature import parse_mac
 from ..storage.history import HistoryStore
-from . import lease, power, settings
+from . import lease, power, session_end, settings
 
 IDLE_POLL_S = 3.0
 CHECK_S = 1.0  # how often to re-read the on/off setting and the app lease
@@ -49,9 +50,21 @@ class Tracker:
         self._running = True
         self._last_report = 0.0  # monotonic time of the last usable report (or of the open)
         self.watchdog_reopens = 0
+        self._wake = threading.Event()  # cuts an idle sleep short when asked to stop
+        self._finished = threading.Event()  # set once the last minute is saved and the history closed
+        self._exit_handover = False
 
     def stop(self, *_a) -> None:
         self._running = False
+        self._wake.set()
+
+    def end_session(self, wait_s: float = 4.0) -> bool:
+        """Windows is logging off or shutting down (session_end.watch, another thread): stop, save the minute in
+        memory and close the battery run with handover semantics (whoever holds the controller next continues it),
+        and return only once that's written: Windows ends the process right after. True if saved in time."""
+        self._exit_handover = True
+        self.stop()
+        return self._finished.wait(wait_s)
 
     # ---------------------------------------------------------------------------------------- device
     def _open(self) -> bool:
@@ -152,14 +165,17 @@ class Tracker:
                 if lease.app_is_open():
                     self._close(handover=True)  # the app window has the controller and continues the record
                     check_at = 0.0
-                    time.sleep(IDLE_POLL_S)
+                    self._wake.wait(IDLE_POLL_S)
                     continue
             if self.dev is None and not self._open():
-                time.sleep(IDLE_POLL_S)  # no controller: sleep, poll rarely
+                self._wake.wait(IDLE_POLL_S)  # no controller: sleep, poll rarely (a stop wakes it)
                 continue
             self._drain(time.monotonic() + CHECK_S)
-        self._close()
-        self.store.close()
+        try:
+            self._close(handover=self._exit_handover)
+            self.store.close()
+        finally:
+            self._finished.set()
 
 
 def claim_single_instance() -> bool:
@@ -185,4 +201,10 @@ def main(argv: list[str] | None = None) -> None:
     if not settings.load()["background_tracking"] or not claim_single_instance():
         return
     power.opt_out_of_throttling()  # Windows: no efficiency-mode throttling of the reads (no-op elsewhere)
-    Tracker().run()
+    tracker = Tracker()
+    watcher = session_end.watch(tracker.end_session)  # Windows log off / shut down: save first (no-op elsewhere)
+    try:
+        tracker.run()
+    finally:
+        if watcher is not None:
+            watcher.stop()

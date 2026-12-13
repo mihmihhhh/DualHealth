@@ -428,3 +428,86 @@ def test_run_loop_reopens_after_the_watchdog(data, monkeypatch):
     monkeypatch.setattr(t, "_open", fake_open)
     t.run()
     assert len(opens) >= 3 and t.watchdog_reopens >= 2
+
+
+# ------------------------------------------------------------------------------------------ log off / shut down (§71)
+def test_only_a_real_session_end_counts():
+    from dualsense_health.monitor import session_end as se
+
+    assert se.is_session_ending(se.WM_ENDSESSION, 1)
+    assert not se.is_session_ending(se.WM_ENDSESSION, 0)  # cancelled by another app
+    assert not se.is_session_ending(se.WM_QUERYENDSESSION, 1)  # only asking
+    assert se.watch(lambda: None, platform="darwin") is None  # the Mac gets SIGTERM instead
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a real hidden Windows window")
+def test_hidden_window_saves_before_windows_ends_the_process():
+    import ctypes
+    from ctypes import wintypes
+
+    from dualsense_health.monitor import session_end as se
+
+    calls = []
+    w = se.watch(lambda: calls.append("saved"))
+    assert w is not None and w.hwnd
+    send = ctypes.windll.user32.SendMessageW
+    send.restype = ctypes.c_ssize_t
+    send.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    try:
+        assert send(w.hwnd, se.WM_QUERYENDSESSION, 0, 0) == 1 and calls == []  # "may I?": yes, nothing saved yet
+        send(w.hwnd, se.WM_ENDSESSION, 0, 0)
+        assert calls == []  # the log off was cancelled
+        send(w.hwnd, se.WM_ENDSESSION, 1, 0)
+        assert calls == ["saved"]  # done before SendMessage returned, i.e. before Windows would end us
+        send(w.hwnd, se.WM_ENDSESSION, 1, 0)
+        assert calls == ["saved"]  # once
+    finally:
+        w.stop()
+    assert not w._thread.is_alive()
+
+
+def test_tracker_saves_its_minute_and_keeps_the_battery_run_at_session_end(data, monkeypatch):
+    import threading
+    import time
+
+    from dualsense_health.monitor import lease, settings
+
+    monkeypatch.setattr(lease, "app_is_open", lambda **_k: False)
+    settings.save("background_tracking", True)
+    t = _tracker(data)
+    n = [0]
+
+    class Streaming(_FakeDev):
+        def read(self, size, timeout_ms):
+            time.sleep(0.004)
+            n[0] += 1
+            return list(encode_usb(RawInput(battery_level=6, charging=0), n[0] % 256, int(n[0] * 0.004 * 3e6)))
+
+    monkeypatch.setattr(t, "_open", lambda: _open_with(t, Streaming()) or True)
+    saved = []
+    threading.Timer(0.6, lambda: saved.append(t.end_session())).start()  # Windows' message, on another thread
+    t0 = time.monotonic()
+    t.run()  # the main loop, in the main thread as in the real tracker
+    time.sleep(0.05)
+    assert saved == [True] and time.monotonic() - t0 < 3.0
+    mins = t.store.minutes(t.cid)
+    assert len(mins) == 1 and mins[0][1]["reports"] > 50  # the minute in memory was written
+    assert t.store.open_run(t.cid) is not None  # handover: the next holder continues the same battery run
+
+
+def test_tracker_end_session_is_quick_when_idle(data, monkeypatch):
+    """No controller (sleeping 3 s between looks): the stop must cut the sleep short, Windows won't wait long."""
+    import threading
+    import time
+
+    from dualsense_health.monitor import lease, settings
+
+    monkeypatch.setattr(lease, "app_is_open", lambda **_k: False)
+    settings.save("background_tracking", True)
+    t = _tracker(data)
+    monkeypatch.setattr(t, "_open", lambda: False)
+    took = []
+    threading.Timer(0.3, lambda: (s := time.monotonic(), t.end_session(), took.append(time.monotonic() - s))).start()
+    t.run()
+    time.sleep(0.05)
+    assert took and took[0] < 0.5
