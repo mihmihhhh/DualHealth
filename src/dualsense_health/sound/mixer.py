@@ -26,6 +26,10 @@ STOP_FADE_S = 0.15  # switching sounds off fades what's playing instead of cutti
 MUSIC_GAIN = 1.0
 UI_GAIN = 1.0
 BLOCK = 1024
+# Output buffer. "low" (~10–20 ms) underran whenever the UI held Python for longer: switching light/dark restyles every
+# widget (~50 ms without the audio thread getting a turn) and the music and the click crackled (owner, 2026-12-13).
+# 80 ms rides out such a stall; a click still lands well inside the ~100 ms that reads as instant.
+LATENCY_S = 0.08
 
 
 def _silent() -> bool:
@@ -117,7 +121,7 @@ class Player:
                 self.enabled = False
                 return
             self._stream = sd.OutputStream(samplerate=synth.RATE, channels=2, dtype="float32", device=device,
-                                           blocksize=BLOCK, callback=self._callback, latency="low")
+                                           blocksize=BLOCK, callback=self._callback, latency=LATENCY_S)
             self._stream.start()
         except Exception:  # noqa: BLE001
             self._stream = None

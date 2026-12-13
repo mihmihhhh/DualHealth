@@ -220,6 +220,7 @@ class HapticsPage(QWidget):
         lay.addWidget(centred(self.detail))
 
         self.check_btn = Pill("Check actuators")
+        self.check_btn.setToolTip("Put the controller flat on a table, hands off. HD haptics work best on the cable.")
         feel = [("Rumble · left", lambda: self.rumble(RUMBLE, 0)), ("Rumble · right", lambda: self.rumble(0, RUMBLE)),
                 ("Rumble · both", lambda: self.rumble(RUMBLE, RUMBLE)), ("-", None)]
         feel += [(f"HD · {name.lower()}", lambda n=name: self.hd(n)) for name in waveforms.PATTERNS]
@@ -485,6 +486,14 @@ class HapticsPage(QWidget):
         self.check_btn.setEnabled(True)
         self.dots.setVisible(False)
         rest = self._data.get("rest", [])
+        if vibration_mg(rest) > REST_MAX_MG:  # held or moving: the motors can't be told apart from the hand
+            for side in ("left", "right"):
+                self._set_result(side, "watch", f"{side.capitalize()} · retest", "")
+            set_prose(self.detail, "")
+            self.detail.setToolTip(f"resting {vibration_mg(rest):.0f} mg (a table reads about 3)")
+            self._say("The controller wasn't still, so it can't judge the motors. Put it flat on a table, hands off, "
+                      "and check again.")
+            return
         numbers = []
         diags = []
         reasons = []
@@ -517,5 +526,6 @@ class HapticsPage(QWidget):
 
 
 RESULT_WORDS = {"good": "good", "watch": "worth a look", "bad": "needs attention"}
+REST_MAX_MG = 15.0  # resting vibration above this = held or moving (a controller flat on a table reads ~3 mg, §39)
 
 __all__ = ["HapticsPage", "OutputState", "StatusFlash"]

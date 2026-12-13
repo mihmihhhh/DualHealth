@@ -50,12 +50,10 @@ def test_density_follows_the_width(driver):
     d.pump(0.3)
     w = d.window
     assert w.density == 0 and w.nav.items[5] == "Sound & light"
-    w.resize(1200, 700)
-    d.pump(0.3)
-    assert w.density == 1
     w.resize(950, 620)
     d.pump(0.3)
-    assert w.density == 2 and w.nav.items[5] == "Sound"
+    # the page dropdown (§73) needs one pill's width, so even the narrowest window keeps full page names
+    assert w.nav.items[5] == "Sound & light" and w.nav.isVisible()
     assert w.minimumWidth() <= 960 and w.minimumHeight() <= 600
 
 

@@ -96,6 +96,7 @@ def test_every_switch_and_slider_is_remembered_after_a_restart(driver, data):
     page.volume.sliders["sound_volume"].setValue(80)
     page.volume.sliders["music_volume"].setValue(20)
     d.window.toggle_theme()
+    d.pump(0.1)  # the restyle runs a moment after the click (so its sound starts cleanly)
     flipped = {n: getattr(page, n).on for n in ("notes", "sounds", "music", "intro", "pad", "motion")}
     theme_now = settings.load()["theme"]
     d.close()  # straight away: the slider's 0.3 s save pause has not passed

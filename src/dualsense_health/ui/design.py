@@ -579,14 +579,19 @@ class Chip(QLabel):
     def set(self, text: str, verdict: str = "") -> None:
         self.verdict = verdict
         self.setText(text)
-        self.setVisible(bool(text))
+        # Never show() a chip that has no parent yet: Qt would make it a tiny top-level window for a moment
+        # (Windows logged "Unable to set geometry … ChipClassWindow" at start-up). A parentless chip only hides;
+        # adding it to a visible layout shows it.
+        if self.parentWidget() is not None or not text:
+            self.setVisible(bool(text))
         link = self.linked()
         extra = self.fontMetrics().horizontalAdvance("  ›") if link else 0
         self.setFixedSize(self.fontMetrics().horizontalAdvance(text) + (20 if verdict else 4) + extra, 22)
         self.setCursor(Qt.CursorShape.PointingHandCursor if link else Qt.CursorShape.ArrowCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus if link else Qt.FocusPolicy.NoFocus)
         self.setToolTip(f"Open {self.target}" if link else "")
-        fade_in(self, theme.DURATION)
+        if self.parentWidget() is not None:
+            fade_in(self, theme.DURATION)
         self.update()
 
     def enterEvent(self, e) -> None:  # noqa: N802

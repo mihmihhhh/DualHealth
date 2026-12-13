@@ -4,7 +4,8 @@
     D-pad            move between buttons (up/down = previous/next; left/right = arrows where they mean something,
                      e.g. the page names or a slider, otherwise previous/next)
     ✕                press the focused button
-    ○                back: close a note or a sheet
+    ○                back: close a note, a sheet or the page list
+    Options          open / close the page list (the dropdown at the top); in it the D-pad moves, ✕ opens a page
 
 Only while DualHealth is the app in front (never while you play), and paused whenever a test needs your buttons:
 the Buttons page, a running Checkup, a calibration in progress.
@@ -62,6 +63,12 @@ class GamepadNav(QObject):
         pressed = set(s.buttons.pressed())  # D-pad comes in as dpad_up …; sticks are never navigation
         new = pressed - self._down
         now = time.monotonic()
+        menu = getattr(self.w, "nav", None)
+        if menu is not None and hasattr(menu, "is_open") and menu.is_open() and self._front():
+            for name in new:  # the open page list takes the controller, on every page (even Buttons)
+                self._menu_key(name)
+            self._down = pressed
+            return
         if self.blocked():
             self._hold_to_leave(pressed, now)
             self._down = pressed  # nothing fires, and nothing fires late when it unblocks
@@ -124,6 +131,20 @@ class GamepadNav(QObject):
         return name.startswith("dpad_")
 
     # ------------------------------------------------------------------------------------------ actions
+    def _front(self) -> bool:
+        from .activity import FRONT, activity
+
+        return self.enabled and activity().level == FRONT
+
+    def _menu_key(self, name: str) -> None:
+        panel = self.w.menu_panel
+        if name in ("dpad_up", "dpad_down"):
+            panel.move_cursor(-1 if name == "dpad_up" else 1)
+        elif name == "cross":
+            panel.choose(panel.cursor_i)
+        elif name in ("circle", "options"):
+            panel.close_menu()
+
     def _fire(self, name: str) -> None:
         d = name.split("_", 1)[1] if self._is_move(name) else None
         if name in ("l1", "r1"):
@@ -134,6 +155,8 @@ class GamepadNav(QObject):
             self._key(Qt.Key.Key_Space, " ")
         elif name == "circle":
             self.w.on_back()
+        elif name == "options" and hasattr(self.w, "menu_panel"):
+            self.w.nav.toggle()
         elif d in ("up", "down"):
             self._move(forward=d == "down")
         elif d in ("left", "right"):

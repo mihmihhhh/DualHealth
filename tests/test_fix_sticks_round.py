@@ -45,16 +45,24 @@ def _bluetooth(d):
 
 # ------------------------------------------------------------------------------------------------ P2-2
 @pytest.mark.parametrize("size", [(1280, 820), (930, 600)])
-def test_dials_never_move_when_a_card_opens_or_chips_appear(sim, size):
+def test_dials_are_centred_and_only_glide_when_a_card_opens(sim, size):
+    """Owner 2026-12-13: the dials sit in the vertical middle. A card opening makes them shrink smoothly (animated, no
+    jump); result chips never move them."""
     d = sim("offset", size)
     page = d.page("Sticks")
     d.pump(0.3)
+    area = d.window.stack
+    pl = page.cards["left"]["plot"]
+    centre = pl.mapTo(area, pl.rect().center()).y()
+    assert abs(centre - area.height() / 2) <= 20, (centre, area.height())
     idle = _plot_geometry(d, page)
     page._open_flow(page.calibrate, page.calibrate.advance)
-    d.pump(0.5)
-    assert _plot_geometry(d, page) == idle, "opening a flow card moved the dials"
+    d.pump(0.6)  # (tests run with reduced motion: the glide is a snap here)
+    opened = _plot_geometry(d, page)
+    assert opened[0][1] <= idle[0][1], "a card makes room by shrinking the dials, never by pushing them down"
     page.calibrate.cancel()
-    d.pump(3.5)
+    d.pump(4.5)
+    assert _plot_geometry(d, page) == idle, "closing the card brings the dials back"
     page.start_rest()
     d.pump(12.5)  # the drift result puts a chip under each dial
     assert page.cards["left"]["rest"].text() != ""
@@ -217,7 +225,12 @@ def test_one_place_for_the_instruction(sim):
     page = d.page("Sticks")
     page.start_rest()
     d.pump(0.3)
-    countdown_y = page.status.mapTo(d.window, page.status.rect().topLeft()).y()
+    plot = page.cards["left"]["plot"]
+
+    def below_dials(widget) -> int:  # distance from the dial's bottom edge to the line
+        return widget.mapTo(d.window, widget.rect().topLeft()).y() - plot.mapTo(d.window, plot.rect().bottomLeft()).y()
+
+    countdown_gap = below_dials(page.status)
     page.countdown.stop()
     page.hub.end_recording()
     page.mode = None
@@ -226,10 +239,10 @@ def test_one_place_for_the_instruction(sim):
     d.pump(0.3)
     page._open_flow(page.calibrate, page.calibrate.advance)
     d.pump(0.5)
-    step_y = page.calibrate.step.mapTo(d.window, page.calibrate.step.rect().topLeft()).y()
-    assert abs(step_y - countdown_y) <= 2, (step_y, countdown_y)
-    plot = page.cards["left"]["plot"]
-    assert countdown_y > plot.mapTo(d.window, plot.rect().bottomLeft()).y()
+    step_gap = below_dials(page.calibrate.step)
+    # both sit just under the dials (the dials shrink in place when the card opens, so compare to the dial, §74)
+    assert 0 < countdown_gap <= 80 and 0 < step_gap <= 80, (countdown_gap, step_gap)
+    assert abs(step_gap - countdown_gap) <= 12, (step_gap, countdown_gap)
 
 
 # ------------------------------------------------------------------------------------------------ P3-11

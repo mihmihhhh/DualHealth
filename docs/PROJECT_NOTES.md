@@ -3350,6 +3350,81 @@ Windows 10 menu path too.
   the 3D session: keep only the final model in git (or move *.glb to LFS before adding more); never rewrite history
   without the owner's OK.
 
+### §32.16 v9c: hinge near the paddle top-rear breaks the bay trim (session 23, 2026-12-13, Opus subagent; OPEN)
+- Owner v9b items: visible paddle corner removed by `hidden_cut` (now disabled), paddle clipping R1 (new hinge gl
+  y 2.0, z -38.0 from work/s22/hinge_search.py: 0 R1/core crossings 0..24 deg), TRIGGER_MAX_DEG 20 -> 23, SONY
+  texture 1002_baseColor 2048 + viewer anisotropy.
+- Result: the s16 spin bay trim (closure._step_bay_trim) does not clear back_shell at this hinge (230 crossings left,
+  83-100 at REST although the uncut paddle has 0). Rule candidate: a hinge within ~3 mm of the paddle surface makes
+  the swept shell patches degenerate near the axis; validate any new hinge with a trim dry-run + sweep BEFORE the
+  full chain.
+- Free travel ahead of the motion (work/s22/freetravel.py, 0.5 mm): back_shell 13.5 deg, core 12.5 deg, both at the
+  paddle top near the hinge (not the bay floor/back). 23 deg therefore depends on the trim removing that strip.
+
+### §32.16 v9c triggers: hinge near the paddle top -> the bay trim needs a side-wall cut (session 24, 2026-12-13, Opus subagent)
+- v9c hinge gl y 2.0, z -38.0 (2 mm above the paddle top), TRIGGER_MAX_DEG 23, trim sweep 26.
+- Why the s22 v9c build failed the sweep (back_shell crossings at every angle, REST included): v8i is NOT an uncut
+  reference; it was trimmed about the v8 hinge. The SOURCE paddle's outer top side pokes 0.2-0.6 mm into the bay's
+  PLANAR side wall at rest (both triggers, mirrored; contact curve y -6.5..-1.6, |x| 9.9..11.2 mm hinge-relative;
+  wall plane |x| = 11.139 + 0.190*y - 0.085*z, residual <= 0.043 mm; work/s23/trimdiag.py + sidefit.py). The old
+  hinges removed it with the spin trim. About the new hinge the swing is TANGENT to that wall at r 2-6 mm, so the
+  swept cutter there is ~0.05 mm deep (trim_deep 0.75 deg). It cannot remove the penetration, and its slivers broke
+  the whole exact boolean: two passes hit the same 252 faces, faces 1690 -> 6504, 230 crossings left.
+- Fix (closure._side_cut, build_config bay.side_cut): before the spin trim, remove |x| > min over -pad..trim_max of that
+  wall plane, minus off_mm 0.15, for gl y >= -6.8 (the top strip behind the wall, i.e. hidden), using a heightfield
+  cutter with flat dark caps. The spin trim then only meets the bay floor (y -18..-13, from 20 deg), as for v9b.
+- The proof sits with the gates (silhouette v8i vs v9c = no visible paddle geometry removed): see PROGRESS session 24.
+- RESULTS s25 (build #1, work/s23/v9c.glb, NOT installed): side_cut worked; crossings 0 vs every mesh incl. btn_l1/r1
+  rest+pressed at 0-26 deg (strip_trigger_*.txt TOTAL 0; build: back_shell/body crossings after 0); sweep 0..26 clean;
+  pixclip 0 (0/11.5/23/26); checker PASS (15 WARN); identity helper px 0; extras PASS (arm 30.042). FAILS: void revealed
+  51 (v9b 70, gate 42; holes 83 vs v9b 41: triggers_100 12, buttons_all 10 face_close:8); silhouette v8i vs v9c 763 px
+  xor-eroded (side 143-157 per cam; a solid ~11x13 px v8i-only patch at sideR y351-361 x473-485, lower paddle), vs
+  v8i->v9b 5755. Untrimmed-source silhouette NOT run (no budget).
+
+### §32.16 addendum: v9d trim pass >= 1 clipped below the paddle top (session 29, 2026-12-13, Opus subagent)
+- Pass 1 of the swept bay trim re-used nearly the same patches as pass 0 and gouged L2's top 0.25 mm. Rule: trim passes >= 1
+  only cut below gl hinge-rel y `trim_late_below_mm` (-3.5); the cutter is exact-INTERSECTed with a box (closure._clip_cutter_below).
+- floor_relief (bay floor pushed along the motion) removes the lower-back spike but reveals helper geometry: identity
+  pure-helper 12.7k px and void revealed 59 (v9c 0 / 51). Kept OFF until the relief is hidden from the identity cameras.
+- Crossing gate for a 26-deg trim sweep = 0..24 deg (work/s29/guard.py); 2 back_shell residuals at 25 deg are by design.
+
+### 32.17 v10 (s30): L2/R2 at 23 deg impossible without visible change; L1/R1 axis; evidence fail-closed
+- L2/R2 (item 1) IMPOSSIBLE at 23 deg under spec §B -> NO build spent (0 of 3), NOT installed; dualsense.glb stays v9c
+  (sha == work/s23/v9c.glb, 142571 glb / 150071 viewer tris). Proof (work/s30, on s26/src0.glb = ORIGINAL paddle + shell at
+  the approved v9c hinge gl y 2, z -38): finescan.py (0.1 deg steps): the paddle's LOWER back (paddle-local y -17.4, below the
+  hidden top strip) first crosses back_shell at 2.5 deg (L2 == R2); rest gap 0.110 mm -> MAX FEASIBLE ANGLE 2.4 deg.
+  vis30.py / vis30b.py (embree ray escape, 1200-2000 dirs, poses 0..23): every lower-back conflict face is VISIBLE
+  (shell 153 faces, paddle 125 faces; 0 below 0.5 % escape, 92 resp. 107 above 10 %, best ~45 % straight from below)
+  -> no proven-hidden geometry can make room; floor_relief (v9d) and the swept trim (v9c spike) both cut visible geometry.
+  Owner decision needed: (a) accept 2.4 deg, (b) accept a small visible change (v9c spike OR v9d back-plate scoop),
+  (c) move the hinge (approved hinge would change), (d) an animated back-plate (not original).
+- L1/R1 (item 2): the old axis averaged the cap's front+TOP normal (s20) -> 28.7-31.9 deg DOWN. bumper_axis.py: the finger
+  face = the front cluster (342 mm2, normal (-+0.081, 0.073, -0.994)); ~vertical in reference bumper_l1_side_f1031.png ->
+  axis [0, -0.073, 0.997] (4.2 deg below horizontal). bprobe.py (v9c geometry): 0 crossings vs the paddle 0..24 deg at 1.0
+  and 1.2 mm, back_shell clearance 0.022 / 0.005 mm, new body_core_black contacts 61 (v9c axis 175, repo axis 220).
+  common.py now [0, -0.073, 0.997], 1.0 mm (next build). The viewer reads ROOT extras.contract_overrides first (rig.js:142):
+  patching only node extras changed NOTHING (pressed image 0 px diff) -> patch both (work/s30/v10a.glb = v9c + new axis
+  in both places, 1.2 mm). Void on v10a: press_btn_r1 revealed 0 (v9c 1), press_btn_l1 0 (holes 7 vs 3), but buttons_all
+  39 vs 26 -> TOTAL 63 > 51 FAILS. Evidence: media/dualsense3d/v10/l1r1_axis_v9c_vs_v10a.jpg (void-test close-ups).
+- Evidence integrity (item 3): CONFIRMED the s29 bug: s29 below_v9d2.log + film.log say "3D ready: 150071" = v9c (v9d2 is
+  143175 glb tris) -> media/dualsense3d/v9d/{floor_below.jpg, v9d_triggers_grey.mp4} (and probably spike_web.jpg, from
+  st_v9d2 via a path) show v9c, NOT v9d2. FIX: widget.resolve() now fails CLOSED (a DUALSENSE3D_MODEL name not in the
+  model folder -> no model, no "3D ready" line). work/s30/evid.sh CAND TAG LOG -- cmd: links _v10_TAG.glb, runs, checks the
+  single "3D ready: N" != installed 150071 (SAME_GEOM_OK=1 for extras-only candidates), removes the link. tricount.py =
+  glb tris (viewer adds ~7500 runtime tris).
+- NEXT: owner picks the L2/R2 option. L1/R1: shrink the buttons_all reveal (try 1.0 mm on the new axis, or a 10-15 deg
+  axis) with evid.sh + void until TOTAL <= 51, then one FULL build (common.py) and the §E gates; §F deliverables after install.
+
+
+**32.17 cont. (s31, owner option a).** Back plate 100 % original; the paddle gets ONE smooth relief
+(`closure._paddle_relief`, config `polish.bay.paddle_relief`): exact boolean with a cutter = the static surfaces ahead of
+the paddle rotated back over the full sweep (24 deg + pad) + 0.3 mm, smin rim blend 1.2 mm, 0.6 mm edge dip, cut faces
+in the paddle material, r >= 6 mm (top edge = a cylinder about the hinge). Required depth is large by nature (the plate
+sits 0.11 mm behind the paddle, 23 deg at r 18 mm = 7.2 mm of arc): 7.5 mm arc at the tip. The owner's R1 "clipping":
+0 R1 pixels inside any shell (rest, v9c pressed, v10a pressed); v9c's 32-deg-down press slides the bumper's lower edge
+over the trigger top (paddle -266 px, 0.063 mm apart, no crossing) and widens the dark slot (+188 px); the inward axis
+uncovers the trigger top instead (+975 px). Not installed in s31 (cap); build 1/3 running, see PROGRESS s31.
+
 ## 70. Windows phase, day 1: setup, platform check, first Windows bugs (owner's PC, Windows 10, 2026-12-13)
 PC: Windows 10 Pro 22H2 (build 19045), AMD64, 32 GB; two 1920×1080 screens at 100 % (144 Hz G2411P, 60 Hz Dell
 P2219H); Python 3.12.16, PySide6/Qt 6.12.1, Qt WebEngine importable. Portuguese Windows (device names below).
@@ -3446,6 +3521,82 @@ guard, UTF-8 output, the graceful stop wait, the 48 kHz audio check. Provably un
 audio device order, the 4K restart (execv), the Mac's mic / game-folder / table texts. Changed on the Mac on purpose
 (owner): SDL bundled first (verify on the Mac), shortcut text ⌘, Cross/Circle words, the watchdog, the Windows
 columns' "to be measured".
+
+## 72. Hands-on tests say when you're doing it wrong (owner, 2026-12-13, from the Windows PC)
+"Human error cannot precisely send to the same corner, and the test doesn't say if a stick went the wrong way."
+Audit of every hands-on test. Already fine:
+- centre from flicks (per-stick counts);
+- range calibration (labelled "2 of 4 circles");
+- drift check and steadiness ("moved → retest");
+- trigger range (says "only reached X of 255");
+- touchpad (coverage);
+- Checkup (live coverage, missing buttons by name);
+- Buttons page (untested stay dim).
+Fixed:
+- **Corner wizard** (`calibrate_card`): each stick is judged on its own.
+  - A flick counts once that stick passes 60 % of its travel in a wide 135° wedge around the named corner
+    (`flick_status`); the card shows "Left ✓ done · Right …".
+  - A stick that went elsewhere is named and asked again ("The right stick went to the bottom-right. Flick it to
+    the top-left (it doesn't have to be exact)").
+  - The wizard waits for the second stick ("Now the right stick too").
+  - It used to count ANY stick past 63 % in ANY direction.
+  - The firmware only needs each stick to spring back from four sides, so precision isn't required, but a missed
+    stick or a repeated side was silently accepted.
+- **Range check** (`sticks`): live "Left 64% · Right 88%" while circling, "Both sticks went all the way round. Press
+  Done." Under 90 % coverage the badge is "Range · retest" with "Not all the way round", not "worth a look" (which
+  read like a weak stick).
+- **Bounce test**: live "Tap Cross about 20 times. 12"; "Tap only one button" when it hears two.
+  - Verdict on the contact only (bounces, impossibly short presses), never on tapping exactly 20.
+  - Fewer than 10 taps = "not enough to judge", a retest (`diagnostics.buttons.chatter_summary`, `MIN_TAPS`).
+- **Motor check** (Triggers): a trigger pressed past 40 during the hands-off check → "Motor · retest", "L2 was
+  pressed during the check".
+- **Haptics check**: resting vibration over 15 mg (held or moving; a table reads ~3) → "retest", "The controller
+  wasn't still".
+Tests: `tests/test_hands_on_feedback.py` (9). To confirm on hardware (Windows PC, 7B): TOUCH_LIMIT 40 and
+REST_MAX_MG 15 against real readings.
+
+## 73. Minimal top, plain background, no hint text, clean theme switch (owner, 2026-12-13)
+- **Sound when switching light/dark** crackled. Restyling every widget held Python for ~50 ms, and the audio
+  callback (Python, latency "low" ≈ 10–20 ms) underran. Two fixes:
+  - `sound/mixer.LATENCY_S = 0.08`: it rides out such a stall, and a click is still instant to the ear.
+  - `MainWindow.toggle_theme` restyles 30 ms after the click, so the click's sound starts cleanly first; the
+    settings write happens after the visible change.
+- **Background**: the blue light pools (haze) and the dust are removed. Only the flowing lines stay, in neutral ink.
+  The Overview orbit's blue glow and dot are neutral too. Cheaper as well: no haze image, no 120 dots.
+- **Navigation**: the section bar is replaced by one dropdown (`ui/page_menu.py`).
+  - A glass pill at the top centre ("STICKS ⌄") opens a list of every page, with Help and Settings after a
+    hairline.
+  - The top right keeps only light/dark.
+  - Same API as the old bar, so L1/R1 (sections only), Ctrl/⌘ 1–8 and `go()` are unchanged.
+  - Input in the list: mouse; keyboard (Up/Down/Enter/Esc); controller (Options opens, D-pad moves, Cross opens a
+    page, Circle closes).
+  - An open list takes the controller on every page, even Buttons.
+- **Bottom-left hint text removed** ("reads too AI"). Its content moved to where it's needed:
+  - tooltips on Check drift / Check actuators / Check motors / Check motion;
+  - the Buttons counter starts as "PRESS EVERY BUTTON ONCE";
+  - the FAQ gets "Are there keyboard shortcuts?";
+  - the controller-navigation answer is updated;
+  - Ctrl/⌘M is in the Sounds row;
+  - "works alongside Steam…" was already an FAQ.
+  Passing messages (History's "Saved …") use the soft pill at the bottom centre (`MainWindow.toast`). The page
+  `hint` labels still exist (tests and tools read them); the window just doesn't show them.
+Tests: `tests/test_page_menu.py` (6). `test_sizes` is updated (the narrow window keeps full page names now).
+Screenshots: `<local media folder>/ux-fixes/menu/`.
+
+## 74. Sticks centred; menu without the dot; centring tool (owner, 2026-12-13)
+- Sticks:
+  - The dials sat high: a 190 px slot under them was reserved for the instruction/flow card even at rest.
+  - Now the slot is one line (52 px) at rest and is mirrored by a spacer above (`top_pad`, + the chip row), so the
+    dial itself sits in the vertical middle and is bigger.
+  - When a flow card opens, slot and spacer grow together (animated with motion on), so the dials shrink in place.
+    On short windows the spacer gives way first (DIALS_MIN 300).
+  - Sized from the visible (viewport) height via an event filter, since the page's own height can exceed it.
+  - Result chips still never move the dials.
+- Menu: the current-page dot is removed; the highlight alone marks it.
+- `tools/centre_check.py`: the content centre vs the page centre, every page × sizes. Before this round it flagged
+  Sticks (+98 px at 930×600), Touch & motion (−40), Buttons (−36), and Help/Settings top-aligned on big screens.
+- Tests updated: `test_fix_sticks_round` checks centred + "only shrinks, never pushed down"; one-place-for-the-
+  instruction is now measured relative to the dials.
 
 ## 75. Windows 10, USB parity (checklist 7B, owner's controller, 2026-12-13)
 (§72 is the Mac session's hands-on feedback fixes.) Owner's white CFI-ZCT1W on the cable, Steam and DSX fully

@@ -79,10 +79,17 @@ QA = (
      "A single line appears at the top only when something gets worse."),
     ("Can I use the app with the controller?",
      "Yes. Here is how:\n\n"
-     "1. L1 and R1 change page.\n"
-     "2. The D-pad moves between buttons. The sticks never do, so testing them can't move the focus.\n"
-     "3. Cross presses, Circle goes back.\n\n"
+     "1. L1 and R1 change page. On the Buttons page, hold them for a second.\n"
+     "2. Options opens the page list; the D-pad moves in it.\n"
+     "3. The D-pad moves between buttons. The sticks never move anything.\n"
+     "4. Cross presses, Circle goes back.\n\n"
      "It pauses while a test needs your buttons, like the Buttons page or the Checkup."),
+    ("Are there keyboard shortcuts?",
+     "Yes.\n\n"
+     "1. Ctrl+1 to Ctrl+8 open the pages (⌘ on a Mac).\n"
+     "2. Ctrl+, opens Settings.\n"
+     "3. Ctrl+M turns all sound off or on.\n"
+     "4. Esc closes the page list or a note, and cancels a running calibration."),
     ("Does the controller's speaker work over Bluetooth?",
      "Over USB, fully.\n\n"
      "Over Bluetooth the controller can play sound sent in its own format. On a Mac it came through clearly "

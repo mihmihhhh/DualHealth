@@ -46,7 +46,14 @@ class HoldHint(QWidget):
         """Released too early (a test tap) or just arrived: say how, then fade."""
         self.progress = 0.0
         self._appear(f"Hold {side.upper()} to go to {target}")
-        self._linger.start()
+        self._linger.start(LINGER_MS)
+
+    def show_text(self, text: str, linger_ms: int = 4000) -> None:
+        """Any short one-off message in the same soft pill (e.g. History's "Saved my-report.html"): the bottom-left
+        hint column is gone (owner, 2026-12-13), so passing news lives here."""
+        self.progress = 0.0
+        self._appear(text)
+        self._linger.start(linger_ms)
 
     def dismiss(self) -> None:
         self._linger.stop()

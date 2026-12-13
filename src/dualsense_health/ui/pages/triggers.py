@@ -31,6 +31,7 @@ from .haptics import RESULT_WORDS, StatusFlash
 EFFECT_NAMES = {0: "none", 1: "resistance", 2: "gun trigger", 3: "vibration"}
 VERDICT_LABELS = RESULT_WORDS  # good · worth a look · needs attention, the same words on every page (P2-11)
 STEP_TIMEOUT_S = 0.6
+TOUCH_LIMIT = 40  # trigger value above this during the hands-off motor check = a finger was on it: retest
 
 # Custom editor: mode → list of (label, min, max, default)
 CUSTOM = {
@@ -212,6 +213,7 @@ class TriggersPage(QWidget):
         self.sliders: list[tuple[QSlider, QLabel, str]] = []
 
         self.motor_btn = Pill("Check motors")
+        self.motor_btn.setToolTip("Runs by itself: hands off the triggers.")
         self.range_btn = Pill("Check range")
         self.range_btn.setObjectName("secondary")
         self.more = menu_pill("More", [("Custom effect…", self.toggle_custom),
@@ -420,6 +422,7 @@ class TriggersPage(QWidget):
         self._saved_output = self.hub.output
         self._zone_idx = 0
         self._steps = {"l2": [], "r2": []}
+        self._touched: set[str] = set()  # triggers pressed during this hands-off test (the arm is then pushed by hand)
         self._begin_zone()
         self.motor_timer.start(10)
 
@@ -438,6 +441,9 @@ class TriggersPage(QWidget):
             for side, fb in (("l2", s.left_trigger_fb), ("r2", s.right_trigger_fb)):
                 if self._settled[side] is None and fb.effect == 1 and reached(zone, fb.stop):
                     self._settled[side] = elapsed
+            for side, value in (("l2", s.l2), ("r2", s.r2)):
+                if value > TOUCH_LIMIT:
+                    self._touched.add(side)
         done = all(v is not None for v in self._settled.values())
         if not done and elapsed < STEP_TIMEOUT_S:
             return
@@ -450,6 +456,18 @@ class TriggersPage(QWidget):
         self.motor_timer.stop()
         self.hub.send(self._saved_output)
         reasons = []
+        if self._touched:  # a finger on the trigger moves the arm: the result says nothing about the motor
+            for side in ("l2", "r2"):
+                u = self.ui[side]
+                verdict_badge(u["mverdict"], "watch", "Motor · retest")
+                u["mdetail"].setText("")
+                u["mverdict"].setToolTip("")
+            names = " and ".join(sorted(x.upper() for x in self._touched))
+            self._say(f"{names} was pressed during the check, so it can't judge the motors. Hands off the triggers "
+                      "and check again.")
+            self.motor_btn.setEnabled(True)
+            self.range_btn.setEnabled(True)
+            return
         for side in ("l2", "r2"):
             r = analyse_motor(side.upper(), self._steps[side])
             u = self.ui[side]

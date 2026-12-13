@@ -784,9 +784,12 @@ class HistoryPage(QWidget):
             self.hint.setText(self._default_hint())
 
     def _flash(self, text: str, seconds: float = 8.0) -> None:
-        self.hint.setText(text)
+        self.hint.setText(text)  # kept as a record (tests, tools); the person sees it in the soft pill
         self._note_until = time.monotonic() + seconds
         QTimer.singleShot(int(seconds * 1000) + 50, self._update_hint)
+        win = self.window()
+        if hasattr(win, "toast"):
+            win.toast(text.replace("\n", " "), min(seconds, 6.0))
 
     def export(self) -> None:
         s = self.summary

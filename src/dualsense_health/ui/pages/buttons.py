@@ -91,7 +91,9 @@ class ButtonsPage(QWidget):
 
     def _update_progress(self) -> None:
         done = len(self._seen)
-        text = f"{done} / {len(BUTTONS)} TESTED" if done < len(BUTTONS) else "ALL 19 WORK"
+        # nothing pressed yet: the counter itself says what to do (the bottom-left hint is gone, owner 2026-12-13)
+        text = ("PRESS EVERY BUTTON ONCE" if done == 0 else f"{done} / {len(BUTTONS)} TESTED" if done < len(BUTTONS)
+                else "ALL 19 WORK")
         if self.count.text() != text:
             self.count.setText(text)
         left = [name for key, name in BUTTONS if key not in self._seen]
@@ -110,6 +112,18 @@ class ButtonsPage(QWidget):
             if st.presses and key in NAMES:
                 self._seen.add(key)
         self._update_progress()
+        if self._bounce is not None:  # live: which button it hears and how many taps, so a wrong button shows at once
+            stats = {k: v for k, v in self._bounce.snapshot().items() if v.presses}
+            if not stats:
+                return
+            key = max(stats, key=lambda k: stats[k].presses)
+            name = WORDS.get(key, NAMES.get(key, key))
+            others = [k for k in stats if k != key and stats[k].presses >= 2]
+            if others:
+                other = WORDS.get(others[0], NAMES.get(others[0], others[0]))
+                self._say(f"Tap only one button: it hears {name} and {other}.")
+            else:
+                self._say(f"Tap {name} about {CHATTER_TAPS} times.   {stats[key].presses}")
 
     def on_state(self, s: ControllerState) -> None:
         if not self.isVisible():
