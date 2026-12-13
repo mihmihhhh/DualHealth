@@ -156,3 +156,19 @@ def test_compare_table_highlights_this_computer_and_connection(d, monkeypatch):
         monkeypatch.setattr(sys, "platform", "darwin")
     speaker = next(r for r in cc.ROWS if r[0].startswith("Speaker"))
     assert speaker[2] == "speaker: tested once", "Mac Bluetooth speaker: honest about how little it's been tested"
+
+
+def test_sticks_never_navigate(d):
+    """Owner, 2026-12-13: moving the left stick (testing it on Sticks, or just resting a thumb) walked the focus
+    around the app. Only the D-pad moves the focus now."""
+    w = d.window
+    w.pages[0].checkup_btn.setFocus()
+    before = d.app.focusWidget()
+    page = w.current_page_name()
+    for x, y in ((-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)):
+        for side in ("left", "right"):
+            d.sim.move_stick(side, x, y)
+            d.pump(0.6)  # long enough for a held direction to repeat, if sticks still navigated
+            d.sim.release_stick(side)
+            d.pump(0.1)
+    assert d.app.focusWidget() is before and w.current_page_name() == page
