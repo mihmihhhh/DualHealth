@@ -17,14 +17,24 @@ from pathlib import Path
 def _parse(path: Path) -> dict | None:
     """The file's object; None when there is no file; _UNUSABLE when there is one but it isn't a JSON object."""
     try:
-        text = path.read_text(encoding="utf-8-sig")  # UTF-8 on every system; a Notepad edit may add a BOM (§71)
+        raw = path.read_bytes()
     except OSError:
         return None
     try:
-        data = json.loads(text)
-    except ValueError:
+        data = json.loads(_decode(raw))
+    except ValueError:  # includes a file that is neither UTF-8 nor cp1252: kept aside like any damaged file
         data = None
     return data if isinstance(data, dict) else _UNUSABLE
+
+
+def _decode(raw: bytes) -> str:
+    """UTF-8 on every system (a Notepad edit may add a BOM, §71). A hand edit saved as Notepad's "ANSI" (cp1252, e.g.
+    a nickname "João") used to crash the app at start (§75): read it the old Windows way rather than lose the edit;
+    the next save writes UTF-8. Raises UnicodeDecodeError (a ValueError) when it is neither."""
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252")
 
 
 _UNUSABLE: dict = {}  # identity marker: "there is a file, but it isn't a JSON object"

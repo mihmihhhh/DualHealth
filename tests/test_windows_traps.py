@@ -646,3 +646,49 @@ def test_the_packaged_app_carries_opus_and_its_licence():
     shipped = {Path(src).name: dest for src, dest in ns["package_files"]()}
     assert shipped["libopus-0.dll"].replace("\\", "/") == "dualsense_health/native"
     assert "LICENSE-opus.txt" in shipped
+
+
+# ------------------------------------------------------------------------------------------ hand-edited files (§75)
+@pytest.mark.parametrize("raw, expected", [
+    ('{"nick": "Comando do João"}'.encode("cp1252"), {"nick": "Comando do João"}),  # Notepad "ANSI"
+    ("﻿" + '{"nick": "Ação ✓"}', {"nick": "Ação ✓"}),  # UTF-8 with BOM
+    ('{"nick": "Ação"}'.encode(), {"nick": "Ação"}),
+])
+def test_hand_edited_json_in_any_notepad_encoding_opens_as_written(tmp_path, raw, expected):
+    """An ANSI file crashed the app and the tracker at start (UnicodeDecodeError escaped read_dict)."""
+    from dualsense_health.storage import jsonfile
+
+    p = tmp_path / "controllers.json"
+    p.write_bytes(raw.encode("utf-8") if isinstance(raw, str) else raw)
+    assert jsonfile.read_dict(p) == expected
+    jsonfile.write_dict(p, jsonfile.read_dict(p))
+    assert json_utf8(p) == expected  # saved back as UTF-8
+
+
+def json_utf8(p):
+    import json
+
+    return json.loads(p.read_bytes().decode("utf-8"))
+
+
+@pytest.mark.parametrize("raw", [b"\x81\x8d\x8f\x90\x9d" * 10, b"\xff\xfe{\x00}\x00", b'{"half": "wri', b"\x00" * 64])
+def test_unreadable_json_is_kept_aside_and_the_backup_used(tmp_path, raw):
+    """Bytes that are neither UTF-8 nor cp1252, UTF-16 from Notepad, a torn write, zeros: never a crash."""
+    from dualsense_health.storage import jsonfile
+
+    p = tmp_path / "settings.json"
+    jsonfile.write_dict(p, {"theme": "light"})  # also writes the .bak
+    p.write_bytes(raw)
+    assert jsonfile.read_dict(p) == {"theme": "light"}
+    assert list(tmp_path.glob("settings.json.corrupt-*"))
+
+
+def test_settings_and_notices_survive_an_ansi_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    from dualsense_health.health import notices
+    from dualsense_health.monitor import settings
+
+    (tmp_path / "settings.json").write_bytes('{"background_tracking": false, "x": "ç"}'.encode("cp1252"))
+    (tmp_path / "notices.json").write_bytes('{"k": "ã"}'.encode("cp1252"))
+    assert settings.load()["background_tracking"] is False
+    assert notices._load() == {"k": "ã"}

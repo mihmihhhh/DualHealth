@@ -114,7 +114,9 @@ def _file() -> Path:
 
 def _load() -> dict:
     try:
-        data = json.loads(_file().read_text(encoding="utf-8-sig"))
+        from ..storage.jsonfile import _decode
+
+        data = json.loads(_decode(_file().read_bytes()))
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
