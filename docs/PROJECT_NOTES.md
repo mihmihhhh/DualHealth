@@ -3975,3 +3975,27 @@ centre wizard (0x82 centre steps) stays on the cable: not tried over Bluetooth. 
 "darwin" after trying it on its slower link. Traps in test_bt_polish_traps.py. Open: does a temporary range survive
 plugging the cable in (so Keep can follow without redoing it)? Not tested.
 
+
+## 82. A gaming evening over Bluetooth, L1, and the known-issues record (Windows, 2026-12-13)
+
+**eFootball, 3 matches, tracker over Bluetooth (session 27).** Everything was recorded: triggers reached 255, the left
+stick reached the edge, no spikes, battery went from 60 to 40 % (History estimates ~6.5 h a charge). Match 1 lost up
+to 4 %/min (~3,000 reports): the PC's Bluetooth was busy (Discord voice). Matches 2 and 3 lost 96 and 192.
+History's 30-day verdict: **L1 bad** (13 bounces in 627 presses, 13 impossibly short), R2 and Cross watch, and 10
+hard knocks (watch).
+
+**Is L1 really worn?** A light-guided stress test (white ready, blue tap, red hands off, green next) took 89 L1 taps
+and found 1 re-press at 1.2 ms plus one 5.0 ms blip, with 0 reports lost. R1 as a control: 112 taps, 0 bounces.
+Mild early wear, confirmed. Not a false alarm. Remember that at ~690 reports/s, Windows Bluetooth sees sub-5 ms blips
+that the Mac's ~66/s cannot (§81). "Impossibly short" counts depend on the report rate.
+
+**The owner's two ideas, built as shared logic (no UI yet: the Mac UI session's; hand-over in
+docs/notes-incoming/known_issues_and_light_cues.md):**
+- *Known issues* (`health/issues.py`, tables `issues` and `issue_log`, additive). It is a per-controller, dated
+  record fed by tracking (hourly, off the reading thread), Checkup, the internal check and every page test. One key
+  per problem across sources: play notices, the bounce test confirms, a clean test or a kept calibration resolves.
+  Once resolved, an issue reopens only on evidence after the fix. Retests are never recorded. 22 core tests and 8
+  real-page tests in the simulated app.
+- *Light-bar cues* (`diagnostics/light_cues.py`). They are optional (off by default) and offered only on a
+  controller whose light bar a person confirmed in Sound & light (a later No locks them again). They are never used
+  in the internal check. The light is always put back afterwards.
