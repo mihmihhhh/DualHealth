@@ -293,7 +293,7 @@ Do it on **Windows 10 first** (the owner's PC), then Windows 11.
 - [x] BT speaker (standard 0x39 first). (§81: heard; 89 reports, 0 late) **Never run the GREEN variant of `tools/bt_speaker_light.py`** (it jammed
   the controller until the reset hole, §51).
 - [x] Classic rumble latch: does the app leave the pad latched? (§81: no; a crash buzzes ~5 s)
-- [ ] Range calibration over BT (new).
+- [x] Range calibration over BT (new). (§81: works, temporary; Undo restores all 12 values; Keep still needs the cable)
 
 **D. Background**
 - [x] Enable tracking. (Fixed: the switch's tracker had a black console window; closing it killed it, §81.)
