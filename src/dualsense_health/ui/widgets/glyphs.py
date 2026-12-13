@@ -331,7 +331,7 @@ class OrbitView(QWidget):
         c = QPointF(self.width() / 2, self.height() / 2)
         rad = min(self.width(), self.height() * 1.6) * 0.36
         breathe = 0.5 + 0.5 * math.sin((time.monotonic() - self._t0) * 1.4)
-        glow(p, c, rad * 0.5, theme.ACCENT if self.live else theme.MUTED, 0.10 + 0.06 * breathe)
+        glow(p, c, rad * 0.5, theme.MUTED, 0.06 + 0.04 * breathe)  # neutral: no blue glow (owner, 2026-12-13)
         p.save()
         p.translate(c)
         p.rotate(math.degrees(self.roll))
@@ -345,9 +345,9 @@ class OrbitView(QWidget):
         # a satellite point riding the main orbit
         ang = (time.monotonic() - self._t0) * 0.6
         sat = QPointF(math.cos(ang) * rad, math.sin(ang) * rad * squash)
-        glow(p, sat, 10, theme.ACCENT, 0.6)
+        glow(p, sat, 10, theme.TEXT, 0.35)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(theme.ACCENT))
+        p.setBrush(QColor(theme.TEXT))
         p.drawEllipse(sat, 2.4, 2.4)
         p.restore()
         p.setPen(Qt.PenStyle.NoPen)

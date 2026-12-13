@@ -35,10 +35,11 @@ from ..storage import registry
 from . import theme
 from .ambient import AmbientStage
 from .brand import APP_NAME, BrandMark
-from .design import FadeStack, RoundButton, TextNav, fade_in
+from .design import FadeStack, RoundButton, fade_in
 from .hub import ControllerHub
 from .notice import NoticeBar, NoticeWatcher
 from .offline import OFFLINE_GRACE_MS, VEIL_WAIT_MS, OfflineVeil
+from .page_menu import MenuPanel, PageMenu
 from .pages.audio_lights import AudioLightsPage
 from .pages.buttons import ButtonsPage
 from .pages.dashboard import DashboardPage
@@ -171,7 +172,9 @@ class MainWindow(QMainWindow):
         self.brand_w = brand_w
         top.addWidget(brand_w, 0, Qt.AlignmentFlag.AlignTop)
         top.addStretch(1)
-        self.nav = TextNav([p for p in PAGES if p not in CORNER])
+        # one dropdown instead of the section bar (owner, 2026-12-13: "more minimal initial screen"); Help and
+        # Settings live in it too, so the top right keeps only light/dark
+        self.nav = PageMenu([p for p in PAGES if p not in CORNER], list(CORNER))
         self.nav.changed.connect(self.show_page)
         top.addWidget(self.nav, 0, Qt.AlignmentFlag.AlignTop)
         top.addStretch(1)
@@ -182,12 +185,6 @@ class MainWindow(QMainWindow):
         right.setContentsMargins(0, 0, 0, 0)  # the round buttons line up with the glass nav
         right.setSpacing(10)
         right.addStretch(1)
-        for name, icon in (("Help", "help"), ("Settings", "settings")):
-            b = RoundButton(icon, name)
-            b.setCheckable(True)
-            b.clicked.connect(lambda _c=False, n=name: self.go(n))
-            self.corner_btns[name] = b
-            right.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
         right.addWidget(self.theme_btn, 0, Qt.AlignmentFlag.AlignTop)
         right_w = QWidget()
         right_w.setLayout(right)
@@ -232,7 +229,12 @@ class MainWindow(QMainWindow):
         bottom.addStretch(1)
         bottom.addWidget(self.actions, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignRight)
         root.addLayout(bottom)
+        # no bottom-left hint text any more (owner, 2026-12-13: "it reads too AI"): what it said now lives where it
+        # is needed (tooltips on the actions, the test's own instruction, Help ▸ Questions); passing messages use
+        # the soft pill at the bottom centre (self.toast)
+        self.hints.hide()
         self.setCentralWidget(stage)
+        self.menu_panel = MenuPanel(self.nav, stage)
 
         for i in range(min(len(PAGES), 9)):
             QShortcut(f"Ctrl+{i + 1}", self, activated=lambda i=i: self.nav.select(i))
@@ -256,6 +258,7 @@ class MainWindow(QMainWindow):
         from .hold_hint import HoldHint
 
         self.hold_hint = HoldHint(stage)  # "hold R1 to go to …" on the Buttons page (owner, 2026-12-13)
+        self.toast_pill = HoldHint(stage)  # passing messages (export saved, …) in the same soft pill
         self.register = RegisterSheet(stage)  # first connection of a controller: optional registration (§23, §41)
         self.register.done.connect(self._after_register)
         self.hub.connected.connect(lambda _i: self._set_offline(False))
@@ -308,6 +311,10 @@ class MainWindow(QMainWindow):
     def current_page_name(self) -> str:
         return PAGES[self.stack.currentIndex()]
 
+    def toast(self, text: str, seconds: float = 4.0) -> None:
+        """A passing message, bottom centre, fades by itself."""
+        self.toast_pill.show_text(text, int(seconds * 1000))
+
     def neighbour(self, delta: int) -> str:
         """The section name L1 (-1) / R1 (+1) would open from here, for the hold cue on Buttons."""
         count = len(self.nav.items)
@@ -324,6 +331,9 @@ class MainWindow(QMainWindow):
     def _escape(self) -> None:
         """Esc: cancel a running calibration on the page in front (UX audit P2-8), otherwise close the health note."""
         page = self.pages[self.stack.currentIndex()] if self.stack.currentIndex() < len(self.pages) else None
+        if self.nav.is_open():
+            self.menu_panel.close_menu()
+            return
         for card in (getattr(page, "calibrate", None), getattr(page, "range_fix", None)):
             if card is not None and card.isVisible() and card.cancellable():
                 card.cancel()
@@ -558,12 +568,19 @@ class MainWindow(QMainWindow):
             self.toggle_theme()
 
     def toggle_theme(self) -> None:
+        """The restyle runs one event-loop turn after the click, so the click's own sound has already started
+        cleanly in the audio buffer before every widget is repolished (the stall that made it crackle)."""
         mode = "dark" if theme.MODE == "light" else "light"
-        theme.save_mode(mode)
+        QTimer.singleShot(30, lambda: self._apply_theme(mode))
+
+    def _apply_theme(self, mode: str) -> None:
+        if mode == theme.MODE:
+            return
         theme.apply(QApplication.instance(), mode)
         for w in self.findChildren(QWidget):
             w.update()
         self.update()
+        theme.save_mode(mode)  # the settings write (fsync) after the visible change, not before it
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self.sound.shutdown()

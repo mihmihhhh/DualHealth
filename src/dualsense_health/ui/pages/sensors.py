@@ -114,6 +114,7 @@ class SensorsPage(QWidget):
         self.jitter_btn = Pill("Check steadiness")
         self.jitter_btn.setObjectName("secondary")
         self.motion_btn = Pill("Check motion")
+        self.motion_btn.setToolTip("Controller flat on a table, hands off.")
         self.actions = actions_bar(clear, self.jitter_btn, self.motion_btn)
         self.hint = hint("Paint the whole pad with one finger.\nCheck motion: controller flat, hands off.")
 

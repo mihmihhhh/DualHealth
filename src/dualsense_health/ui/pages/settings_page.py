@@ -317,7 +317,7 @@ class SettingsPage(QWidget):
         left.addStretch(1)
 
         right.addWidget(_heading("Sound"))
-        right.addWidget(SettingRow("Sounds", "Soft ticks and chimes as you move around. Quiet by design.",
+        right.addWidget(SettingRow("Sounds", "Soft ticks and chimes. Ctrl+M (⌘M on a Mac) mutes all sound.",
                                    self.sounds))
         right.addWidget(SettingRow("Music", "A slow ambient background. It fades out when the app isn't in front.",
                                    self.music))

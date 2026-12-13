@@ -5,14 +5,15 @@ from __future__ import annotations
 import math
 import time
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from ...diagnostics import cause as cz
 from ...diagnostics.sticks import analyse_circularity, analyse_rest
 from ...protocol.constants import Transport
 from ...protocol.input_report import ControllerState
-from ..design import Pill, fade_in
+from .. import theme
+from ..design import Pill, eased, fade_in, run
 from ..hub import ControllerHub
 from ..widgets.stick_plot import StickPlot
 from .calibrate_card import CalibrateCard
@@ -23,13 +24,18 @@ from .range_card import RangeCard
 REST_SECONDS = 10  # PROJECT_NOTES §8
 # the shared result words (UX audit P2-11/12/13); the detail sentence says what exactly (tooltip, status line)
 DRIFT_LABELS = {"good": "Drift · good", "watch": "Drift · worth a look", "bad": "Drift · needs attention"}
+COVER_MIN = 90  # % of the edge a range check must cover to judge the stick (below: "retest", never "weak")
+COVER_DONE = 95  # % at which the live line says both sticks are done
 RANGE_LABELS = {"good": "Range · good", "watch": "Range · worth a look", "bad": "Range · needs attention"}
 SLOT_H = 190  # px reserved under the dials for the instruction and the flow card: the dials never move (P2-2)
 SLOT_COMPACT = 166  # the same on a short window (page under ~520 px), where the card is tighter
+IDLE_SLOT = 52  # the slot with no card open: just the instruction line
+DIALS_MIN = 300  # dial (250) + its chip row + spacing: the least the dials get before the top spacer shrinks
 CHIP_H = 26  # the two result chips under each dial, reserved for the same reason
 NEEDS_USB = "needs the USB cable"
 FLOW_BUSY = "Finish or cancel the calibration first."
-REST_TIP = "Measures how far each stick rests from the centre and how much it wobbles, for 10 seconds."
+REST_TIP = ("Measures how far each stick rests from the centre and how much it wobbles, for 10 seconds. Put the "
+            "controller down, thumbs off. A ±1 flicker at rest is normal.")
 RANGE_TIP = "Circle both sticks along their edge to see whether each one reaches the full range."
 
 
@@ -52,6 +58,12 @@ class SticksPage(QWidget):
         self.status = label("", "instruction")
         self.status.setVisible(False)
         self.say = OneOff(self.status)
+        # a spacer above the dials as tall as the instruction/card slot below them, so the dials sit in the true
+        # middle of the page (owner, 2026-12-13: "the joysticks aren't centred") while the slot still keeps them
+        # from moving when a card opens. Shrinks first on short windows (resizeEvent).
+        self.top_pad = QWidget()
+        self.top_pad.setFixedHeight(0)  # sized from the visible height (_fit_top_pad)
+        lay.addWidget(self.top_pad)
         lay.addStretch(1)
 
         plots = QHBoxLayout()
@@ -92,8 +104,11 @@ class SticksPage(QWidget):
         # guided fixes appear here, one at a time, in a slot of fixed height
         self.calibrate = CalibrateCard(hub)
         self.range_fix = RangeCard(hub)
+        for card in (self.calibrate, self.range_fix):
+            card.installEventFilter(self)  # open/close → the slot and its mirror spacer glide (_fit_top_pad)
+        self._slot_anim = eased(self, self._set_slot, theme.DURATION)
         self.slot = QWidget()
-        self.slot.setFixedHeight(SLOT_H)
+        self.slot.setFixedHeight(IDLE_SLOT)
         slot_lay = QHBoxLayout(self.slot)
         slot_lay.setContentsMargins(0, 0, 0, 0)
         inner = QWidget()  # no wider than a comfortable measure; the two stretches keep it centred
@@ -110,7 +125,7 @@ class SticksPage(QWidget):
         slot_lay.addWidget(inner, 100)
         slot_lay.addStretch(1)
         lay.addWidget(self.slot)
-        lay.addStretch(2)  # a little more room below than above: the group sits a touch above the middle
+        lay.addStretch(1)
 
         self.rest_btn = Pill("Check drift")
         self.circ_btn = Pill("Check range")
@@ -208,11 +223,49 @@ class SticksPage(QWidget):
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
-        compact = self.height() < 520
-        self.slot.setFixedHeight(SLOT_COMPACT if compact else SLOT_H)
+        view = self.parentWidget()
+        compact = (view.height() if view is not None else self.height()) < 520
+        self._compact = compact
         self.layout().setSpacing(2 if compact else 8)  # every pixel counts above the bottom bar
         for card in (self.calibrate, self.range_fix):
             card.set_compact(compact)
+        self._fit_top_pad()
+
+    def _slot_target(self) -> int:
+        open_card = any(not c.isHidden() for c in (self.calibrate, self.range_fix))
+        if not open_card:
+            return IDLE_SLOT
+        return SLOT_COMPACT if getattr(self, "_compact", False) else SLOT_H
+
+    def _fit_top_pad(self, animate: bool = False) -> None:
+        """The dials sit in the true vertical middle (owner, 2026-12-13): the slot under them (instruction line, or
+        a flow card) is mirrored by a spacer above. With no card open the slot is one line, so the dials are big;
+        when a card opens both grow together, so the dials shrink a little IN PLACE (their centre never moves,
+        UX audit P2-2), animated rather than a jump. The spacer gives way first on short windows (the dials keep
+        DIALS_MIN). Sized from the VISIBLE height (the scroll viewport), not the page's own."""
+        target = self._slot_target()
+        if animate and not theme.REDUCED_MOTION and self.isVisible():
+            run(self._slot_anim, float(self.slot.height()), float(target))
+        else:
+            self._slot_anim.stop()
+            self._set_slot(target)
+
+    def _set_slot(self, h: float) -> None:
+        h = int(round(h))
+        view = self.parentWidget()
+        avail = view.height() if view is not None else self.height()
+        if self.slot.height() != h:
+            self.slot.setFixedHeight(h)
+        pad = max(0, min(h + CHIP_H + 8, avail - h - DIALS_MIN))  # + the chip row: the dial itself is centred
+        if self.top_pad.height() != pad:
+            self.top_pad.setFixedHeight(pad)
+
+    def eventFilter(self, obj, ev) -> bool:  # noqa: N802
+        if obj is self.parentWidget() and ev.type() == QEvent.Type.Resize:
+            self._fit_top_pad()
+        elif obj in (self.calibrate, self.range_fix) and ev.type() in (QEvent.Type.Show, QEvent.Type.Hide):
+            QTimer.singleShot(0, lambda: self._fit_top_pad(animate=True))  # a card opened or closed
+        return False
 
     def _on_connected(self, _info) -> None:
         self.say.clear()  # a one-off message from before the reconnect is stale
@@ -220,6 +273,11 @@ class SticksPage(QWidget):
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
+        view = self.parentWidget()
+        if view is not None and not getattr(self, "_watching_view", False):
+            self._watching_view = True
+            view.installEventFilter(self)  # the visible height decides the spacer (_fit_top_pad)
+        self._fit_top_pad()
         if self._stopped_msg:  # "You left" was written while away: show it now, then let it fade
             self.say.say(self._stopped_msg)
             self._stopped_msg = None
@@ -309,12 +367,24 @@ class SticksPage(QWidget):
 
     # ------------------------------------------------------------------------------------- live
     def on_state(self, s: ControllerState) -> None:
+        cover = {}
         for side, x, y, pressed in (("left", s.left_x, s.left_y, s.buttons.l3),
                                     ("right", s.right_x, s.right_y, s.buttons.r3)):
             self.cards[side]["plot"].set_pos(x, y, pressed)
             if self.mode == "circ":
                 self.points[side].append((x, y))
-                self.cards[side]["plot"].sector_radius = analyse_circularity(self.points[side]).sector_radius
+                r = analyse_circularity(self.points[side])
+                self.cards[side]["plot"].sector_radius = r.sector_radius
+                cover[side] = r.coverage_pct
+        if cover and time.monotonic() >= getattr(self, "_cover_said_at", 0.0) + 0.25:
+            # say how far round each stick has gone, live, so a half circle is noticed while circling, not after
+            # (owner, 2026-12-13: tests must tell you when you're not doing it right)
+            self._cover_said_at = time.monotonic()
+            if all(c >= COVER_DONE for c in cover.values()):
+                self.say.keep("Both sticks went all the way round. Press Done.")
+            else:
+                self.say.keep(f"Circle both sticks slowly along the edge.   Left {cover['left']:.0f}%  ·  "
+                              f"Right {cover['right']:.0f}%")
 
     # ------------------------------------------------------------------------------------- drift
     def start_rest(self) -> None:
@@ -409,11 +479,16 @@ class SticksPage(QWidget):
         self._cards_enabled(True)
         self._sync_actions()
         self.say.keep("")
+        short = []
         for side in ("left", "right"):
             r = analyse_circularity(self.points[side])
             c = self.cards[side]
             c["plot"].sector_radius = r.sector_radius
-            verdict_badge(c["circ"], r.verdict.value, RANGE_LABELS[r.verdict.value])
+            if r.coverage_pct < COVER_MIN:  # not a weak stick: the circle wasn't finished
+                verdict_badge(c["circ"], "watch", "Range · retest")
+                short.append(f"{side} {r.coverage_pct:.0f}%")
+            else:
+                verdict_badge(c["circ"], r.verdict.value, RANGE_LABELS[r.verdict.value])
             weak = f", weakest near {r.weakest_angle_deg}°" if r.weakest_angle_deg is not None else ""
             diag = cz.for_range(side.capitalize(), r)
             detail = (f"Circularity error {r.error_pct:.1f}% · coverage {r.coverage_pct:.0f}% · "
@@ -421,6 +496,8 @@ class SticksPage(QWidget):
                       + (f"\n{diag.line()}" if diag.cause is not cz.Cause.NONE else ""))
             c["circ"].setToolTip(detail)
             c["circ_d"].setText(detail)
+        if short:
+            self.say.say(f"Not all the way round ({', '.join(short)}). Circle the whole edge, then press Done.")
 
     def clear(self) -> None:
         self.say.clear()
