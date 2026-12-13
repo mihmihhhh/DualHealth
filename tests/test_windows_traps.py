@@ -602,3 +602,47 @@ def test_a_wasapi_stream_starts_from_a_worker_thread():
     th.start()
     th.join(10)
     assert result == ["ok"]
+
+
+# ------------------------------------------------------------------------------------------ libopus (§74)
+OPUS_DLL_SHA256 = "e602e0f79080e988df0ab1c9ce2ec9c11325c3d808fbae3230ad1cfd4942acc4"
+
+
+def test_shipped_opus_dll_is_the_checked_one():
+    """native/libopus-0.dll is MSYS2's opus 1.6.1 build, unmodified: a changed file must be re-checked on purpose."""
+    import hashlib
+
+    from dualsense_health.haptics.bt_audio import NATIVE_DIR
+
+    dll = NATIVE_DIR / "libopus-0.dll"
+    assert hashlib.sha256(dll.read_bytes()).hexdigest() == OPUS_DLL_SHA256
+    assert (NATIVE_DIR / "LICENSE-opus.txt").read_text(encoding="utf-8").startswith("Copyright")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows DLL")
+def test_windows_finds_and_loads_the_shipped_opus():
+    import ctypes
+
+    from dualsense_health.haptics import bt_audio
+
+    assert bt_audio._opus_candidates("win32")[0].endswith("libopus-0.dll")
+    lib = bt_audio._libopus()
+    assert lib is not None
+    lib.opus_get_version_string.restype = ctypes.c_char_p
+    assert lib.opus_get_version_string().decode().startswith("libopus 1.6")
+
+
+def test_the_packaged_app_carries_opus_and_its_licence():
+    """The spec's package_files() (run here without PyInstaller) must take native/ along."""
+    import ast
+
+    text = (ROOT / "packaging" / "windows" / "DualHealth.spec").read_text(encoding="utf-8")
+    tree = ast.parse(text)
+    names = ("ROOT", "PKG", "MODELS_KEPT")
+    wanted = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "package_files"
+              or isinstance(n, ast.Assign) and any(getattr(x, "id", "") in names for x in n.targets)]
+    ns = {"Path": Path, "SPECPATH": str(ROOT / "packaging" / "windows")}
+    exec(compile(ast.Module(body=wanted, type_ignores=[]), "spec", "exec"), ns)  # noqa: S102 - our own spec file
+    shipped = {Path(src).name: dest for src, dest in ns["package_files"]()}
+    assert shipped["libopus-0.dll"].replace("\\", "/") == "dualsense_health/native"
+    assert "LICENSE-opus.txt" in shipped
