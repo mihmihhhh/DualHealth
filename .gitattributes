@@ -1,0 +1,29 @@
+# Same files on macOS and Windows (owner's PC: Windows 10, also 11).
+# Text is stored with LF and checked out with LF everywhere (Python, JSON, Markdown are fine with LF on Windows);
+# Windows-native scripts get CRLF so PowerShell and cmd behave.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary: never touched by line-ending or diff/merge logic
+*.glb binary
+*.blend binary
+*.bin binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.ttf binary
+*.otf binary
+*.wav binary
+*.mp3 binary
+*.ogg binary
+*.mp4 binary
+*.webm binary
+*.dsr binary
+*.sqlite binary
+*.dll binary
+*.dylib binary

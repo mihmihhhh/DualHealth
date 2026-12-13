@@ -32,3 +32,15 @@ reference/photos/
 # Owner's private device info (serial etc.)
 local/
 recordings/
+
+# Generated on each computer by tools/platform_check.py / tools/windows/setup.ps1 (local facts, not source)
+platform-check.json
+
+# Scratch / temp files the app and tools write next to data
+*.tmp
+*.corrupt-*
+
+# Packaging output (PyInstaller / installers)
+*.exe
+*.msi
+installer/Output/

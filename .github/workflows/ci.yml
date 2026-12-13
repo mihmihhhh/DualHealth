@@ -1,0 +1,75 @@
+# Tests on every push and pull request, so a change that breaks Windows (or the Mac) shows up straight away.
+#
+# GitHub has no Windows 10 / 11 desktop runners: windows-2022 (Server 2022, the Windows 10 generation) and
+# windows-2025 (Server 2025, the Windows 11 24H2 generation) are the closest. They cover the code, not the hardware:
+# the controller, Bluetooth, audio and games are tested on the owner's PC (docs/WINDOWS_HANDOVER.md, section 7).
+#
+# On push: lint + the fast tests (protocol, storage, tracker, diagnostics; about a minute) on both Windows versions.
+# By hand (Actions ▸ CI ▸ Run workflow): the full suite (25–55 min) on Windows and macOS.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Run the full test suite (slow) on Windows and macOS"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_QPA_PLATFORM: offscreen
+  DSH_SILENT: "1"
+  PYTHONUTF8: "1"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --only-dev
+      - run: uv run ruff check src
+
+  fast:
+    if: github.event_name != 'workflow_dispatch' || !inputs.full
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - name: Fast tests
+        run: >
+          uv run pytest -q -p no:cacheprovider
+          tests/test_input_report.py tests/test_output_report.py tests/test_feature.py
+          tests/test_monitor.py tests/test_history_safety.py tests/test_settings_persist.py
+          tests/test_recorder.py tests/test_diagnostics.py tests/test_other_pads.py tests/test_games_check.py
+
+  full:
+    if: github.event_name == 'workflow_dispatch' && inputs.full
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, macos-14]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - name: Full test suite
+        run: uv run pytest -q -p no:cacheprovider
