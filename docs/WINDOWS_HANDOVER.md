@@ -333,7 +333,9 @@ Do it on **Windows 10 first** (the owner's PC), then Windows 11.
 6. Windows wording + reduce motion (6.1.5–6).
 7. Packaging (6.2).
 8. Windows 11 pass of 7A–7G.
-9. Then, by choice: PS4, toasts.
+9. Then, by choice: PS4, toasts, and a **tray icon for the background tracker** (owner, 2026-12-13: "stays on
+   the taskbar with a little icon"; Open DualHealth / Pause tracking / battery). UI: design it with the Mac session
+   (menu-bar icon there). Costs the tracker Qt (~23 → ~60–80 MB).
 10. **Last of all: the Xbox translator** (owner, 2026-12-13): only after everything works, the UI is done
     (3D controller included) and Mac/Windows parity is proven. Needs a warning before installing the driver and a
     disclaimer first (§45–46).

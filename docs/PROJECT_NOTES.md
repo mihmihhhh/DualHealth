@@ -3813,3 +3813,16 @@ the Steam-open pass: checklist F.
 **Translator:** not built. Researched in §45/§46 (ViGEmBus is retired but still installs; `vgamepad` drives it);
 deferred by the owner until after the checklist. The FAQ now asks "Does it work with Steam Input, DSX or DS4Windows?
 Yes…" (side by side, not a replacement).
+
+### Background tracker on Windows: the black window (owner, 2026-12-13)
+After "Background tracking" was switched on, the tracker was gone twice with no log and no crash record. Cause: the
+switch started it DETACHED; from source, `.venv\Scripts\python.exe` is a launcher, and the real Python it starts got a
+NEW, visible console window ("…\.venv\Scripts\python.exe"). Closing that window kills the process outright (old
+flags: 1 visible window; repro below). Fix: `control.windows_flags()` = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP; the
+login start already used pythonw. Also new: `tracker.log` (every start / skip / stop / error, last 200 lines). Checked:
+started by the switch's code it survives the starting script and an app open + close, takes the controller over when
+the app closes (CPU 1–3 % of one core, 23 MB), and `control.stop()` with no app open lets it save and log "stopped
+normally". Not caused by the test suite (tests only stop their own children).
+Bluetooth rate: macOS keeps the link in a ~15 ms slot (~66/s); Windows with this adapter gives ~1.25 ms (~690/s);
+same full report, nothing lost; the app window costs ~1.4 % of the PC at that rate.
+
