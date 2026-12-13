@@ -294,6 +294,11 @@ class MuteButton:
 
 
 # ------------------------------------------------------------------------------------------------ backend
+# After a replug or a controller restart Windows brings the controller's sound back 8–12 s after the controller (§75)
+SOUND_STARTING = ("The controller's sound is still starting after it reconnected (Windows takes up to ~15 s). "
+                  "Try again in a few seconds.")
+
+
 class SoundDeviceBackend:
     """The real audio devices (PortAudio). Replaced by a fake in tests."""
 
@@ -394,6 +399,8 @@ class AudioTester:
         if self.hub.ds.transport is not Transport.USB:
             return BT_MESSAGE
         if not self.backend.available() or self.backend.output_device() is None:
+            if hd_audio.starting():
+                return SOUND_STARTING
             return "The controller's USB audio device wasn't found. Unplug it, plug it in again and retry."
         return None
 

@@ -305,6 +305,10 @@ class HapticsPage(QWidget):
             return "" if self._bt_streaming() else ("The Bluetooth link isn't carrying data. Restart the controller "
                                                     "(hold PS for 10 s, then press PS).")
         if not audio.available():
+            if audio.starting():
+                from ...diagnostics.audio import SOUND_STARTING
+
+                return SOUND_STARTING
             return "The controller's audio device isn't showing up. Unplug and replug the cable."
         return ""
 

@@ -72,6 +72,13 @@ class Player:
         self.sound_volume = 0.5  # 0..1; 0.5 is the designed level, 1.0 is twice as loud (+6 dB), 0 is silent
         self.music_volume = 0.5
         self.started: dict[str, float] = {}  # name → monotonic time it last started (the intro syncs to it)
+        self._paused_for_refresh = False
+        try:
+            from ..haptics import audio as hd_audio
+
+            hd_audio.on_refresh(self._before_refresh, self._after_refresh)  # §75: re-reading devices closes streams
+        except Exception:  # noqa: BLE001 - no audio backend: nothing to refresh
+            pass
 
     # ---------------------------------------------------------------------------------------- lifecycle
     def start(self, sounds_on: bool = True, music_on: bool = True, intro: bool | str = True) -> None:
@@ -115,6 +122,17 @@ class Player:
         except Exception:  # noqa: BLE001
             self._stream = None
             self.enabled = False
+
+    def _before_refresh(self) -> None:
+        """The sound device list is about to be re-read (a sound test after the controller reconnected): close our
+        stream now; it reopens right after (a short pause in the music, §75)."""
+        self._paused_for_refresh = self._stream is not None
+        self.shutdown()
+
+    def _after_refresh(self) -> None:
+        if self._paused_for_refresh:
+            self._paused_for_refresh = False
+            self._open()
 
     def shutdown(self) -> None:
         stream, self._stream = self._stream, None

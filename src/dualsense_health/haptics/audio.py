@@ -4,6 +4,9 @@ audio device; that needs the reverse-engineered BT report 0x32 (PROJECT_NOTES §
 from __future__ import annotations
 
 import sys
+import time
+import weakref
+from collections.abc import Callable
 from contextlib import contextmanager
 
 import numpy as np
@@ -71,11 +74,97 @@ def ranked_devices(devices, hostapis, key: str, minimum: int, same_api_as: str =
     return sorted(found, key=rank)  # stable: equal ranks keep the system's order
 
 
+# ------------------------------------------------------------------------------------ the device list goes stale (§75)
+# PortAudio lists the sound devices once. On Windows, every time the controller (re)connects over USB (a replug, or
+# the restart behind Undo, Cancel and the save check) its sound devices disappear, come back 8–12 s later than the
+# controller itself (owner's PC: HID back in 1.8 s) and are renumbered: the old list then opens nothing. So a USB
+# connect marks the list stale, and the next pick re-reads it if the controller's sound no longer checks out.
+STARTING_S = 20.0  # after a connect, "still starting" for this long; then the missing audio is reported as missing
+_stale_since: float | None = None
+_hooks: list[tuple[weakref.WeakMethod, weakref.WeakMethod]] = []
+
+
+def devices_changed(platform: str = sys.platform) -> None:
+    """The controller (re)connected over USB. Windows only: the Mac's list was never seen to go stale (to verify)."""
+    global _stale_since
+    if platform == "win32":
+        _stale_since = time.monotonic()
+
+
+def starting() -> bool:
+    """True while the controller's sound may still be coming back after a (re)connect."""
+    return _stale_since is not None and time.monotonic() - _stale_since < STARTING_S
+
+
+def on_refresh(before: Callable[[], None], after: Callable[[], None]) -> None:
+    """Re-reading the list closes every open stream: `before` lets an owner (the app's sound player) close its
+    stream, `after` reopen it. Bound methods, held weakly: a closed window's player is simply skipped."""
+    pair = (weakref.WeakMethod(before), weakref.WeakMethod(after))
+    if pair not in _hooks:  # registering twice must not close-then-forget the stream
+        _hooks.append(pair)
+
+
+def _listed() -> bool:
+    try:
+        return any(is_dualsense(d["name"]) and d["max_output_channels"] >= 4 for d in sd.query_devices())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def refresh_devices() -> bool:
+    """Re-read PortAudio's device list now. True if the controller's sound is listed afterwards."""
+    global _hooks
+    if sd is None:
+        return False
+    _hooks = [h for h in _hooks if h[0]() is not None]
+    for before, _after in _hooks:
+        _call(before)
+    try:
+        sd.stop()
+        sd._terminate()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        sd._initialize()
+    except Exception:  # noqa: BLE001 - no audio at all: every pick then says "not found"
+        pass
+    for _before, after in _hooks:
+        _call(after)
+    return _listed()
+
+
+def _call(ref: weakref.WeakMethod) -> None:
+    fn = ref()
+    if fn is not None:
+        try:
+            fn()
+        except Exception:  # noqa: BLE001 - one owner's trouble must not stop the refresh
+            pass
+
+
+def _fresh_list() -> None:
+    """Before a pick: if the controller reconnected since the list was read and its sound doesn't check out, re-read."""
+    global _stale_since
+    if _stale_since is None or sd is None:
+        return
+    try:
+        best = ranked_devices(sd.query_devices(), sd.query_hostapis(), "max_output_channels", 4)
+        if best:
+            sd.check_output_settings(device=best[0], channels=4, samplerate=SR)
+            _stale_since = None  # the list is still good: nothing to do (and no pause in the app's music)
+            return
+    except Exception:  # noqa: BLE001 - stale (refused) or missing: re-read below
+        pass
+    if refresh_devices() or not starting():
+        _stale_since = None  # back, or given up waiting: from now on "not found" means not found
+
+
 def pick_device(key: str, minimum: int, channels: int, same_api_as_device: int | None = None) -> int | None:
     """The best controller device that really opens with `channels` at SR (WASAPI shared mode refuses another rate:
     then the next host API is tried). None when there's none."""
     if sd is None:
         return None
+    _fresh_list()
     try:
         devices, hostapis = sd.query_devices(), sd.query_hostapis()
         same = hostapi_name(devices[same_api_as_device], hostapis) if same_api_as_device is not None else ""

@@ -732,3 +732,137 @@ def test_quit_hook_is_windows_only():
     assert Probe().hook_quit(app, platform="linux") is False and app.aboutToQuit.slots == []
     assert Probe().hook_quit(app, platform="win32") is True and len(app.aboutToQuit.slots) == 1
     assert Probe().hook_quit(None, platform="win32") is False
+
+
+# ------------------------------------------------------------------------------------------ stale sound list (§75)
+class _ListSd:
+    """PortAudio as seen after a controller restart: the old list refuses, a re-read finds it (or not yet)."""
+
+    def __init__(self, *, stale=True, back_after_refresh=True):
+        self.stale, self.back = stale, back_after_refresh
+        self.refreshes = 0
+        self.listed = True
+
+    def query_devices(self, i=None):
+        devs = [{"name": "Altifalantes (DualSense Wireless Controller)", "hostapi": 0, "max_output_channels": 4,
+                 "max_input_channels": 0}] if self.listed else []
+        return devs if i is None else devs[i]
+
+    def query_hostapis(self):
+        return [{"name": "Windows WASAPI"}]
+
+    def check_output_settings(self, **_k):
+        if self.stale:
+            raise ValueError("Unanticipated host error")
+
+    check_input_settings = check_output_settings
+
+    def stop(self):
+        pass
+
+    def _terminate(self):
+        self.refreshes += 1
+        self.listed = False
+
+    def _initialize(self):
+        self.listed = self.back
+        self.stale = not self.back
+
+
+@pytest.fixture
+def stale_audio(monkeypatch):
+    from dualsense_health.haptics import audio as hd
+
+    monkeypatch.setattr(hd, "_stale_since", None)
+    monkeypatch.setattr(hd, "_hooks", [])
+    monkeypatch.setattr(sys, "platform", "win32")
+    return hd
+
+
+def test_reconnect_on_windows_rereads_a_stale_sound_list(stale_audio, monkeypatch):
+    """After Undo/Cancel/a replug every sound test failed until the app restarted (§75)."""
+    hd = stale_audio
+    fake = _ListSd()
+    monkeypatch.setattr(hd, "sd", fake)
+    hd.devices_changed("win32")
+    assert hd.pick_device("max_output_channels", 4, 4) == 0
+    assert fake.refreshes == 1 and hd._stale_since is None
+
+
+def test_a_good_list_is_not_reread(stale_audio, monkeypatch):
+    """No re-read (and no pause in the app's music) when the list still works."""
+    hd = stale_audio
+    fake = _ListSd(stale=False)
+    monkeypatch.setattr(hd, "sd", fake)
+    hd.devices_changed("win32")
+    hd.pick_device("max_output_channels", 4, 4)
+    assert fake.refreshes == 0 and hd._stale_since is None
+
+
+def test_mac_never_marks_the_list_stale(stale_audio, monkeypatch):
+    hd = stale_audio
+    hd.devices_changed("darwin")
+    assert hd._stale_since is None and not hd.starting()
+
+
+def test_sound_still_starting_is_said_and_retried(stale_audio, monkeypatch):
+    """Windows brings the controller's sound back 8–12 s after the controller: say so, and look again next time."""
+    hd = stale_audio
+    from dualsense_health.diagnostics import audio
+
+    fake = _ListSd(back_after_refresh=False)
+    monkeypatch.setattr(hd, "sd", fake)
+    hd.devices_changed("win32")
+    assert hd.find_device() is None and hd.starting()
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_audio_lights import FakeHub
+
+    t = audio.AudioTester(FakeHub(), audio.SoundDeviceBackend())
+    assert t.unavailable_reason() == audio.SOUND_STARTING
+    fake.back = True  # Windows has it back now
+    assert hd.find_device() == 0 and not hd.starting() and fake.refreshes == 3
+
+
+def test_giving_up_after_the_wait_reports_it_missing(stale_audio, monkeypatch):
+    hd = stale_audio
+    fake = _ListSd(back_after_refresh=False)
+    monkeypatch.setattr(hd, "sd", fake)
+    monkeypatch.setattr(hd, "_stale_since", hd.time.monotonic() - hd.STARTING_S - 1)
+    assert hd.find_device() is None and hd._stale_since is None and not hd.starting()
+
+
+def test_the_apps_music_pauses_and_resumes_around_a_reread(stale_audio, monkeypatch):
+    hd = stale_audio
+    from dualsense_health.sound.mixer import Player
+
+    calls = []
+    p = Player()
+    p._stream = object()
+    monkeypatch.setattr(p, "shutdown", lambda: (calls.append("closed"), setattr(p, "_stream", None)))
+    monkeypatch.setattr(p, "_open", lambda: calls.append("reopened"))
+    hd.on_refresh(p._before_refresh, p._after_refresh)  # a second registration (Player() did the first): harmless
+    monkeypatch.setattr(hd, "sd", _ListSd())
+    hd.refresh_devices()
+    assert calls == ["closed", "reopened"]
+    q = Player()  # a closed window's player: skipped, never reopened
+    del q
+    import gc
+
+    gc.collect()
+    calls.clear()
+    p._stream = object()  # playing again
+    hd.refresh_devices()
+    assert calls == ["closed", "reopened"]  # only the live one
+
+
+def test_only_a_real_usb_connect_marks_the_list(monkeypatch, tmp_path):
+    """The simulator never triggers a re-read (it would close real streams in tests)."""
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    from dualsense_health.haptics import audio as hd
+    from dualsense_health.sim.driver import AppDriver
+
+    marks = []
+    monkeypatch.setattr(hd, "devices_changed", lambda *a: marks.append(1))
+    d = AppDriver("healthy")
+    d.close()
+    assert marks == []
