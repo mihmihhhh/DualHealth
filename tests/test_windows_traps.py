@@ -27,12 +27,14 @@ def test_symbols_print_when_output_goes_to_a_pipe():
     assert out.stdout.decode("utf-8").strip() == "✓ ✗ · …"
 
 
-def test_platform_check_runs_with_piped_output():
-    out = subprocess.run([sys.executable, str(ROOT / "tools" / "platform_check.py")], capture_output=True,
-                         env=_plain_env(), cwd=ROOT, timeout=120)
+def test_platform_check_runs_with_piped_output(tmp_path):
+    env = dict(_plain_env(), DSH_DATA_DIR=str(tmp_path))  # never the real data folder, controller or login entry
+    out = subprocess.run([sys.executable, str(ROOT / "tools" / "platform_check.py"), "--no-hardware"],
+                         capture_output=True, env=env, cwd=ROOT, timeout=120)
     text = out.stdout.decode("utf-8", errors="replace") + out.stderr.decode("utf-8", errors="replace")
     assert "UnicodeEncodeError" not in text
     assert "check crashed" not in text
+    assert text.count("skipped (--no-hardware)") == 2 and str(tmp_path) in text
 
 
 # ------------------------------------------------------------------------------------------ reduce motion (§70)

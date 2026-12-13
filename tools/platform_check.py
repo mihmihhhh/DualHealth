@@ -85,6 +85,9 @@ def screens() -> None:
 # ------------------------------------------------------------------------------------------------ controller
 def controller() -> None:
     section("Controller (hidapi)")
+    if NO_HARDWARE:
+        say("controller", "Controller", "info", "skipped (--no-hardware)")
+        return
     try:
         import hid
     except Exception as exc:  # noqa: BLE001
@@ -226,10 +229,17 @@ def data() -> None:
     cfg = settings.load()
     say("data", "Background tracking setting", "info", "on" if cfg["background_tracking"] else "off (default)")
     say("data", "Tracker running", "info", f"pid {control.running_pid()}" if control.running_pid() else "no")
+    if NO_HARDWARE:
+        say("data", "Start at login", "info", "skipped (--no-hardware)")
+        return
     try:
         say("data", "Start at login", "info", "registered" if autostart.is_enabled() else "not registered")
     except Exception as exc:  # noqa: BLE001
         say("data", "Start at login", "warn", str(exc))
+
+
+# Tests run this tool: --no-hardware leaves the controller and the real login entry (Run key / LaunchAgent) alone
+NO_HARDWARE = "--no-hardware" in sys.argv
 
 
 def main() -> None:
