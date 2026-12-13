@@ -7,6 +7,14 @@
 | [dualshock-tools](https://github.com/dualshock-tools/dualshock-tools.github.io) (c) 2024 the_al | MIT | Stick calibration protocol (`protocol/calibration.py`) |
 | [Nielk1 TriggerEffectGenerator](https://gist.github.com/Nielk1/6d54cc2c00d2201ccb8c2720ad7538db) (c) 2021-2022 John "Nielk1" Klein | MIT | Trigger effect encodings (`protocol/trigger_effects.py`) |
 | Linux `hid-playstation.c` (Sony) | GPL-2.0 | Protocol reference only (no code copied) |
+| [NumPy](https://numpy.org) | BSD-3-Clause | Signal processing, waveforms |
+| [sounddevice](https://python-sounddevice.readthedocs.io) / PortAudio | MIT | Controller audio over USB (speaker, mic, HD haptics) |
+| [psutil](https://github.com/giampaolo/psutil) | BSD-3-Clause | Tracker lease (process identity) |
+| [pefile](https://github.com/erocarrera/pefile) | MIT | Game check: reading Windows game files |
+| [PySDL2](https://github.com/py-sdl/py-sdl2) + SDL2 (pysdl2-dll) | Public domain (CC0) / zlib | "Will games see it?" check (what SDL-based games see) |
+| [PyObjC](https://github.com/ronaldoussoren/pyobjc) | MIT | macOS: GameController check, latency-critical activity |
+| [libopus](https://opus-codec.org) (system library, loaded via ctypes) | BSD-3-Clause | Speaker over Bluetooth (experimental) |
+| Hind, IBM Plex Sans / Mono (bundled fonts) | SIL OFL 1.1 | UI typefaces (licence files alongside the fonts) |
 | [three.js](https://threejs.org) r170 (c) 2010-2024 three.js authors | MIT | 3D viewer, vendored verbatim in `ui/view3d/web/vendor/three/` (licence file alongside) |
 
 Reference media in `reference/` (inspiration video, online photos) is third-party, used only as private

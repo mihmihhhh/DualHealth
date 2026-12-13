@@ -8,7 +8,8 @@
 > **3D UI inspiration video:** https://x.com/JaydenDavisNC/status/2131377384796618921. Download it and analyse it frame by frame per **§24**, then build a **higher-fidelity** model from real reference photos.
 >
 > **Our test controller is a standard DualSense (NOT an Edge).** V1 (CFI-ZCT1W) or V2 (CFI-ZCT2W) is still unknown, see §19.1. Edge support is **out of scope for v1**. Keep the code Edge-tolerant (don't crash on PID `0x0DF2`), but don't build Edge features.
-> Update it whenever a decision changes. Last updated: 2026-12-11.
+> Update it whenever a decision changes. Last updated: 2026-12-12 (§54). Where an early section and a later one disagree,
+> the later one wins (Bluetooth especially: §47–§54 supersede the early "BT untested / USB-only" notes).
 
 ---
 
@@ -3003,3 +3004,330 @@ code can only stop sending; it can't undo a report the firmware already choked o
 unless `--unsafe` (trap). The app text now says what's true: Mac Bluetooth speaker "tested once" with the real format,
 and the app's own sound tests use the cable. Still to do: make report 0x39 fit the Mac's link (send every other
 report with longer frames, if the firmware accepts 20 ms frames in 0x39), and a Windows retest.
+
+## 55. Pre-handover audit before the owner's eye test (2026-12-12, late)
+
+Docs audit (every .md, items checked against the code), screenshots of all 10 pages in light and dark, the full test
+suite, and the internal check twice on the real controller over Bluetooth ("Nothing wrong found").
+Fixed now: Triggers switches its effects off when you leave the page (UX audit P2-19; a running motor test stops);
+the hub says **"No data: hold PS 10 s"** when connected but nothing arrives for 3 s (the orange-light half-working
+Bluetooth link, §47); the "more below" fade at the bottom of scrolling pages melts into the sides instead of reading as
+a grey box; a Help question "Is it broken, or can the app fix it?" (§53); README status/tools, CREDITS (all
+dependencies and fonts), and this file's header. Traps added.
+
+Open, in order of value (the full audit lists the rest; none blocks the eye test):
+- Recorder: log a "stuck axis" event (§52) so History flags a dead stick, not just the live checks.
+- Centre-return (flick) test in the Sticks page UI (§46), today only `tools/centre_return.py`.
+- Battery: show time-to-full (`battery.time_to_full_s` exists, unused); the warranty reminder and "original vs
+  ours" battery card promised by the register sheet (§21.1/§23) aren't built: build or drop the promise.
+- UX audit P2 leftovers: Esc/Cancel in the calibration flows, motor ramp, unified verdict words, Overview chips as
+  links, shortcuts in a hint; BT-only limits shown before clicking (range calibration).
+- Bluetooth: fit report 0x39 to the Mac's link; range calibration over BT (untested, gated); the 3 old bt_haptics
+  tools onto `bt_session()`.
+- Housekeeping: roll up minute rows older than ~90 days; one owner for begin_recording.
+- Docs: early sections still carry pre-§47 "BT untested" lines (the header now says later wins); `docs/protocol.md`
+  was planned and never made; the UX audit file's statuses aren't updated.
+- Later phases: Windows (list in §46), PS4/PS3, Xbox translator, packaging (.app, icon, PyInstaller), the second
+  controller's repair, SVG Repo icon licence before any public release.
+
+## 56. Minimised and closed: does tracking carry on? (owner question, 2026-12-12, late)
+
+Checked without the controller (simulator for the read rate; the real app with an empty data folder for closing).
+Scripts were scratch files, not kept.
+
+**Minimised (simulator, 250 reports/s):** front 241/s (start-up), minimised at 30/60/90/120 s **250/s every time**,
+restored 250/s. Activity level went to AWAY as designed (§44); thread priorities stayed at 31, so macOS App Nap did
+not throttle it. This is the unbundled `python -m` app. ⚠️ **Re-check after packaging as a .app** (App Nap targets
+bundled apps; §31 showed throttling drops 0.7–13 % of reports). If it then drops, hold an
+`NSProcessInfo.beginActivityWithOptions_reason_` activity (UserInitiatedAllowingIdleSystemSleep, 0x00EFFFFF) while a
+controller is connected, the same way `haptics/bt.py` does for streaming.
+
+**Closing (real app, background tracking on, temp data folder, no login item written):**
+
+| How it closed | closeEvent | app.lock after | Tracker after | Tracker sees app open |
+|---|---|---|---|---|
+| Red button (window close) | ran | removed | alive (same pid) | no → takes over |
+| Quit (Cmd+Q path, `app.quit()`) | ran | removed | alive | no → takes over |
+| SIGTERM (killed) | **did not run** | left behind | alive | no (stale lock detected by pid + start time) |
+
+So tracking survives every way of closing. A kill skips the tidy close: up to the last minute of app-side history is
+lost and lights/trigger effects aren't put back. Logout sends macOS's quit event (the Cmd+Q path), not SIGTERM.
+
+**Design reminders:** closing the window quits the app (no tray / menu-bar icon yet, §Phase 4). After that, only the
+background tracker records, and only if **Settings → Track in the background** is on. **It was OFF on the owner's
+Mac at this check.** Still to verify on hardware: app closes → tracker re-opens the real controller and the history
+continues the same battery run.
+
+## 57. Controller navigation got stuck on the Buttons page (owner, 2026-12-13)
+
+**Problem:** navigating with R1, the Buttons page swallowed every press (each one is a test), so R1 could never leave it.
+**Fix (`ui/gamepad_nav.py`):** on the Buttons page a **tap** of L1/R1 is still a test; **holding L1 or R1 alone for
+1 s** goes to the previous/next page (one page per hold; holding both is a test, not a move). A running Checkup or
+calibration stays locked as before. Hint on the page: "Hold L1 or R1 to change page." Tests:
+`tests/test_gamepad_hold_to_leave.py` (6); nav, sizes and polish tests re-run: 58 passed.
+
+**Sound question, same day:** settings had sounds and music on (volume 50 %). The app plays on the Mac's default
+output, which was **Jump Desktop Audio** (owner on remote desktop), so it is only heard if Jump Desktop streams
+audio. Music also plays only while the app is the window in front (§44). The output stream was opened and checked
+(silence). The device is picked at app start, so switching outputs later needs an app restart.
+
+## 58. Settings that always stick, and 60 fps everywhere (owner, 2026-12-13)
+
+**Settings.** Every switch already saved on change; four gaps closed:
+- `storage/jsonfile.py`: writes are now **durable** (fsync before the rename) with a per-process temp name (app and
+  tracker never share one). Every write also refreshes `<name>.bak`; a damaged or missing file falls back to that
+  **last good copy** instead of resetting to defaults (the damaged file is still kept as `.corrupt-<time>`).
+- Volume sliders saved 0.3 s after dragging stopped, so closing straight away lost the change: now flushed when the
+  page is left and when the app closes (`SettingsPage.shutdown`).
+- Light/dark lived in macOS preferences (QSettings), apart from everything else: now `theme` in `settings.json`,
+  carried over once from the old preference. Scratch folders (`DSH_DATA_DIR`: tests, tools) never read the real one.
+- `tests/conftest.py` gives every test run a scratch data folder, so no test can touch the owner's settings.
+Tests: `tests/test_settings_persist.py` (damaged file, failed write, backup, theme, every switch + slider + theme
+remembered across a restart with the app closed immediately).
+
+**60 fps.** New `tools/frame_bench.py`: real visible window on the simulator with moving input, per page: frames
+drawn, gaps between frames, paint time, event-loop stalls. The display runs at 200 Hz.
+- Before: the ambient background was capped at **30 fps** on every page (Overview orbit too), so pages without their
+  own live view sat at ~32 fps with constant 33 ms gaps; the window frame cost ~5–6 ms.
+- Changes: ambient `FPS` 30 → **60**, with easing now time-based (same speed at any rate); background field + haze
+  kept as one pixmap (an image drawn onto a pixmap was converted every frame); Overview orbit 33 → 16 ms;
+  **PreciseTimer** on every animation and the hub's UI tick (coarse timers wobble ±5 %, which reads as judder).
+- Tried and dropped: repainting only the moving parts of the background. The pages on top are see-through, so the
+  partial region still repainted most widgets: no measurable gain, more code.
+- After (4 s per page, steady): Overview 71 · Sticks 63 · Buttons 125 · Triggers 134 · Haptics 63 · Sound & light 59 ·
+  Touch & motion 62 · History 66 · Help 64 · Settings 53–60 fps; gap p95 ≈ 17 ms everywhere; paint p50 4.5–5.7 ms,
+  p95 ≤ 9.5 ms (budget 16.7). One-off spikes seen once each on Sound & light (79 ms) and Settings (53 ms stall);
+  not reproduced: the re-run found the window covered on the owner's screen (macOS draws nothing then).
+- Measured over Jump Desktop, on the Mac mini's G2411P. **Owner's eye test is the real check.**
+
+## 59. Once installed, it never "goes back" (owner, 2026-12-13)
+
+Audit of everything the app remembers. Already true: nothing deletes or trims history except the owner's own
+**Delete history** (confirm, No is the default); controllers are keyed by their MAC, the same over USB and Bluetooth,
+so the registration and the record follow the controller; the data folder (`~/Library/Application Support/
+DualSenseHealth`) is outside the app, so updates and reinstalls keep it. Gaps closed:
+- **Daily backups** (`storage/backup.py`): `backups/YYYY-MM-DD/` with `history.sqlite` (SQLite online backup, safe
+  while the other process writes) and every JSON file. Made by whoever writes the history, at most once a day.
+  Kept: 7 days + the first of each month for 12 months. "Delete history" also deletes the history copies.
+- **Automatic restore:** a history file that is damaged ("not a database", "malformed", or failing `quick_check` at
+  first open) is moved aside as `.corrupt-<time>` (never deleted) and the newest backup is restored. Locked files,
+  permissions, a full disk never trigger this (`_damaged`). JSON files: main → `.bak` → newest daily backup → defaults.
+- **Power cuts:** history `synchronous=FULL` (one write a minute, no measurable cost).
+- **One identity:** the tracker fell back to `"unknown"` when it couldn't read the MAC, which would have split the
+  record. It now uses the Bluetooth address (same MAC) or waits and retries; never a made-up id.
+- **Updates:** `PRAGMA user_version` = 1. Rule from here: schema changes are additive only (new tables/columns),
+  never a drop or rewrite. The §43 "roll up rows older than ~90 days" idea must aggregate, never discard.
+Tests: `tests/test_history_safety.py` (10). Two old tests expected a damaged file to raise / show "couldn't be read";
+updated to the new behaviour (kept aside, opens).
+
+**Still a product decision (owner):** background tracking is **off by default** (§31). "Fully tracks once installed"
+means it should be **on by default** (it also adds the login item). Not changed without the owner's yes.
+
+## 60. PS4 / PS3 controller connected: say so (owner, 2026-12-13)
+
+Not supported yet (no PS4/PS3 code exists; §46 plan stands). Until now such a pad was silently ignored and the app
+kept "Looking for a controller…". Now `OTHER_SONY_PADS` (DS4 0x05C4 / 0x09CC, DS4 wireless adapter 0x0BA0, DS3 /
+Sixaxis 0x0268) is checked when no DualSense is found: the line under the name says "PS4 controller: not supported
+yet" (once), and goes back to looking when it's unplugged. Help → Connection names the model and says PS4/PS3 are
+planned. A DualSense connected at the same time always wins. Tests: `tests/test_other_pads.py` (5). Not tried with a
+real PS4/PS3 pad (none here); the product IDs are the standard ones from Linux hid-sony / hid-playstation.
+- **Fixed after the final visual audit (N-1, 2026-12-13):** the line was clipped ("…not supported" lost "yet" at
+  1280, cut mid-word at 930) and the veil still said "No controller found · plug in the cable". Now: line "PS4 pad: not
+  supported" (fits 140 px), every hub status is elided with the full text as tooltip (`MainWindow._say`), and the veil
+  reads `hub.other_pad`: "DualShock 4 (PS4) found · DualHealth works with the DualSense and DualSense Edge for now. PS4
+  and PS3 are planned." Checked on screenshots at 1280×820 and 930×600.
+
+## 61. Final visual audit (2026-12-13)
+Report: `docs/ux-audit-2026-12-13.md` (screenshots `<local media folder>/ux-audit-final/`). New: P1 2 · P2 5 · P3 7.
+Old audit: 6 fixed · 9 partly · 26 open. N-1 fixed (§60). Open P1: **N-2** range calibration reports a good result as
+"No improvement" (`range_card.py:252`).
+
+### §32.13 (strip / colourway part, session 16e, viewer)
+- The strip's leg has no same-surface neighbour (its sides are the slot floor, a wall and the shell); the slot band
+  continues only past its end. Strip normals: the seam's mean own->band rotation (~3 deg) is applied along the whole
+  leg (slerp over u 0..0.9), the end closes on the band's boundary normals (same surface <= 15 deg; a coincident vertex
+  <= 30 deg). A 37-deg filter (s16c) let the floor/walls tilt the end by up to 34 deg.
+- Unlit tone = the core's live material sampled on the band proper (0.4-3 mm past the seam), ramping over u 0.92..1 to
+  the band's boundary row (lighter, rougher); every colourway follows (30th's flat grey included).
+- Metric (work/s16c/strip_meas.py): strip vs band only (view-normal match), the floor excluded. Default view now
+  dE < 1.5 for all 10 colourways x studio/soft. Close-up: the band has a lighter patch 0.7-3 mm past the end that is
+  NOT texture or FX; the strip end reads ~3-4 L darker than it (dE 2.7-3.8, end step 7.3/255 off, 9.9 on). Open.
+
+**s18 (v8f candidate, not installed):** the L1/R1/trigger press reveals are closed in the model: static_depoke off (L1 42 -> 8) plus closure._view_patch (dark inner skin on the static back faces the void cameras see through the pressed seams, run after the cull, 0.3 mm sweep clearance): v8h -> v8f revealed L1 42 -> 0, R1 12 -> 1, triggers 42 -> 2. Open: a 4 px rest see-through at the core/L1/L2 junction (graze_left; holes 6 vs v7f 2). See PROGRESS session 18.
+
+## 62. Final-audit fixes, round 1 (2026-12-13)
+From `docs/ux-audit-2026-12-13.md`:
+- **N-2 (P1) range verdict:** `range_card.range_verdict(before, after)`: a stick is fine when it reaches the edge
+  (≥ 95 %) or lost ≤ 3 points; the whole run is "fixed" when both reach the edge, "better, not full yet" otherwise,
+  "No improvement" only when one really got worse. Keep is the filled pill only after a good result; Undo after a bad.
+- **N-3 (P2) flow card:** fine-tune / centre-from-flicks results say **Again** and repeat that same flow (`_again`);
+  after Undo the card says "Back to the saved calibration" and fades away 4 s later (`close_quietly`); starting a
+  drift or range check closes finished cards and disables the button on one still waiting for Keep (old P2-3 too).
+- **N-4 (P2):** More ▸ Turn effects off now hides "Feel it?" and its answer.
+- **N-5 (P2) status line:** battery first, then name or link; "Bluetooth" shortens to "BT" before anything is
+  elided: "80–90% · charging · BT" fits at 930 and 1280. Hub messages are elided too, full text in the tooltip.
+- **N-6 (P2) low battery:** under 20 % and not charging: "10–20% low", in the watch colour, tooltip "charge soon".
+  Checked on screenshots, light and dark, 1280 and 930.
+Tests: `tests/test_audit_final_fixes.py` (10).
+
+### §32.13 (strip end, session 16g, viewer): the band's "lighter patch" is the core TEXTURE
+- Cause (work/s16c/diag.py, p_texpath.js): the core's albedo/ORM texture has a lighter, rougher region right past
+  the strip's end: albedo sRGB 62 / roughness G 153, against 47 / 115 for the band proper. It runs 0.5-4 mm on the
+  centre line and covers only part of the strip's width (0.6 mm to one side it is already 47/115). It is not geometry:
+  with every map removed the band is uniform (0.7-3 mm 181 vs 3-6 mm 185 /255), and flat shading leaves the patch.
+  It is not lighting either: hiding the strip, or setting AO, clearcoat or envMapIntensity to 0, moves it 0.0. The
+  only toggles that shrink it are removing the albedo map (212 vs 209) and removing the roughness map (28 vs 23).
+- Fix (lights.js): `endTexels` raycasts the core END_TEX.mm (0.6/1.2/1.8 mm) past the end in END_TEX.n = 9 lateral
+  lanes. `SlotLink.update` turns the lane texels into a per-vertex attribute `dsEnd` (linear albedo + roughness
+  texel); `uDsSlotEnd` is now the core's live colour/roughness FACTORS. The strip shader (program key dsFade8g)
+  ramps leg tone → `uDsSlotEnd * vDsEnd` over SLOT_END_U [0.95, 1] (~2.9 mm), so the end continues whatever the band
+  shows there, lane by lane. A ramp of [0.9, 1] made the default view darker (studio far dE_all 3.88), so the shorter
+  gradient was kept. info.slotLink.endLanes shows the lane tones (left `51/51/51/62/…`, right mirrored).
+- Measured (g3, 10 colourways x studio/soft, band-only metric, 0 JS errors), e7 → g3: macro dE_end studio 3.82 →
+  1.46, soft 2.74 → 0.94; far dE_end 1.40 → 1.29 / 1.11 → 0.91; far dE_all ≤ 1.49. LINE end step at macro, light
+  off 7.3 → 3.0, light on 9.9 → 3.6 /255. All targets met. (g3 soft nova_pink far read 2.74 once; the g4 re-run
+  gives 0.91, the same as every other colourway, which all share the same black core.)
+
+## 63. Final-audit fixes, round 2 (2026-12-13)
+- **Cancel (old P2-8):** both calibration cards show **Cancel** while something can be cancelled; **Esc** does the
+  same on the page in front (`MainWindow._escape`). Nothing sent yet → just stops ("Nothing was changed"). Session
+  open / temporary values written → the controller restarts with its saved calibration (Undo's tested path). Centre
+  from flicks restores its own values. Not offered during the hands-off fine-tune / automatic re-centre (a few
+  seconds, they end by themselves) or a permanent-save check.
+- **What a calibration does (old P2-1):** one faint line on both cards, "Temporary until you press Keep. Unplugging
+  undoes it.", hidden once saved.
+- **Why it failed (old P2-5):** Triggers motor test, Haptics check and the drift check say the reason in the page's
+  instruction line (`common.why`: first sentence of each non-good summary); details stay in the tooltip.
+- **Bounce result (old P2-6a, N-12):** the explanation gets the height it needs (the drawing gives way); verdict
+  uses the word ("Cross · bouncing").
+- **Registration at 930×600 (N-7):** one short honest line ("Optional, about 30 seconds. Saved on this computer
+  only."; it no longer promises the unbuilt battery comparison / warranty reminder), shorter detected-model note,
+  sheet background 94 → 98 %. Checked on screenshots.
+Tests: `tests/test_audit_final_fixes.py` now 16.
+
+## 64. Hand-over on real hardware (owner's test, 2026-12-13 01:33)
+Owner's controller on USB. App (session 11) closed 01:33:41 → tracker (session 12) recording from 01:33:44, **3 s
+later**, 12 763 reports in 51 s (≈ 250/s), **0 dropped**, button presses recorded → app reopened 01:34:35 and took
+the controller back at once (session 13, 15 010 reports/min, 0 dropped). No gap in the minutes. Daily backup and
+`settings.json.bak` were created by the new code. **§31 "still to verify on hardware" is done.**
+
+**Bug found and fixed:** the battery record split into two runs at the hand-back. `RESUME_S` was 20 s, but the holder
+refreshes the run's `last_seen` only once a minute (flush): the tracker had held it 54 s without a flush, and the
+reopened app read the run before the tracker's closing heartbeat landed. Now `RESUME_S = 80 s` (a minute + the switch)
+and a process that resumes a run heartbeats at once. Test: `test_handover_back_after_under_a_minute_keeps_one_run`.
+The one split already in the owner's history (runs 11/12, both "charging at full") was left as it is.
+
+### §32.13 (model part, v8h, session 16f, 2026-12-13, Opus subagent)
+- v8 = the v5 shells untouched; the TRIGGER is trimmed (closure._step_bay_trim, swept 0..23 deg, motion 20 deg).
+- Root cause of the "0 at build time, crossings in the GLB" gap: the trim check ran in `bay`, but `wells` ran
+  afterwards and added (a) a dark inner vis-skin JOINED to trigger_l2 (28 faces; it crossed back_shell at 17-20 deg)
+  and (b) wells helpers (well_dark) in body_core_black that crossed both triggers at 0 deg. The liner itself was
+  clear (step probe work/s16f/step_probe.py: core 0 after bay, 4 after wells). Nothing came from the export.
+- Fixes (closure.py + build_config.json): `_depoke_swept` deletes a trigger's own skin faces that any static
+  shell crosses or comes within 0.3 mm of over the trimmed swing (vis_skin.own_sweep_clear_mm), and wells helpers
+  that a swept trigger crosses or comes within 0.3 mm of (wells.trigger_sweep_clear). Faces deleted: L2 41,
+  R2 69. `_final_trigger_check` logs the crossings of the FINISHED geometry ("wells final trigger crossings").
+  `_cull_visible` adds zfight_mm 0.05: a helper face < 0.05 mm behind a shell front face that is seen from outside
+  is deleted (v8g: well_dark 0.01 mm behind base_core).
+- Source of truth = the exported GLB (work/s16/sweep_mat.py), not the .blend.
+- v8h (work/s16/v8h.glb, 16.3 MB): sweep_mat 0 crossings, all materials, 0..20 deg (1 deg steps) + 23; validator
+  0 errors / 0 warnings; check_blender_glb --penetration on the 0.5-decimated copy PASS (v8g FAIL); identity vs v5:
+  0 pure-helper px (v8g 3), 612 seam-mix px (accepted).
+- Open: void. delta.py on v8g shows REAL reveals (not rest-pose changes): press L1 graze_front 42 px, press R1
+  bumper_r_close 12, triggers_100 back_3q_low 39 (v7f: 0/1/0). The void test has not been run on v8h. Not installed.
+
+### §32.13 (model part, v8h void diagnosis, session 16h, 2026-12-13, Opus subagent)
+- v8h void (delta.py, revealed px v7f -> v8h): L1 0 -> 42, R1 1 -> 12, triggers 100 0 -> 42, buttons_all 16 -> 117;
+  rest holes 2 -> 6. Same as v8g, so the s16f fixes did not cause or cure them.
+- What shows through the moved seams is SHELL BACK FACES (void_test --ids): body_shell_white behind L1, back_shell
+  behind R1 and in a thin slit above the trimmed trigger cap at 20 deg.
+- Cause by ablation (resume from ckpt_liner, work/s16h/variant.sh): NOT the visible_cull, NOT the trigger swept depoke.
+  The vis_skin DEPOKE of the static shells' skins removes the dark skin behind the thin L1/R1 seam lips (L1 42 -> 8,
+  R1 10 -> 0 with it off). The trigger slit is unaffected by every switch tried (cull, sweep, depoke,
+  trigger_keep_mm 0.55): it needs its own backing patch (or the vis_skin rays do not reach it).
+- Code: vis_skin.static_depoke (closure._vis_skins), default True. Not installed; dualsense.glb is still v7f.
+
+### §32.14 Circle (○) ghosting: a dark liner inside the cap (session 17, 2026-12-13, Opus subagent)
+- Each face button node carries 4 primitives: face_button_1011, face_button_core (symbol body), face_button_glass
+  (clear cap), well_dark (own skirt). The legitimate skirt lies OUTSIDE the cap (r 5.31-5.46 mm about the press axis)
+  and is only seen when pressed. btn_circle's liner has 234 tris (v7f) / 301 (v8h) vs 76-121 for △ □ ✕, in 22/47
+  loose fragments, many INSIDE the footprint (r 3.46-4.80, core r 4.78); 50 lie on the core side wall within
+  0.002 mm. Ray test (work/s17/vis.py, 48 upper-hemisphere dirs, glass non-occluding): visible at rest ○ 67 tris /
+  19.6 mm2, △ □ ✕ 0. It predates v8 (present in v7f and v8h), so it came from the earlier build steps, not 16f/h.
+- Not z-fight alone: a polygonOffset on the liner changed flicker 1.21 → 1.18 %; geometry in front of the core is
+  simply visible. Removing it (trim r < 1.03 R) → 0.157 %, identical to hiding ○'s liner entirely.
+- Viewer rule (main.js trimCapLiners, test_view3d_caps.py): "no face-button liner inside its own cap". It also drops
+  hidden in-footprint liner tris on △ □ ✕ (64/36/55; v8h 78/79/34) with no void change in any pose.
+- Model rule to add for the next build: the same filter on export, so the GLB itself is clean.
+
+**s18:** the same cap-liner rule is now in the model build (closure._trim_cap_liners, wells.cap_liner_trim, 1.03 x core radius): v8f GLB visible in-cap liner 0 on all four face buttons (s17/vis.py); trimCapLiners() stays as the safety net.
+
+## 65. Every remaining audit item fixed (2026-12-13)
+Owner: "fix all of your open minor things", plus room and symmetry for text, especially FAQ / Help. Done in parallel
+by four helpers with fixed file ownership (brief: `notes-incoming/BRIEF.md`), the shared parts by the lead. Per-area
+detail, one line per audit code: `notes-incoming/help.md`, `history_settings.md`, `sticks.md`, `testpages.md`.
+
+**Shared (lead):**
+- `design.ask()`: app-styled confirm with named buttons ("Keep permanently" / "Not now"), safe default (P2-9).
+- Easing OutCubic → InOutSine (P3-1); outgoing page fades nearly as slowly as the new one arrives (P3-2).
+- Only primary pills click (P3-14). Lit glyphs swell in over 70 ms and are softer (P3-4, P3-5).
+- Contrast: light WATCH #B7791A → #9A6512 (4.9:1); inactive nav labels MUTED (P2-17).
+- Slider handle 20 px with a 40 px row (P2-18).
+- Reduce motion follows macOS unless chosen in the app, and also stops the press afterglow (P2-15).
+- Overview chips that aren't good link to their page ("Sticks 5% off centre ›") (P2-20).
+- Hints get a real width (N-9). The Help hint is the shortcut reference (P2-16, N-14).
+- `prose()` text style at 118 % line height (150 % rendered as double spacing with Hind).
+- Scroll fade only when there's really more below (N-10 ghost line).
+- Checkup rumble starts at half strength (P2-19).
+- `main_window` accepts pages without an action bar.
+**Areas:** Help & FAQ rewritten into short paragraphs and steps, pairing steps shown once, a state word beside each
+dot, Restart asks first, one primary action per row, charge-test countdown. Settings in two columns that fit from
+1280×820, no duplicate Dark switch, 40 px hit areas; History empty state, severity words, one date format. Sticks:
+dials never move, labelled range progress, Bluetooth limits shown before the click, fades, one instruction place.
+Test pages: centred status, no jumps, messages fade after 6 s, ramped rumble, consistent Yes/No order, progress
+dots, plain result words (good · worth a look · needs attention).
+
+## 66. Hold L1/R1 made obvious (owner, 2026-12-13)
+"Not obvious that L1/R1 need to be held … should stand out in a soft way, not in a corner." New `ui/hold_hint.py`:
+a soft glass pill at the bottom centre of the stage, on the Buttons page only.
+- **Tap** L1/R1 (a test): "Hold R1 to go to Triggers" for 2 s.
+- **Hold**: "Keep holding R1 for Triggers", filling left to right in the accent tint; the page changes when full.
+- **Arriving** on Buttons via L1/R1: the same reminder once.
+Leaving Buttons dismisses it. `gamepad_nav._cue`, `MainWindow.neighbour()`. Tests: two more in
+`tests/test_gamepad_hold_to_leave.py`. Screenshots: `<local media folder>/ux-fixes/lead/hold_*`.
+Also fixed a test-order failure: `tests/conftest.py` now forces `QT_QPA_PLATFORM=offscreen` (a test that made the
+QApplication before importing the driver got the real desktop, where focus moves are ignored).
+
+### §32.13 / §32.14 addendum (session 19, 2026-12-13)
+- §32.13: v8 consistency rule - every exported GLB must pass work/s19/extras_gate.py (trigger zone_deg[9] == band_edges[-1] ==
+  motion.max_deg == TRIGGER_MAX_DEG; arm zones_deg[0] == motion.max_deg, 28.53 at 20 deg). Resuming from a checkpoint baked at
+  another TRIGGER_MAX_DEG breaks it (v8f). v8i (full build) passes; NOT installed: rest see-through 6 px (core/L1/L2 hairline,
+  glTF (-55, 0.8, -49) mm + mirror): a plug >= 0.3 mm from the L2 sweep / L1 travel and >= 0.2 mm from shells has no room.
+- §32.14: the cap-liner rule now also runs on export (closure._trim_cap_liners); tests/test_view3d_caps.py accepts a GLB with
+  the liners already trimmed (0 in-cap) or untrimmed (>= 20, removed by trimCapLiners on load).
+
+## 67. Windows phase: on the owner's own PC, Windows 10 AND 11 (owner, 2026-12-13)
+- Decision: no virtual machine on the Mac. On Apple silicon it could only run Windows 11 for ARM, which has no
+  Bluetooth pass-through, no ViGEmBus (x64 only) and no real games, and only 42 GB is free on the Mac. The Windows
+  phase (§46 list) is done on the owner's Windows PC.
+- **The owner's PC runs Windows 10**, so the app must support **Windows 10 and 11**. Notes for that phase:
+  - Python 3.12 and PySide6 (incl. QtWebEngine for the 3D view) support Windows 10 1809+; test on 10 first, 11 second.
+  - Windows 10 ended mainstream support in Oct 2025, but many players still use it: keep it supported.
+  - Toasts: pick a library that works on 10 and 11 (`windows-toasts` / `winotify` both target 10+).
+  - Reduce motion: read SPI_GETCLIENTAREAANIMATION (stubbed in `theme.os_reduce_motion`).
+  - The Bluetooth stack differs between 10 and 11 (pairing UI, HID over GATT): check pairing steps text for both.
+  - ViGEmBus (Xbox translator) installs on both.
+- Optional, not done (needs the owner's OK to push): GitHub Actions `windows-latest` runner for the simulator test
+  suite on every push.
+
+## 68. Windows handover package (2026-12-13)
+`docs/WINDOWS_HANDOVER.md`: the starting point for the Windows phase. It covers:
+- what works on the Mac, per feature, USB and Bluetooth;
+- every OS-specific code path and its Windows status;
+- Windows-only work;
+- the test checklist for Windows 10 then 11;
+- the order of work and the rules that carry over.
+New: `tools/platform_check.py` (read-only check of this computer: OS/build, Qt, screens, the DualSense over hidapi
+with reports per second, its audio device channels, libopus/SDL2/XInput, the data folder, start at login; `--json`).
+`tools/windows/setup.ps1` (uv install + `uv sync` + the platform check + the fast tests). Pairing steps now name the
+Windows 10 menu path too.

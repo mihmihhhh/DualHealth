@@ -6,7 +6,9 @@ speaker/mic/light diagnostics, stick calibration (temporary or permanent, with u
 with knock/drop, drift and phantom-input detection and report export, and optional background tracking. A live 3D
 controller view is in progress.
 
-**Status:** working on macOS over USB (owner's CFI-ZCT1W); Bluetooth and Windows still to verify on hardware.
+**Status:** working on macOS over USB and Bluetooth (owner's CFI-ZCT1W): inputs, checks, Checkup, lights,
+temporary calibration and HD haptics over Bluetooth too (saving a calibration permanently stays on the cable). Every
+check ends with *Hardware or not?*. **Windows (10 and 11) is the next phase: start with [docs/WINDOWS_HANDOVER.md](docs/WINDOWS_HANDOVER.md)** (setup, what works on the Mac, what to test and build on Windows).
 
 ## Run
 ```sh
@@ -20,6 +22,7 @@ uv run python -m dualsense_health --simulate offset
 
 ## Tools
 ```sh
+uv run python tools/platform_check.py              # first run on a new computer: what works here
 uv run python tools/probe.py                       # quick console probe
 uv run python tools/check_internals.py [runs]      # internal health check on the real controller
 uv run python tools/checkup_live.py --hands-off    # the Checkup's hands-off part on the real controller
@@ -28,6 +31,12 @@ uv run python tools/background_bench.py [--tracker]  # CPU in front / behind / m
 uv run python tools/size_sweep.py                  # every page at every window size, checked for overlaps
 uv run python tools/record_session.py my-session 30   # record a real session…
 uv run python -m dualsense_health --simulate replay:recordings/my-session.dsr   # …and replay it
+uv run python tools/rest_watch.py                  # watch the sticks at rest over time (drift returning?)
+uv run python tools/centre_return.py               # flick-and-let-go spring test
+uv run python tools/transport_compare.py           # USB vs Bluetooth side by side
+uv run python tools/two_controller_watch.py 15     # hands-off watch of two controllers (one USB, one BT), read-only
+uv run python tools/raw_axis_probe.py              # is a stick axis's sensor dead or just mis-calibrated? (USB)
+uv run python tools/bt_speaker_demo.py             # speaker over Bluetooth (experimental; restores light + speaker)
 ```
 Tools and tests never touch your real data folder (they use a scratch `DSH_DATA_DIR`) and never make a sound.
 
