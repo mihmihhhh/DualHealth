@@ -14,6 +14,7 @@ How it works (PROJECT_NOTES §33)
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -52,8 +53,26 @@ DISCONNECTED = "Disconnected during the test, so there's no result. Reconnect an
 BT_MESSAGE = ("Audio tests need the USB cable for now. Over Bluetooth the controller's audio travels in output "
               "report 0x32/0x34, which this app doesn't send yet.")
 SIM_MESSAGE = "Not available on a simulated controller."
-MIC_BLOCKED = ("No signal at all. macOS may be blocking the microphone (System Settings › Privacy & Security › "
-               "Microphone), or the controller's microphone is switched off.")
+
+
+def mic_blocked_text(platform: str = sys.platform, windows_build: int | None = None) -> str:
+    """Where this system hides its microphone switch (Windows 11 is build 22000 and later)."""
+    if platform == "win32":
+        if windows_build is None:
+            windows_build = sys.getwindowsversion().build
+        where = ("Settings › Privacy › Microphone › \"Allow desktop apps to access your microphone\""
+                 if windows_build < 22000 else
+                 "Settings › Privacy & security › Microphone › \"Let desktop apps access your microphone\"")
+        return f"No signal at all. Windows may be blocking the microphone ({where}), or the controller's microphone " \
+               "is switched off."
+    if platform == "darwin":
+        return ("No signal at all. macOS may be blocking the microphone (System Settings › Privacy & Security › "
+                "Microphone), or the controller's microphone is switched off.")
+    return ("No signal at all. The system may be blocking the microphone, or the controller's microphone is "
+            "switched off.")
+
+
+MIC_BLOCKED = mic_blocked_text()
 
 
 class AudioError(RuntimeError):

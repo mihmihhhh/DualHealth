@@ -46,7 +46,7 @@ def test_white_noise_is_not_a_tone():
 def test_silence_is_silent_not_detected():
     r = audio.analyse_tone(np.zeros(SR), SR, 1000)
     assert r.silent and not r.detected
-    assert "macOS" in r.summary()
+    assert r.summary() == audio.MIC_BLOCKED  # names this system's privacy switch (was "macOS" only; §70)
 
 
 def test_wrong_frequency_is_not_accepted():

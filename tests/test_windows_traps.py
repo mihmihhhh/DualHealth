@@ -90,3 +90,25 @@ def test_no_unix_only_module_at_the_top_of_tools_or_the_app():
                      else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
             bad += [f"{f.relative_to(ROOT)}: {n}" for n in names if n.split(".")[0] in UNIX_ONLY]
     assert not bad, bad
+
+
+# ------------------------------------------------------------------------------------------ wording (§70)
+def test_mic_blocked_names_the_right_settings_path():
+    from dualsense_health.diagnostics.audio import mic_blocked_text
+
+    win10 = mic_blocked_text("win32", 19045)
+    win11 = mic_blocked_text("win32", 22631)
+    assert "Windows" in win10 and "macOS" not in win10
+    assert "Settings › Privacy › Microphone" in win10 and "Allow desktop apps" in win10
+    assert "Privacy & security › Microphone" in win11 and "Let desktop apps" in win11
+    assert "macOS" in mic_blocked_text("darwin")
+    assert "macOS" not in mic_blocked_text("linux") and "Windows" not in mic_blocked_text("linux")
+
+
+def test_mic_blocked_on_this_system_names_this_system():
+    from dualsense_health.diagnostics import audio
+
+    if sys.platform == "win32":
+        assert "Windows" in audio.MIC_BLOCKED
+    elif sys.platform == "darwin":
+        assert "macOS" in audio.MIC_BLOCKED
