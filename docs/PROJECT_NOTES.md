@@ -3499,3 +3499,15 @@ that starts audio runs inside `audio_thread()`.
 - The platform check's 262/s counts the reports already waiting in the buffer; the real rate is 250/s.
 - Windows-only fixes from this session: §70, §71 and above. Mac suite on the branch: 778 passed; the one real
   failure (ULONG is 8 bytes on macOS) fixed with fixed-size fields.
+
+## 74. libopus on Windows (owner's OK, 2026-12-13)
+For the speaker over Bluetooth (§50) Windows needs its own libopus. Owner's rules: no vcpkg or VS build tools; a
+prebuilt 64-bit build from a reputable packager of the official source; check version and hash; licence in CREDITS.
+- Both candidates ship the latest upstream, **Opus 1.6.1** (Xiph, released 2026-01-14): conda-forge `libopus`
+  1.6.1 (no hash or file list on its page) and **MSYS2 `mingw-w64-x86_64-opus` 1.6.1-2 (chosen)**: published
+  package SHA256 `fae981c5…2154fd8c04`, matched by the download.
+- `native/libopus-0.dll`, 500 KB, x64, imports only KERNEL32.dll and msvcrt.dll (both part of Windows: nothing else
+  to ship), reports "libopus 1.6.1"; DLL SHA256 `e602e0f7…42acc4`, pinned by a test. BSD-3-Clause text in
+  `native/LICENSE-opus.txt`, source and hashes in CREDITS.md and `native/README.md`.
+- No code change: `bt_audio` already looks in `native/` for `libopus-0.dll`; the PyInstaller spec ships `native/`
+  (a test runs its `package_files()`). Platform check: "✓ libopus (Bluetooth speaker): found".

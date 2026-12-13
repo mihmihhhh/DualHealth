@@ -179,7 +179,7 @@ Status:
 | Tracker priority | Interactive ProcessType (Background dropped 0.7–13 % of reports) | none | **measure**: Windows 11 "efficiency mode" / power throttling may throttle a background process; if reports drop, opt out (SetProcessInformation ProcessPowerThrottling) |
 | `ui/theme.os_reduce_motion()` | NSWorkspace accessibilityDisplayShouldReduceMotion | returns False | **stub** → read SPI_GETCLIENTAREAANIMATION |
 | `haptics/bt.py _latency_critical()` | NSProcessInfo latency-critical activity while streaming | no-op | maybe: timeBeginPeriod(1) during BT haptics streaming if pacing is late |
-| `haptics/bt_audio._libopus()` | Homebrew libopus.dylib | looks for `opus.dll` on PATH | **missing**: ship opus.dll (x64) beside the app; until then BT speaker says libopus missing |
+| `haptics/bt_audio._libopus()` | Homebrew libopus.dylib | looks for `opus.dll` on PATH | **done (§74)**: `native/libopus-0.dll` (MSYS2 Opus 1.6.1, x64) shipped in the package; full paths only |
 | `haptics/audio.find_device()` / `diagnostics/audio.py` | DualSense = Core Audio device, 4 out / 2 in | must find "Wireless Controller"/"DualSense" with ≥ 4 out (WASAPI/MME/DirectSound list it differently) | **verify** channel count per host API; HD haptics need 4 output channels (ch 3/4) |
 | `sound/mixer.pick_output()` | default output unless it's the DualSense | same | verify |
 | `diagnostics/audio.MIC_BLOCKED` text | names macOS privacy settings | same text | **missing**: Windows text (Settings → Privacy → Microphone → "Let desktop apps access your microphone") |
