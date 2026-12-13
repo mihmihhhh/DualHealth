@@ -21,9 +21,9 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
 uv sync --group packaging
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-$opus = "src\dualsense_health\native\opus.dll"
-if (-not (Test-Path $opus)) {
-    Write-Warning "No $opus yet: the build works, but the speaker over Bluetooth will say libopus is missing."
+$native = "src\dualsense_health\native"
+if (-not ((Test-Path "$native\libopus-0.dll") -or (Test-Path "$native\opus.dll"))) {
+    Write-Warning "No libopus-0.dll in $native (§74): the build works, but the speaker over Bluetooth will say libopus is missing."
 }
 
 uv run --group packaging pyinstaller packaging\windows\DualHealth.spec --noconfirm --clean --distpath dist --workpath build

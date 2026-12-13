@@ -222,7 +222,19 @@ def test_opus_beside_a_frozen_exe(monkeypatch, tmp_path):
 def test_opus_missing_text_fits_the_system():
     from dualsense_health.haptics import bt_audio
 
-    assert "brew" not in bt_audio.opus_missing_text("win32") and "opus.dll" in bt_audio.opus_missing_text("win32")
+    assert "brew" not in bt_audio.opus_missing_text("win32") and "libopus-0.dll" in bt_audio.opus_missing_text("win32")
+
+
+def test_every_opus_message_names_the_file_we_ship():
+    """The build script and two messages still asked for "opus.dll" after libopus-0.dll was shipped (§75)."""
+    from dualsense_health.haptics import bt_audio
+
+    shipped = "libopus-0.dll"
+    assert bt_audio.WINDOWS_OPUS[0] == shipped and (bt_audio.NATIVE_DIR / shipped).is_file()
+    assert shipped in (ROOT / "tools" / "windows" / "build.ps1").read_text(encoding="utf-8")
+    assert "WINDOWS_OPUS[0]" in (ROOT / "tools" / "platform_check.py").read_text(encoding="utf-8")
+    both = bt_audio.NATIVE_DIR
+    assert bt_audio._opus_candidates("win32")[0] == str(both / shipped)
     assert "brew install opus" in bt_audio.opus_missing_text("darwin")
 
 

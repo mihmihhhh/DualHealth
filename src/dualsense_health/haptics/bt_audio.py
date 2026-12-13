@@ -38,13 +38,14 @@ OPUS_SET_COMPLEXITY = 4010
 OPUS_GET_COMPLEXITY = 4011
 
 
-NATIVE_DIR = Path(__file__).resolve().parent.parent / "native"  # libraries shipped with the app (opus.dll on Windows)
+NATIVE_DIR = Path(__file__).resolve().parent.parent / "native"  # libraries shipped with the app (libopus on Windows)
+WINDOWS_OPUS = ("libopus-0.dll", "opus.dll")  # the shipped MSYS2 build first (§74), then the official-build name
 
 
 def _opus_candidates(platform: str = sys.platform) -> list[str]:
-    """Where libopus may be, first match wins. Windows has no system copy, so the app ships opus.dll in `native/`
-    (or beside a frozen .exe). Full paths only: since Python 3.8 a bare "opus.dll" never searches PATH."""
-    names = {"win32": ["opus.dll", "libopus-0.dll"], "darwin": ["libopus.dylib", "libopus.0.dylib"]}.get(
+    """Where libopus may be, first match wins. Windows has no system copy, so the app ships libopus-0.dll in
+    `native/` (or beside a frozen .exe). Full paths only: since Python 3.8 a bare DLL name never searches PATH."""
+    names = {"win32": list(WINDOWS_OPUS), "darwin": ["libopus.dylib", "libopus.0.dylib"]}.get(
         platform, ["libopus.so.0", "libopus.so"])
     dirs = [NATIVE_DIR]
     if getattr(sys, "frozen", False):
@@ -71,7 +72,7 @@ def _libopus():
 
 def opus_missing_text(platform: str = sys.platform) -> str:
     if platform == "win32":
-        return "libopus isn't available (opus.dll belongs in the app's native folder)"
+        return f"libopus isn't available ({WINDOWS_OPUS[0]} belongs in the app's native folder)"
     if platform == "darwin":
         return "libopus isn't installed (macOS: brew install opus)"
     return "libopus isn't installed (install your system's libopus package)"

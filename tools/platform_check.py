@@ -188,7 +188,7 @@ def libraries() -> None:
 
         lib = bt_audio._libopus()
         say("libs", "libopus (Bluetooth speaker)", "ok" if lib else "warn",
-            "found" if lib else f"missing: put a 64-bit opus.dll in {bt_audio.NATIVE_DIR} (WINDOWS_HANDOVER §6.1.3)"
+            "found" if lib else f"missing: put a 64-bit {bt_audio.WINDOWS_OPUS[0]} in {bt_audio.NATIVE_DIR} (§74)"
             if sys.platform == "win32" else "missing: macOS: brew install opus")
     except Exception as exc:  # noqa: BLE001
         say("libs", "libopus", "warn", f"{exc}")
