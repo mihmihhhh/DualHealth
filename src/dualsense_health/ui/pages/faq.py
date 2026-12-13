@@ -80,7 +80,7 @@ QA = (
     ("Can I use the app with the controller?",
      "Yes. Here is how:\n\n"
      "1. L1 and R1 change page.\n"
-     "2. The D-pad or left stick moves between buttons.\n"
+     "2. The D-pad moves between buttons. The sticks never do, so testing them can't move the focus.\n"
      "3. Cross presses, Circle goes back.\n\n"
      "It pauses while a test needs your buttons, like the Buttons page or the Checkup."),
     ("Does the controller's speaker work over Bluetooth?",

@@ -482,3 +482,16 @@ def test_a_hand_edited_utf8_file_with_a_bom_reads_on_every_system(tmp_path):
     p.write_bytes("﻿".encode() + json.dumps({"nick": "Comando do João ✓"}, ensure_ascii=False).encode("utf-8"))
     assert jsonfile.read_dict(p) == {"nick": "Comando do João ✓"}
     assert not list(tmp_path.glob("*.corrupt-*"))  # read as it is, not treated as damaged
+
+
+# ------------------------------------------------------------------------------------------ navigation texts (3a3889d)
+def test_help_texts_say_only_the_dpad_moves_the_focus():
+    """Main: the sticks never navigate any more (they moved the focus on test pages). The texts must say so."""
+    import inspect
+
+    from dualsense_health.ui.pages import faq, settings_page
+
+    answer = dict(faq.QA)["Can I use the app with the controller?"]
+    assert "D-pad moves" in answer and "left stick" not in answer.lower()
+    row = inspect.getsource(settings_page).split('"Use the controller here"', 1)[1].split("self.pad", 1)[0]
+    assert "D-pad moves" in row and "stick" not in row.lower()
