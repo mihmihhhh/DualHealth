@@ -27,6 +27,11 @@ from .landing_centre import LandingCentreRunner
 from .persist import PersistCheck
 
 MEASURE_MS = 3000
+# Over Bluetooth a restart can come back slowly, or connect to another computer the controller is paired with (the
+# owner's went to the Mac, §78): after this long, say what to do instead of "Restarting…" forever.
+NOT_BACK_MS = 8000
+NOT_BACK_TEXT = ("The controller hasn't come back yet. Press PS to turn it on. If it's paired with another computer, "
+                 "it may have connected there: pair it again here.")
 CENTRED_OK_PCT = 1.6  # a calibrated stick should rest within ~2 counts of 128
 SETTLE_REPORTS = 100  # 0.4 s at 250 Hz
 SETTLE_SPAN = 2  # max change per axis while "settled" (allows the normal ±1 flicker)
@@ -514,8 +519,14 @@ class CalibrateCard(Card):
             return
         self._undoing = False
         self.hub.connected.disconnect(self._back_after_undo)
+        if hasattr(self, "_not_back"):
+            self._not_back.stop()
         self.step.setText("Back to the saved calibration. Nothing was changed.")
         QTimer.singleShot(4000, self.close_quietly)  # said it; then the card goes (no bare "Start" left behind)
+
+    def _still_not_back(self) -> None:
+        if self._undoing:
+            self.step.setText(NOT_BACK_TEXT)
 
     def _on_disconnected(self, _reason: str) -> None:
         """Unplugged mid-flow: a temporary calibration is gone with the power, so nothing changed. The restart
@@ -599,8 +610,15 @@ class CalibrateCard(Card):
         ds = self.hub.ds
         if ds is None:
             return
+        bluetooth = ds.transport is Transport.BLUETOOTH
         ds.reboot()  # the controller drops off USB and comes back with its saved calibration
         self.step.setText("Restarting the controller…")
+        if not hasattr(self, "_not_back"):
+            self._not_back = QTimer(self)
+            self._not_back.setSingleShot(True)
+            self._not_back.timeout.connect(self._still_not_back)
+        if bluetooth:
+            self._not_back.start(NOT_BACK_MS)
         self._clear_result()  # those numbers were the undone calibration: never leave them on screen
         clear_badge(self.badge)
         if not self._undoing:  # pressed twice before the controller is back: still one handler

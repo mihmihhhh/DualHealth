@@ -621,3 +621,44 @@ def test_leaving_triggers_switches_effects_off(tmp_path, monkeypatch):
         assert page.preset.currentText() == "Off"
     finally:
         d.close()
+
+
+@pytest.mark.parametrize("transport", ["BLUETOOTH", "USB"])
+def test_undo_over_bluetooth_says_what_to_do_when_the_controller_stays_away(tmp_path, monkeypatch, transport):
+    """Owner's PC (§78): Undo restarted the controller over Bluetooth and it reconnected to the Mac it was also
+    paired with; the card said "Restarting the controller…" forever. Over Bluetooth it now says what to do after
+    NOT_BACK_MS, and still finishes normally when the controller comes back. USB keeps the plain wait."""
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    from dualsense_health.protocol.constants import Transport
+    from dualsense_health.sim.driver import AppDriver
+    from dualsense_health.ui.pages import calibrate_card as cc
+
+    monkeypatch.setattr(cc, "NOT_BACK_MS", 100)
+    d = AppDriver("healthy")
+    try:
+        d.page("Sticks")
+        card = d.window.findChildren(cc.CalibrateCard)[0]
+        restarts = []
+
+        class Pad:
+            def __init__(self):
+                self.transport = Transport[transport]
+
+            def reboot(self):
+                restarts.append(1)
+
+        monkeypatch.setattr(d.hub, "ds", Pad())
+        card.revert()
+        d.pump(0.4)
+        assert restarts == [1]
+        if transport == "BLUETOOTH":
+            assert card.step.text() == cc.NOT_BACK_TEXT
+        else:
+            assert card.step.text() == "Restarting the controller…"
+        card._back_after_undo(None)  # it comes back after all
+        d.pump(0.3)
+        assert card.step.text().startswith("Back to the saved calibration")
+    finally:
+        monkeypatch.undo()
+        d.close()

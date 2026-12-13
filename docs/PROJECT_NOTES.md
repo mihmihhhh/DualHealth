@@ -3746,6 +3746,14 @@ normally after (longest gap 32 ms).
 click, L3/R3; D-pad N/E/S/W; L2 and R2 to 255; sticks 0–255 on every axis (right X peaked at 251); touch across
 x 20–1900, y 23–982 with two fingers. Same as USB.
 
+**Quick fine-tune → Undo over Bluetooth:** fine-tune worked (left 1.7 % → 0.0 %, temporary). Undo's restart then
+took the controller off the PC: it reconnected to **the Mac it was also paired with** (owner). Re-paired to the PC
+(remove + add in Bluetooth settings); calibration read back == saved, value for value: the temporary change was
+dropped as Undo should. The Mac will likely need to pair it again. **Fixed:** the card waited on "Restarting the
+controller…" forever. Over Bluetooth, after 8 s it now says: press PS; if it's paired with another computer it may
+have connected there, pair it again here. It still finishes normally if the controller comes back. USB unchanged.
+Trap: both transports, with and without the controller returning (fails without the fix).
+
 **Classic rumble latch:** a normal close stops the motors at once (3.4 mg after). A crash (no cleanup) leaves them
 buzzing, and the controller stops them by itself **~5 s** after the last report (380 mg until 4.2 s, 4 mg from
 6.2 s). Nothing stays latched.
