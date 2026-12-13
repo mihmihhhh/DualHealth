@@ -179,6 +179,7 @@ def test_pick_falls_back_when_wasapi_refuses_the_rate(monkeypatch):
         check_input_settings = check_output_settings
 
     monkeypatch.setattr(hd, "sd", FakeSd)
+    monkeypatch.setattr(sys, "platform", "win32")
     out = hd.pick_device("max_output_channels", 4, 4)
     assert hd.hostapi_name(PC_DEVICES[out], HOSTAPIS) == "Windows DirectSound"
     mic = hd.pick_device("max_input_channels", 1, 2, same_api_as_device=out)
@@ -331,3 +332,54 @@ def test_damaged_files_come_back_end_to_end():
     text = out.stdout.decode("utf-8", errors="replace")
     assert out.returncode == 0, text + out.stderr.decode("utf-8", errors="replace")
     assert text.count("✓") == 6
+
+
+# ------------------------------------------------------------------------------------------ the Mac is unchanged (§71)
+def test_mac_audio_pick_is_the_first_match_with_no_open_check(monkeypatch):
+    from dualsense_health.haptics import audio as hd
+
+    mac = [_dev("MacBook Speakers", 0, out=2), _dev("DualSense Wireless Controller", 0, out=4, inp=2),
+           _dev("DualSense Wireless Controller", 0, out=4, inp=2)]
+
+    class FakeSd:
+        query_devices = staticmethod(lambda: mac)
+        query_hostapis = staticmethod(lambda: [{"name": "Core Audio"}])
+
+        @staticmethod
+        def check_output_settings(**_k):
+            raise AssertionError("the Mac never ran this check")
+
+        check_input_settings = check_output_settings
+
+    monkeypatch.setattr(hd, "sd", FakeSd)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert hd.pick_device("max_output_channels", 4, 4) == 1
+    assert hd.pick_device("max_input_channels", 1, 2, same_api_as_device=1) == 1
+
+
+def test_mac_texts_are_word_for_word_the_old_ones(tmp_path, monkeypatch):
+    from dualsense_health.diagnostics import audio
+    from dualsense_health.diagnostics import game_support as gs
+
+    assert audio.mic_blocked_text("darwin") == (
+        "No signal at all. macOS may be blocking the microphone (System Settings › Privacy & Security › "
+        "Microphone), or the controller's microphone is switched off.")
+    assert audio.mic_settings_hint("darwin") == "On macOS check System Settings › Privacy & Security › Microphone."
+    (tmp_path / "Game").mkdir()
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert gs.scan(tmp_path / "Game").detail == "Point this at the game's install folder (or its .exe / .app)."
+
+
+def test_utf8_switch_is_windows_only(monkeypatch):
+    import io
+
+    import dualsense_health
+
+    stream = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", stream)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    dualsense_health._utf8_output()
+    assert stream.encoding == "cp1252"
+    monkeypatch.setattr(sys, "platform", "win32")
+    dualsense_health._utf8_output()
+    assert stream.encoding.lower().replace("-", "") == "utf8"

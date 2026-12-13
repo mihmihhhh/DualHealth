@@ -79,8 +79,10 @@ def mic_blocked_text(platform: str = sys.platform, windows_build: int | None = N
            "switched off."
 
 
-def mic_settings_hint() -> str:
-    where = mic_settings_path()
+def mic_settings_hint(platform: str = sys.platform) -> str:
+    if platform == "darwin":  # the Mac's wording, unchanged
+        return "On macOS check System Settings › Privacy & Security › Microphone."
+    where = mic_settings_path(platform)
     return f"Check {where}." if where else ""
 
 

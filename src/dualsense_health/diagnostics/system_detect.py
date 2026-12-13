@@ -196,6 +196,9 @@ def use_bundled_sdl() -> None:
 
     pysdl2-dll fills the variable only when it is unset. The old code set it to "" first, so pysdl2 searched the
     system instead: Homebrew's copy on the Mac, nothing at all on Windows (the games check lost its SDL layer)."""
+    if sys.platform != "win32":  # the Mac keeps its old lookup (it finds a system SDL2, e.g. Homebrew's)
+        os.environ.setdefault("PYSDL2_DLL_PATH", "")
+        return
     if os.environ.get("PYSDL2_DLL_PATH"):
         return
     try:

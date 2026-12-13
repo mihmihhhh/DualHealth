@@ -205,6 +205,7 @@ def _fake_tracker(monkeypatch, data, script: str, *args: str):
     return control, child
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only: elsewhere terminate() is SIGTERM, already graceful")
 def test_stop_lets_a_working_tracker_save_and_exit(data, monkeypatch):
     """Windows' terminate() kills on the spot: a tracker holding the controller must be let to save its minute."""
     marker = data / "saved.txt"
@@ -235,8 +236,23 @@ def test_stop_from_the_open_app_does_not_wait(data, monkeypatch):
         child.kill()
 
 
+def test_mac_stop_is_unchanged_terminate_at_once(data, monkeypatch):
+    """Gated to Windows (§71): on the Mac stop() terminates at once, as before, even with no app open."""
+    import time
+
+    control, child = _fake_tracker(monkeypatch, data, "import time; time.sleep(60)")
+    monkeypatch.setattr(control.sys, "platform", "darwin")
+    try:
+        t0 = time.monotonic()
+        control.stop()
+        assert time.monotonic() - t0 < 2.0 and child.poll() is not None
+    finally:
+        child.kill()
+
+
 def test_stop_ends_a_tracker_that_never_exits(data, monkeypatch):
     control, child = _fake_tracker(monkeypatch, data, "import time; time.sleep(60)")
+    monkeypatch.setattr(control.sys, "platform", "win32")
     try:
         control.stop(grace_s=0.5)
         assert child.poll() is not None

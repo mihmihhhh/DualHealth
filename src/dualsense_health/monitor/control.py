@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 
 import psutil
 
@@ -50,7 +51,8 @@ def start() -> int:
 
 def stop(grace_s: float = GRACE_S) -> None:
     """Switch tracking off. A tracker holding the controller gets `grace_s` to save its last minute and exit by
-    itself: on Windows terminate() is TerminateProcess, which kills it on the spot and loses that minute. While an
+    itself: on Windows terminate() is TerminateProcess, which kills it on the spot and loses that minute (macOS:
+    terminate() is SIGTERM, which the tracker already handles by saving, so nothing changes there). While an
     app window is open the tracker is idle (the app holds the controller) with nothing to save, so it ends at once
     and the window never waits."""
     settings.save("background_tracking", False)  # the tracker sees this and exits by itself
@@ -60,7 +62,7 @@ def stop(grace_s: float = GRACE_S) -> None:
         return
     try:
         proc = psutil.Process(pid)
-        if grace_s > 0 and not lease.app_is_open(include_self=True):
+        if sys.platform == "win32" and grace_s > 0 and not lease.app_is_open(include_self=True):
             try:
                 proc.wait(timeout=grace_s)
                 return

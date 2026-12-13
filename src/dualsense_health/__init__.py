@@ -9,6 +9,8 @@ def _utf8_output() -> None:
     no streams at all."""
     import sys
 
+    if sys.platform != "win32":
+        return
     for stream in (sys.stdout, sys.stderr):
         encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
         if stream is None or encoding == "utf8" or not hasattr(stream, "reconfigure"):

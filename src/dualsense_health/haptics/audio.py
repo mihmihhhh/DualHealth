@@ -3,6 +3,8 @@ audio device; that needs the reverse-engineered BT report 0x32 (PROJECT_NOTES §
 
 from __future__ import annotations
 
+import sys
+
 import numpy as np
 
 from .waveforms import SR, stereo4
@@ -52,6 +54,8 @@ def pick_device(key: str, minimum: int, channels: int, same_api_as_device: int |
         found = ranked_devices(devices, hostapis, key, minimum, same)
     except Exception:  # noqa: BLE001 - audio backends raise many kinds of errors
         return None
+    if sys.platform != "win32":  # one host API (Core Audio): the first match, exactly as before
+        return found[0] if found else None
     check = sd.check_output_settings if key == "max_output_channels" else sd.check_input_settings
     for i in found:
         try:

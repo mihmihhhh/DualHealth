@@ -232,6 +232,7 @@ def test_game_scan_in_the_app(page, tmp_path):
 def test_bundled_sdl_is_used_when_the_path_is_empty(monkeypatch):
     """An empty PYSDL2_DLL_PATH used to hide pysdl2-dll's copy: Windows then had no SDL at all."""
     sdl2dll = pytest.importorskip("sdl2dll")
+    monkeypatch.setattr(sd.sys, "platform", "win32")
     monkeypatch.setenv("PYSDL2_DLL_PATH", "")
     sd.use_bundled_sdl()
     assert os.environ["PYSDL2_DLL_PATH"] == sdl2dll.get_dllpath()
@@ -239,11 +240,21 @@ def test_bundled_sdl_is_used_when_the_path_is_empty(monkeypatch):
 
 
 def test_a_path_set_by_the_user_is_kept(monkeypatch, tmp_path):
+    monkeypatch.setattr(sd.sys, "platform", "win32")
     monkeypatch.setenv("PYSDL2_DLL_PATH", str(tmp_path))
     sd.use_bundled_sdl()
     assert os.environ["PYSDL2_DLL_PATH"] == str(tmp_path)
 
 
+def test_the_mac_keeps_its_old_sdl_lookup(monkeypatch):
+    """Gated to Windows (§71): on the Mac the variable is set to "" as before, so pysdl2 finds the system SDL."""
+    monkeypatch.setattr(sd.sys, "platform", "darwin")
+    monkeypatch.delenv("PYSDL2_DLL_PATH", raising=False)
+    sd.use_bundled_sdl()
+    assert os.environ["PYSDL2_DLL_PATH"] == ""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows loads the bundled SDL2; the Mac uses a system copy")
 def test_sdl_loads_in_a_fresh_process():
     """The games check's SDL layer must start on every system (fresh process: sdl2 caches its library on import)."""
     code = ("import os; os.environ.pop('PYSDL2_DLL_PATH', None)\n"
