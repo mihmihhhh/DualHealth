@@ -22,6 +22,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..haptics import audio as hd_audio
 from ..haptics.waveforms import SR
 from ..protocol.constants import Transport
 from ..protocol.output_report import (
@@ -55,21 +56,32 @@ BT_MESSAGE = ("Audio tests need the USB cable for now. Over Bluetooth the contro
 SIM_MESSAGE = "Not available on a simulated controller."
 
 
-def mic_blocked_text(platform: str = sys.platform, windows_build: int | None = None) -> str:
-    """Where this system hides its microphone switch (Windows 11 is build 22000 and later)."""
+def mic_settings_path(platform: str = sys.platform, windows_build: int | None = None) -> str:
+    """Where this system keeps its microphone switch for apps (Windows 11 is build 22000 and later). "" if unknown."""
     if platform == "win32":
         if windows_build is None:
             windows_build = sys.getwindowsversion().build
-        where = ("Settings › Privacy › Microphone › \"Allow desktop apps to access your microphone\""
-                 if windows_build < 22000 else
-                 "Settings › Privacy & security › Microphone › \"Let desktop apps access your microphone\"")
-        return f"No signal at all. Windows may be blocking the microphone ({where}), or the controller's microphone " \
-               "is switched off."
+        return ("Settings › Privacy › Microphone › \"Allow desktop apps to access your microphone\""
+                if windows_build < 22000 else
+                "Settings › Privacy & security › Microphone › \"Let desktop apps access your microphone\"")
     if platform == "darwin":
-        return ("No signal at all. macOS may be blocking the microphone (System Settings › Privacy & Security › "
-                "Microphone), or the controller's microphone is switched off.")
-    return ("No signal at all. The system may be blocking the microphone, or the controller's microphone is "
-            "switched off.")
+        return "System Settings › Privacy & Security › Microphone"
+    return ""
+
+
+def mic_blocked_text(platform: str = sys.platform, windows_build: int | None = None) -> str:
+    where = mic_settings_path(platform, windows_build)
+    system = {"win32": "Windows", "darwin": "macOS"}.get(platform, "The system")
+    if not where:
+        return ("No signal at all. The system may be blocking the microphone, or the controller's microphone is "
+                "switched off.")
+    return f"No signal at all. {system} may be blocking the microphone ({where}), or the controller's microphone is " \
+           "switched off."
+
+
+def mic_settings_hint() -> str:
+    where = mic_settings_path()
+    return f"Check {where}." if where else ""
 
 
 MIC_BLOCKED = mic_blocked_text()
@@ -280,10 +292,6 @@ class MuteButton:
 
 
 # ------------------------------------------------------------------------------------------------ backend
-def _is_dualsense(name: str) -> bool:
-    return "DualSense" in name or "Wireless Controller" in name
-
-
 class SoundDeviceBackend:
     """The real audio devices (PortAudio). Replaced by a fake in tests."""
 
@@ -291,22 +299,12 @@ class SoundDeviceBackend:
         return sd is not None
 
     def output_device(self) -> int | None:
-        return self._find("max_output_channels", 4)
+        return hd_audio.pick_device("max_output_channels", 4, 4)
 
     def input_device(self) -> int | None:
-        return self._find("max_input_channels", 1)
-
-    @staticmethod
-    def _find(key: str, minimum: int) -> int | None:
-        if sd is None:
-            return None
-        try:
-            for i, d in enumerate(sd.query_devices()):
-                if _is_dualsense(d["name"]) and d[key] >= minimum:
-                    return i
-        except Exception:  # noqa: BLE001 - audio backends raise many kinds of errors
-            return None
-        return None
+        """The microphone on the same host API as the output: the speaker → mic test is one duplex stream, which
+        PortAudio refuses across host APIs (on Windows the output was MME and the mic DirectSound, §70)."""
+        return hd_audio.pick_device("max_input_channels", 1, 2, same_api_as_device=self.output_device())
 
     def play(self, buf: np.ndarray, device: int) -> None:
         try:
@@ -330,7 +328,7 @@ class SoundDeviceBackend:
             stream.start()
         except Exception as exc:  # noqa: BLE001
             raise AudioError(f"Couldn't open the microphone ({exc}). "
-                             "On macOS check System Settings › Privacy & Security › Microphone.") from exc
+                             + mic_settings_hint()) from exc
         return stream
 
     def play_and_record(self, buf: np.ndarray, out_dev: int, in_dev: int, seconds: float) -> np.ndarray:
@@ -349,7 +347,7 @@ class SoundDeviceBackend:
             sd.stop()
         except Exception as exc:  # noqa: BLE001
             raise AudioError(f"Couldn't record from the microphone ({exc}). "
-                             "On macOS check System Settings › Privacy & Security › Microphone.") from exc
+                             + mic_settings_hint()) from exc
         return np.asarray(rec)
 
 

@@ -13,17 +13,57 @@ except (ImportError, OSError):  # pragma: no cover
     sd = None
 
 
-def find_device() -> int | None:
+# Windows lists the controller once per host API (§70). WASAPI first: 48 kHz like the controller, and full names (MME
+# cuts them to 31 characters, so "Microphone (DualSense…" can lose the word). macOS has one host API: order unchanged.
+HOSTAPI_ORDER = ("Windows WASAPI", "Windows DirectSound", "MME", "Windows WDM-KS")
+
+
+def is_dualsense(name: str) -> bool:
+    return "DualSense" in name or "Wireless Controller" in name
+
+
+def hostapi_name(device: dict, hostapis) -> str:
+    try:
+        return hostapis[device["hostapi"]]["name"]
+    except (KeyError, IndexError, TypeError):
+        return ""
+
+
+def ranked_devices(devices, hostapis, key: str, minimum: int, same_api_as: str = "") -> list[int]:
+    """The controller's devices with at least `minimum` of `key` (max_output_channels / max_input_channels), best
+    first. `same_api_as` puts that host API first: a play-and-record stream needs both ends on one host API."""
+    def rank(i: int) -> tuple[int, int]:
+        api = hostapi_name(devices[i], hostapis)
+        order = HOSTAPI_ORDER.index(api) if api in HOSTAPI_ORDER else len(HOSTAPI_ORDER)
+        return (0 if same_api_as and api == same_api_as else 1, order)
+
+    found = [i for i, d in enumerate(devices) if is_dualsense(d["name"]) and d[key] >= minimum]
+    return sorted(found, key=rank)  # stable: equal ranks keep the system's order
+
+
+def pick_device(key: str, minimum: int, channels: int, same_api_as_device: int | None = None) -> int | None:
+    """The best controller device that really opens with `channels` at SR (WASAPI shared mode refuses another rate:
+    then the next host API is tried). None when there's none."""
     if sd is None:
         return None
     try:
-        for i, d in enumerate(sd.query_devices()):
-            name = d["name"]
-            if d["max_output_channels"] >= 4 and ("DualSense" in name or "Wireless Controller" in name):
-                return i
+        devices, hostapis = sd.query_devices(), sd.query_hostapis()
+        same = hostapi_name(devices[same_api_as_device], hostapis) if same_api_as_device is not None else ""
+        found = ranked_devices(devices, hostapis, key, minimum, same)
     except Exception:  # noqa: BLE001 - audio backends raise many kinds of errors
         return None
-    return None
+    check = sd.check_output_settings if key == "max_output_channels" else sd.check_input_settings
+    for i in found:
+        try:
+            check(device=i, channels=min(channels, devices[i][key]), samplerate=SR)
+            return i
+        except Exception:  # noqa: BLE001 - this one won't open at SR: try the next
+            continue
+    return found[0] if found else None
+
+
+def find_device() -> int | None:
+    return pick_device("max_output_channels", 4, 4)
 
 
 def available() -> bool:

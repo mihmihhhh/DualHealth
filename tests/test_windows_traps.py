@@ -112,3 +112,82 @@ def test_mic_blocked_on_this_system_names_this_system():
         assert "Windows" in audio.MIC_BLOCKED
     elif sys.platform == "darwin":
         assert "macOS" in audio.MIC_BLOCKED
+
+
+# ------------------------------------------------------------------------------------------ audio devices (§70)
+# The owner's Windows 10 PC (Portuguese names), as PortAudio listed it with the controller on USB.
+HOSTAPIS = [{"name": "MME"}, {"name": "Windows DirectSound"}, {"name": "Windows WASAPI"}, {"name": "Windows WDM-KS"}]
+
+
+def _dev(name, api, out=0, inp=0):
+    return {"name": name, "hostapi": api, "max_output_channels": out, "max_input_channels": inp}
+
+
+PC_DEVICES = [
+    _dev("Mapeador de som da Microsoft - Output", 0, out=2),
+    _dev("Auscultadores com Microfone (Du", 0, inp=2),  # MME cut the name: "DualSense" is gone
+    _dev("Altifalantes (Realtek(R) Audio)", 0, out=2),
+    _dev("Altifalantes (DualSense Wireles", 0, out=4),
+    _dev("Auscultadores com Microfone (DualSense Wireless Controller)", 1, inp=2),
+    _dev("Altifalantes (DualSense Wireless Controller)", 1, out=4),
+    _dev("Altifalantes (DualSense Wireless Controller)", 2, out=4),
+    _dev("Auscultadores com Microfone (DualSense Wireless Controller)", 2, inp=2),
+    _dev("Altifalantes (DualSense Wireless Controller)", 3, out=4),
+    _dev("Auscultadores com Microfone (DualSense Wireless Controller)", 3, inp=2),
+]
+
+
+def test_windows_prefers_wasapi_and_keeps_mic_and_speaker_on_one_host_api():
+    from dualsense_health.haptics import audio as hd
+
+    out = hd.ranked_devices(PC_DEVICES, HOSTAPIS, "max_output_channels", 4)
+    assert [HOSTAPIS[PC_DEVICES[i]["hostapi"]]["name"] for i in out][:3] == \
+        ["Windows WASAPI", "Windows DirectSound", "MME"]
+    for out_dev in out:  # whichever output opens, the mic comes from the same host API when it has one
+        api = hd.hostapi_name(PC_DEVICES[out_dev], HOSTAPIS)
+        mic = hd.ranked_devices(PC_DEVICES, HOSTAPIS, "max_input_channels", 1, same_api_as=api)[0]
+        if api != "MME":  # MME's mic lost "DualSense" from its name: no MME mic to pair with
+            assert hd.hostapi_name(PC_DEVICES[mic], HOSTAPIS) == api
+
+
+def test_macos_order_is_unchanged():
+    from dualsense_health.haptics import audio as hd
+
+    mac = [_dev("MacBook Speakers", 0, out=2), _dev("DualSense Wireless Controller", 0, out=4, inp=2)]
+    assert hd.ranked_devices(mac, [{"name": "Core Audio"}], "max_output_channels", 4) == [1]
+    assert hd.ranked_devices(mac, [{"name": "Core Audio"}], "max_input_channels", 1) == [1]
+
+
+def test_pick_falls_back_when_wasapi_refuses_the_rate(monkeypatch):
+    """WASAPI shared mode only opens at the mixer's rate: if it refuses 48 kHz, the next host API is used."""
+    from dualsense_health.haptics import audio as hd
+
+    class FakeSd:
+        @staticmethod
+        def query_devices():
+            return PC_DEVICES
+
+        @staticmethod
+        def query_hostapis():
+            return HOSTAPIS
+
+        @staticmethod
+        def check_output_settings(device, channels, samplerate):
+            if PC_DEVICES[device]["hostapi"] == 2:
+                raise ValueError("Invalid sample rate")
+
+        check_input_settings = check_output_settings
+
+    monkeypatch.setattr(hd, "sd", FakeSd)
+    out = hd.pick_device("max_output_channels", 4, 4)
+    assert hd.hostapi_name(PC_DEVICES[out], HOSTAPIS) == "Windows DirectSound"
+    mic = hd.pick_device("max_input_channels", 1, 2, same_api_as_device=out)
+    assert hd.hostapi_name(PC_DEVICES[mic], HOSTAPIS) == "Windows DirectSound"
+
+
+def test_mic_error_hint_never_says_macos_on_windows(monkeypatch):
+    from dualsense_health.diagnostics import audio
+
+    assert "Privacy & Security" in audio.mic_blocked_text("darwin")  # the Mac text is unchanged
+    if sys.platform == "win32":
+        assert "macOS" not in audio.mic_settings_hint() and "Microphone" in audio.mic_settings_hint()
