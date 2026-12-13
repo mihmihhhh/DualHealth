@@ -181,9 +181,12 @@ def test_bluetooth_explains_before_the_click(sim):
     _bluetooth(d)
     page = d.page("Sticks")
     page._refresh_transport()
+    from dualsense_health.device import bt_range_ok
+
     centre, rng = page._fix_items["centre"], page._fix_items["range"]
-    assert not centre.isEnabled() and not rng.isEnabled()
-    assert "USB cable" in centre.text() and "USB cable" in rng.text()
+    assert not centre.isEnabled() and "USB cable" in centre.text()
+    # range calibration works over Bluetooth where proven (Windows, §81); elsewhere it still needs the cable
+    assert rng.isEnabled() == bt_range_ok() and ("USB cable" in rng.text()) != bt_range_ok()
     assert "USB cable" in centre.toolTip()
     assert "USB cable" in page.hint.text()
     enabled = [a.text() for a in page.fix_btn.menu_.actions() if a.isEnabled() and not a.isSeparator()]
