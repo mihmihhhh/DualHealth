@@ -74,7 +74,7 @@ def enable() -> bool:
             cmd = " ".join(f'"{a}"' if " " in a else a for a in _command())
             if env := _env():  # Run entries have no env; the tracker accepts the folder as an argument instead
                 cmd += f' --data-dir "{env["DSH_DATA_DIR"]}"'
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
                 winreg.SetValueEx(k, WIN_VALUE, 0, winreg.REG_SZ, cmd)
         else:
             p = _desktop_path()

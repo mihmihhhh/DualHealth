@@ -1,4 +1,5 @@
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -23,3 +24,26 @@ def usb_idle_reports() -> list[bytes]:
 @pytest.fixture
 def fixture_bytes():
     return lambda name: (FIXTURES / name).read_bytes()
+
+
+# Never the real login item. On the Mac a test points HOME at a scratch folder; on Windows the Run key is the real
+# registry, so every test session writes to a scratch key instead, removed afterwards (§70).
+TEST_RUN_KEY = r"Software\DualSenseHealthTests\Run"
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_real_login_item():
+    from dualsense_health.monitor import autostart
+
+    real = autostart.WIN_RUN_KEY
+    autostart.WIN_RUN_KEY = TEST_RUN_KEY
+    yield
+    autostart.WIN_RUN_KEY = real
+    if sys.platform == "win32":
+        import winreg
+
+        for key in (TEST_RUN_KEY, r"Software\DualSenseHealthTests"):
+            try:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+            except OSError:
+                pass

@@ -122,8 +122,6 @@ def test_autostart_enable_disable_roundtrip(data, tmp_path, monkeypatch):
 
     from dualsense_health.monitor import autostart
 
-    if sys.platform == "win32":
-        pytest.skip("registry path is exercised on the Windows run")
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
@@ -136,6 +134,15 @@ def test_autostart_enable_disable_roundtrip(data, tmp_path, monkeypatch):
         assert pl["ProgramArguments"][1:] == ["-m", "dualsense_health.monitor"] and pl["RunAtLoad"] is True
         assert pl["EnvironmentVariables"] == {"DSH_DATA_DIR": str(data)}  # same settings + history at login
         assert str(autostart._plist_path()).startswith(str(home))
+    if sys.platform == "win32":  # a scratch key (conftest), never the real Run key
+        import winreg
+
+        assert autostart.WIN_RUN_KEY != r"Software\Microsoft\Windows\CurrentVersion\Run"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, autostart.WIN_RUN_KEY) as k:
+            cmd, _ = winreg.QueryValueEx(k, autostart.WIN_VALUE)
+        assert "pythonw.exe" in cmd.lower()  # no console window at login
+        assert cmd.split('" ', 1)[-1].startswith("-m dualsense_health.monitor") or " -m dualsense_health.monitor" in cmd
+        assert f'--data-dir "{data}"' in cmd  # same settings + history at login
     autostart.disable()
     assert not autostart.is_enabled()
     autostart.disable()  # idempotent
