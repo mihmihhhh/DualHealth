@@ -65,14 +65,17 @@ QA = (
      "as buzz. The Haptics page tests both sides.\n\n"
      + by_system("HD haptics work over USB and Bluetooth. Over Bluetooth on a Mac they are a little less smooth.",
                  "HD haptics work over USB and Bluetooth. On a Mac, Bluetooth makes them a little less smooth; on "
-                 "Windows that hasn't been measured yet.")),
+                 "Windows they come through in full (measured on the owner's PC).")),
     ("USB or Bluetooth, Mac or Windows: what works where?", None),  # the live comparison table
     ("Will my games work with it?",
      "Help ▸ Will games see it? checks this computer the way games do.\n\n"
      "Check a game… reads a game's files and tells you whether it supports the DualSense as it is, or needs "
      "Steam Input."),
-    ("Does DualHealth replace Steam Input, DSX or DS4Windows?",
-     "No. It works alongside them and never takes the controller away from your games."),
+    ("Does it work with Steam Input, DSX or DS4Windows?",
+     "Yes. They translate the controller for your games; DualHealth checks its health. They run side by side, and "
+     "DualHealth never takes the controller away from your games.\n\n"
+     "If a test looks wrong while one of them runs (Steam Input can take over rumble, triggers or the light), close "
+     "it and test again."),
     ("What does the History and the health notes do?",
      "While DualHealth is open, or with background tracking on, it quietly records drift, stuck or phantom "
      "buttons, knocks and battery health.\n\n"
@@ -96,7 +99,7 @@ QA = (
      "(tested once) after a fault in the app's sound encoder was fixed.\n\n"
      + by_system("The app's speaker, headphone and microphone tests still use the cable. Windows is tested next.",
                  "The app's speaker, headphone and microphone tests still use the cable. On Windows the Bluetooth "
-                 "speaker hasn't been tried yet.")),
+                 "speaker came through clearly too (tested once).")),
     ("The sounds are too loud or too quiet.",
      "Settings ▸ Volume has separate sliders for sounds and music (50 % is the designed level).\n\n"
      + key_text("Ctrl+M turns all sound off or on.")),

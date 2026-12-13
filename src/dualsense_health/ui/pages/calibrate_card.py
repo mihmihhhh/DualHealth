@@ -30,8 +30,8 @@ MEASURE_MS = 3000
 # Over Bluetooth a restart can come back slowly, or connect to another computer the controller is paired with (the
 # owner's went to the Mac, §78): after this long, say what to do instead of "Restarting…" forever.
 NOT_BACK_MS = 8000
-NOT_BACK_TEXT = ("The controller hasn't come back yet. Press PS to turn it on. If it's paired with another computer, "
-                 "it may have connected there: pair it again here.")
+NOT_BACK_TEXT = ("The controller hasn't come back yet. Press PS to turn it on. If it keeps blinking, it went back to "
+                 "the last computer it was paired with: remove it in Bluetooth settings and pair it again here.")
 CENTRED_OK_PCT = 1.6  # a calibrated stick should rest within ~2 counts of 128
 SETTLE_REPORTS = 100  # 0.4 s at 250 Hz
 SETTLE_SPAN = 2  # max change per axis while "settled" (allows the normal ±1 flicker)

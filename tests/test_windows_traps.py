@@ -939,3 +939,31 @@ def test_the_simulator_never_reads_windows_sound(tmp_path, monkeypatch):
         assert reads == []
     finally:
         d.close()
+
+
+# ------------------------------------------------------------------------------------------ pairing sticks (§78)
+def test_pairing_steps_say_how_to_make_it_stick():
+    """A fresh pairing is stored only by a normal power-off; a restart before that sent the controller back to the
+    Mac, blinking forever on the PC (§78)."""
+    from dualsense_health.troubleshoot.connection import pairing_steps
+
+    text = pairing_steps()
+    assert "4. Turn it off once (hold PS 10 seconds), then press PS" in text
+    assert "only to the last computer it was paired with" in text
+
+
+def test_undo_hint_says_what_to_do_when_it_keeps_blinking():
+    from dualsense_health.ui.pages.calibrate_card import NOT_BACK_TEXT
+
+    assert "keeps blinking" in NOT_BACK_TEXT and "pair it again" in NOT_BACK_TEXT
+
+
+def test_faq_says_we_work_with_steam_input_and_dsx_not_replace_them():
+    from dualsense_health.ui.pages import faq
+
+    qa = dict(faq.QA)
+    assert "Does it work with Steam Input, DSX or DS4Windows?" in qa
+    assert qa["Does it work with Steam Input, DSX or DS4Windows?"].startswith("Yes.")
+    assert not any("replace" in q.lower() for q in qa)
+    text = " ".join(a for a in qa.values() if a)
+    assert "hasn't been measured yet" not in text and "hasn't been tried yet" not in text
