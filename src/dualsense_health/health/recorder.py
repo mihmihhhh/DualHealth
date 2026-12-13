@@ -33,6 +33,13 @@ FLUSH_S = 60.0
 MOTION_S = 0.02 - 1e-4  # motion checks: 50 a second (a hair early, so float rounding never skips a USB slot)
 SLOW_S = 0.1 - 1e-4  # sticks/triggers/battery: 10 a second
 TS_HZ = 3_000_000
+# Bluetooth's counter wraps at 16. A jump in the controller's clock worth 16+ reports is read as 16+ lost, but only
+# if it is long: at Windows' ~690 reports/s (vs the Mac's ~66) 16 reports are 23 ms, and the controller pausing for
+# that long without losing anything is common, so short jumps can't be told apart. On the owner's PC a fresh
+# Bluetooth link logged ~150,000 "lost" a minute out of ~37,000 received (§78). The Mac's 16 reports are ~240 ms:
+# unchanged there.
+UNWRAP_MIN_TS = TS_HZ // 10  # 100 ms of controller time
+TICK_MIN_TS = TS_HZ // 2000  # 0.5 ms: no real spacing is shorter; a smaller learnt spacing would inflate every jump
 CHATTER_S = 0.015
 IMPOSSIBLE_S = 0.005
 STILL_RANGE = 12  # gyro counts of change within 0.2 s; resting ≤ 4, holding ≥ 95 (measured)
@@ -132,6 +139,7 @@ class HealthRecorder:
         self._fell_at = -1e9
         self._next_motion = self._next_slow = 0.0
         self._bt_tick = 0.0  # usual controller-clock spacing between Bluetooth reports (learnt)
+        self._wall = 0.0  # the computer's time at the previous report
         self._motion_n = self._slow_n = 0
         self._backlog: list[tuple] = []  # writes that failed (database busy/locked, disk full): retried later
         self.write_errors = 0
@@ -146,13 +154,15 @@ class HealthRecorder:
             seq, mask = r[off + 6], 0xFF
         ts = r[off + 27] | r[off + 28] << 8 | r[off + 29] << 16 | r[off + 30] << 24
         dt = (ts - self._ts) & 0xFFFFFFFF if self._ts is not None else 0
+        wall = now if now is not None else time.monotonic()
         if self._seq is not None:
             gap = (seq - self._seq) & mask
             if mask == 0x0F:
-                gap = self._bt_unwrap(gap, dt)
+                gap = self._bt_unwrap(gap, dt, wall - self._wall)
             if gap > 1:
                 m.dropped += gap - 1
         self._seq = seq
+        self._wall = wall
         if self._ts is not None:
             self.t += dt / TS_HZ if dt < 5 * TS_HZ else 0.004  # a huge jump = reconnect; don't invent time
         self._ts = ts
@@ -193,15 +203,17 @@ class HealthRecorder:
             self._slow_n = n
             self._slow(r, off, t, now if now is not None else time.time())
 
-    def _bt_unwrap(self, gap: int, dt: int) -> int:
+    def _bt_unwrap(self, gap: int, dt: int, wall_s: float = 1e9) -> int:
         """The Bluetooth counter only counts to 16, so losing 16 reports in a row looked like losing none. The
         controller's clock says how much time really passed: with the usual spacing between reports learnt from
         clean steps, a jump worth 16+ reports is unwrapped (gap + 16k). Unknown spacing, or a reconnect-sized jump
         (over 5 s): trust the counter."""
         tick = self._bt_tick
-        if gap == 1 and 0 < dt < TS_HZ // 10:
+        if gap == 1 and TICK_MIN_TS <= dt < TS_HZ // 10:
             self._bt_tick = dt if tick == 0.0 else tick + (dt - tick) / 32  # slow average: one late report can't skew
-        elif tick > 0 and dt < 5 * TS_HZ:
+        elif tick > 0 and UNWRAP_MIN_TS <= dt < 5 * TS_HZ and dt <= (wall_s + 0.05) * TS_HZ * 1.5:
+            # …and only when the computer's own clock agrees that much time passed: reports can't go missing faster
+            # than time passes (a controller clock that jumps about, as on a fresh link, can't invent losses)
             est = dt / tick
             if est > 15.5:
                 gap += 16 * round((est - gap) / 16)

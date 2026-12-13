@@ -1012,3 +1012,23 @@ def test_a_python_started_like_the_tracker_shows_no_window(tmp_path):
         for c in psutil.Process(p.pid).children(recursive=True):
             c.kill()
         p.kill()
+
+
+def test_internal_check_ignores_fast_bluetooth_pauses():
+    """The internal check's Bluetooth unwrap had the same flaw as History's (§78)."""
+    from dualsense_health.diagnostics.internals import RestSample, link_check
+
+    samples, seq, ts = [], 0, 0
+    for i in range(2000):
+        ts += 3738 * (20 if i % 50 == 49 else 1)
+        seq = (seq + 1) % 16
+        samples.append(RestSample(seq, ts, (0, 0, 1), (0, 0, 0), (0, 8192, 0), (0, 0, 0), (128,) * 4, (0, 0), 0))
+    check = link_check(samples, usb=False)
+    assert check.verdict == "good" and check.metrics.get("lost_pct", 0) == 0, (check.verdict, check.result)
+    samples, seq, ts = [], 0, 0
+    for i in range(2000):  # a real 200 ms dropout still shows
+        lost = 160 if i == 1000 else 0
+        ts += 3738 * (1 + lost)
+        seq = (seq + 1 + lost) % 16
+        samples.append(RestSample(seq, ts, (0, 0, 1), (0, 0, 0), (0, 8192, 0), (0, 0, 0), (128,) * 4, (0, 0), 0))
+    assert link_check(samples, usb=False).verdict != "good"
