@@ -226,7 +226,7 @@ def test_opus_missing_text_fits_the_system():
 
 
 def test_every_opus_message_names_the_file_we_ship():
-    """The build script and two messages still asked for "opus.dll" after libopus-0.dll was shipped (§75)."""
+    """The build script and two messages still asked for "opus.dll" after libopus-0.dll was shipped (§77)."""
     from dualsense_health.haptics import bt_audio
 
     shipped = "libopus-0.dll"
@@ -511,7 +511,7 @@ def test_help_texts_say_only_the_dpad_moves_the_focus():
     assert "D-pad moves" in row and "stick" not in row.lower()
 
 
-# ------------------------------------------------------------------------------------------ audio threads (§73)
+# ------------------------------------------------------------------------------------------ audio threads (§75)
 class _FakeOle32:
     def __init__(self, hr=0):
         self.hr, self.calls = hr, []
@@ -618,7 +618,7 @@ def test_a_wasapi_stream_starts_from_a_worker_thread():
     assert result == ["ok"]
 
 
-# ------------------------------------------------------------------------------------------ libopus (§74)
+# ------------------------------------------------------------------------------------------ libopus (§76)
 OPUS_DLL_SHA256 = "e602e0f79080e988df0ab1c9ce2ec9c11325c3d808fbae3230ad1cfd4942acc4"
 
 
@@ -662,7 +662,7 @@ def test_the_packaged_app_carries_opus_and_its_licence():
     assert "LICENSE-opus.txt" in shipped
 
 
-# ------------------------------------------------------------------------------------------ hand-edited files (§75)
+# ------------------------------------------------------------------------------------------ hand-edited files (§77)
 @pytest.mark.parametrize("raw, expected", [
     ('{"nick": "Comando do João"}'.encode("cp1252"), {"nick": "Comando do João"}),  # Notepad "ANSI"
     ("﻿" + '{"nick": "Ação ✓"}', {"nick": "Ação ✓"}),  # UTF-8 with BOM
@@ -708,7 +708,7 @@ def test_settings_and_notices_survive_an_ansi_file(tmp_path, monkeypatch):
     assert notices._load() == {"k": "ã"}
 
 
-# ------------------------------------------------------------------------------------------ quit hook (§75)
+# ------------------------------------------------------------------------------------------ quit hook (§77)
 def test_quit_hook_is_windows_only():
     """aboutToQuit → the tidy close was asked for Windows only; the Mac's quit path must not change."""
     from dualsense_health.ui.main_window import MainWindow
@@ -734,7 +734,7 @@ def test_quit_hook_is_windows_only():
     assert Probe().hook_quit(None, platform="win32") is False
 
 
-# ------------------------------------------------------------------------------------------ stale sound list (§75)
+# ------------------------------------------------------------------------------------------ stale sound list (§77)
 class _ListSd:
     """PortAudio as seen after a controller restart: the old list refuses, a re-read finds it (or not yet)."""
 
@@ -780,7 +780,7 @@ def stale_audio(monkeypatch):
 
 
 def test_reconnect_on_windows_rereads_a_stale_sound_list(stale_audio, monkeypatch):
-    """After Undo/Cancel/a replug every sound test failed until the app restarted (§75)."""
+    """After Undo/Cancel/a replug every sound test failed until the app restarted (§77)."""
     hd = stale_audio
     fake = _ListSd()
     monkeypatch.setattr(hd, "sd", fake)

@@ -29,7 +29,7 @@ def _parse(path: Path) -> dict | None:
 
 def _decode(raw: bytes) -> str:
     """UTF-8 on every system (a Notepad edit may add a BOM, §71). A hand edit saved as Notepad's "ANSI" (cp1252, e.g.
-    a nickname "João") used to crash the app at start (§75): read it the old Windows way rather than lose the edit;
+    a nickname "João") used to crash the app at start (§77): read it the old Windows way rather than lose the edit;
     the next save writes UTF-8. Raises UnicodeDecodeError (a ValueError) when it is neither."""
     try:
         return raw.decode("utf-8-sig")

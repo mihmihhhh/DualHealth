@@ -294,7 +294,7 @@ class MuteButton:
 
 
 # ------------------------------------------------------------------------------------------------ backend
-# After a replug or a controller restart Windows brings the controller's sound back 8–12 s after the controller (§75)
+# After a replug or a controller restart Windows brings the controller's sound back 8–12 s after the controller (§77)
 SOUND_STARTING = ("The controller's sound is still starting after it reconnected (Windows takes up to ~15 s). "
                   "Try again in a few seconds.")
 
@@ -522,7 +522,7 @@ class AudioTester:
 
         def work() -> None:
             try:
-                with hd_audio.audio_thread():  # Windows: WASAPI streams need COM on this thread (§73)
+                with hd_audio.audio_thread():  # Windows: WASAPI streams need COM on this thread (§75)
                     rec = self.backend.play_and_record(buf, out_dev, in_dev, len(buf) / SR)
                 if not job.cancelled:
                     window = loudest_window(rec, SR, 0.5) if rec.ndim == 1 else _best_window(rec)

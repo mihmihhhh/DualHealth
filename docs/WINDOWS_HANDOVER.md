@@ -179,7 +179,7 @@ Status:
 | Tracker priority | Interactive ProcessType (Background dropped 0.7–13 % of reports) | none | **measure**: Windows 11 "efficiency mode" / power throttling may throttle a background process; if reports drop, opt out (SetProcessInformation ProcessPowerThrottling) |
 | `ui/theme.os_reduce_motion()` | NSWorkspace accessibilityDisplayShouldReduceMotion | returns False | **stub** → read SPI_GETCLIENTAREAANIMATION |
 | `haptics/bt.py _latency_critical()` | NSProcessInfo latency-critical activity while streaming | no-op | maybe: timeBeginPeriod(1) during BT haptics streaming if pacing is late |
-| `haptics/bt_audio._libopus()` | Homebrew libopus.dylib | looks for `opus.dll` on PATH | **done (§74)**: `native/libopus-0.dll` (MSYS2 Opus 1.6.1, x64) shipped in the package; full paths only |
+| `haptics/bt_audio._libopus()` | Homebrew libopus.dylib | looks for `opus.dll` on PATH | **done (§76)**: `native/libopus-0.dll` (MSYS2 Opus 1.6.1, x64) shipped in the package; full paths only |
 | `haptics/audio.find_device()` / `diagnostics/audio.py` | DualSense = Core Audio device, 4 out / 2 in | must find "Wireless Controller"/"DualSense" with ≥ 4 out (WASAPI/MME/DirectSound list it differently) | **verify** channel count per host API; HD haptics need 4 output channels (ch 3/4) |
 | `sound/mixer.pick_output()` | default output unless it's the DualSense | same | verify |
 | `diagnostics/audio.MIC_BLOCKED` text | names macOS privacy settings | same text | **missing**: Windows text (Settings → Privacy → Microphone → "Let desktop apps access your microphone") |
@@ -270,20 +270,20 @@ Do it on **Windows 10 first** (the owner's PC), then Windows 11.
   tests: file encoding), 10 skipped)
 
 **B. USB**
-- [x] Every page with live input. (§73)
-- [x] Checkup: grade A on the healthy controller. (§73)
-- [x] Internal check. (§73)
-- [x] Drift and range checks. (§73)
-- [ ] Centre wizard → Keep permanently → verified after the restart. (§73: Keep permanently + verify passed via
+- [x] Every page with live input. (§75)
+- [x] Checkup: grade A on the healthy controller. (§75)
+- [x] Internal check. (§75)
+- [x] Drift and range checks. (§75)
+- [ ] Centre wizard → Keep permanently → verified after the restart. (§75: Keep permanently + verify passed via
   Centre from flicks; the corner wizard itself waits for §72's fixes)
 - [ ] Range calibration → Keep.
-- [ ] Fine-tune; centre from flicks; restore; Undo; Cancel/Esc mid-wizard. (§73: all but restore)
-- [x] Buttons: all 19 inputs; bounce test. (§73: bounce covered by 0 drops)
-- [x] Triggers: effects, motor test, range. (§73)
-- [x] Haptics: rumble and HD haptics. (§73, WASAPI)
-- [ ] Sound & light: speaker, headphones, mic loopback, lights, mute. (§73: all but headphones: none to hand;
+- [ ] Fine-tune; centre from flicks; restore; Undo; Cancel/Esc mid-wizard. (§75: all but restore)
+- [x] Buttons: all 19 inputs; bounce test. (§75: bounce covered by 0 drops)
+- [x] Triggers: effects, motor test, range. (§75)
+- [x] Haptics: rumble and HD haptics. (§75, WASAPI)
+- [ ] Sound & light: speaker, headphones, mic loopback, lights, mute. (§75: all but headphones: none to hand;
   loopback fixed)
-- [x] Touch & motion. (§73)
+- [x] Touch & motion. (§75)
 
 **C. Bluetooth**
 - [ ] Pair using the in-app steps (Windows 10 wording).

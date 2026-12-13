@@ -76,7 +76,7 @@ class Player:
         try:
             from ..haptics import audio as hd_audio
 
-            hd_audio.on_refresh(self._before_refresh, self._after_refresh)  # §75: re-reading devices closes streams
+            hd_audio.on_refresh(self._before_refresh, self._after_refresh)  # §77: re-reading devices closes streams
         except Exception:  # noqa: BLE001 - no audio backend: nothing to refresh
             pass
 
@@ -125,7 +125,7 @@ class Player:
 
     def _before_refresh(self) -> None:
         """The sound device list is about to be re-read (a sound test after the controller reconnected): close our
-        stream now; it reopens right after (a short pause in the music, §75)."""
+        stream now; it reopens right after (a short pause in the music, §77)."""
         self._paused_for_refresh = self._stream is not None
         self.shutdown()
 

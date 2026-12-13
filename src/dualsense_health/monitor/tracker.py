@@ -186,7 +186,7 @@ def claim_single_instance() -> bool:
 
     pid = control.running_pid()
     # From source on Windows, .venv\Scripts\python(w).exe is a small launcher that runs the real Python as a child
-    # with the same arguments: control.start() wrote the LAUNCHER's pid, which is this process's parent (§75)
+    # with the same arguments: control.start() wrote the LAUNCHER's pid, which is this process's parent (§77)
     if pid and pid not in (os.getpid(), os.getppid()):
         return False
     control.pidfile().write_text(str(os.getpid()))

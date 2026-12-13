@@ -296,7 +296,7 @@ class MainWindow(QMainWindow):
 
     def hook_quit(self, app, platform: str = sys.platform) -> bool:
         """Windows: app.quit() skips closeEvent, so aboutToQuit runs the same tidy close (§71). Windows only, as the
-        owner decided: the Mac's quit path stays exactly as it was (§75)."""
+        owner decided: the Mac's quit path stays exactly as it was (§77)."""
         if app is None or platform != "win32":
             return False
         app.aboutToQuit.connect(self._quitting)

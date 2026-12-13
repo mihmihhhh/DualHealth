@@ -3447,7 +3447,7 @@ audio device order, the 4K restart (execv), the Mac's mic / game-folder / table 
 (owner): SDL bundled first (verify on the Mac), shortcut text ⌘, Cross/Circle words, the watchdog, the Windows
 columns' "to be measured".
 
-## 73. Windows 10, USB parity (checklist 7B, owner's controller, 2026-12-13)
+## 75. Windows 10, USB parity (checklist 7B, owner's controller, 2026-12-13)
 (§72 is the Mac session's hands-on feedback fixes.) Owner's white CFI-ZCT1W on the cable, Steam and DSX fully
 closed, everything run **as the owner's normal user** (checked: not elevated; started through Explorer from the
 agent's elevated terminal). The hands-off checks were run by the agent: the real app driven from a script, or the
@@ -3500,7 +3500,7 @@ that starts audio runs inside `audio_thread()`.
 - Windows-only fixes from this session: §70, §71 and above. Mac suite on the branch: 778 passed; the one real
   failure (ULONG is 8 bytes on macOS) fixed with fixed-size fields.
 
-## 74. libopus on Windows (owner's OK, 2026-12-13)
+## 76. libopus on Windows (owner's OK, 2026-12-13)
 For the speaker over Bluetooth (§50) Windows needs its own libopus. Owner's rules: no vcpkg or VS build tools; a
 prebuilt 64-bit build from a reputable packager of the official source; check version and hash; licence in CREDITS.
 - Both candidates ship the latest upstream, **Opus 1.6.1** (Xiph, released 2026-01-14): conda-forge `libopus`
@@ -3512,7 +3512,7 @@ prebuilt 64-bit build from a reputable packager of the official source; check ve
 - No code change: `bt_audio` already looks in `native/` for `libopus-0.dll`; the PyInstaller spec ships `native/`
   (a test runs its `package_files()`). Platform check: "✓ libopus (Bluetooth speaker): found".
 
-## 75. Windows audit and stress, before Bluetooth (2026-12-13)
+## 77. Windows audit and stress, before Bluetooth (2026-12-13)
 Owner: "audit everything, stress test it to see if Windows fails on things the Mac didn't, create traps; if all is
 okay and the calibration is stable, move on to Bluetooth." Everything run as the owner's normal user, controller on
 USB, flat and hands off.

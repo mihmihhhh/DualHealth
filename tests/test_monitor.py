@@ -490,7 +490,7 @@ def test_tracker_saves_its_minute_and_keeps_the_battery_run_at_session_end(data,
     t0 = time.monotonic()
     t.run()  # the main loop, in the main thread as in the real tracker
     took = time.monotonic() - t0
-    windows.join(10)  # its answer, however busy the machine (was a fixed 50 ms sleep, §75)
+    windows.join(10)  # its answer, however busy the machine (was a fixed 50 ms sleep, §77)
     assert saved == [True] and took < 3.0
     mins = t.store.minutes(t.cid)
     assert len(mins) == 1 and mins[0][1]["reports"] > 50  # the minute in memory was written
@@ -516,7 +516,7 @@ def test_tracker_end_session_is_quick_when_idle(data, monkeypatch):
     assert took and took[0] < 0.5
 
 
-# ------------------------------------------------------------------------------------------ launcher pid (§75)
+# ------------------------------------------------------------------------------------------ launcher pid (§77)
 def test_tracker_started_through_a_launcher_still_runs(data, monkeypatch):
     """Windows venv: control.start() records the launcher's pid; the real tracker is its child and must not see
     "another tracker already running" (it quit at once when started from the app)."""
@@ -542,7 +542,7 @@ def test_a_different_tracker_still_blocks(data, monkeypatch):
 
 def test_session_watcher_stop_never_raises():
     """It runs in the tracker's cleanup: a handle with its high bit set (ctypes ArgumentError with untyped calls), a
-    thread that never started, or no user32 at all (macOS) must not raise out of it (§75)."""
+    thread that never started, or no user32 at all (macOS) must not raise out of it (§77)."""
     from dualsense_health.monitor import session_end as se
 
     w = se.Watcher(lambda: None)

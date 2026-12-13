@@ -39,7 +39,7 @@ OPUS_GET_COMPLEXITY = 4011
 
 
 NATIVE_DIR = Path(__file__).resolve().parent.parent / "native"  # libraries shipped with the app (libopus on Windows)
-WINDOWS_OPUS = ("libopus-0.dll", "opus.dll")  # the shipped MSYS2 build first (§74), then the official-build name
+WINDOWS_OPUS = ("libopus-0.dll", "opus.dll")  # the shipped MSYS2 build first (§76), then the official-build name
 
 
 def _opus_candidates(platform: str = sys.platform) -> list[str]:

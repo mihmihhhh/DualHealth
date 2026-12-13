@@ -23,7 +23,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $native = "src\dualsense_health\native"
 if (-not ((Test-Path "$native\libopus-0.dll") -or (Test-Path "$native\opus.dll"))) {
-    Write-Warning "No libopus-0.dll in $native (§74): the build works, but the speaker over Bluetooth will say libopus is missing."
+    Write-Warning "No libopus-0.dll in $native (§76): the build works, but the speaker over Bluetooth will say libopus is missing."
 }
 
 uv run --group packaging pyinstaller packaging\windows\DualHealth.spec --noconfirm --clean --distpath dist --workpath build
