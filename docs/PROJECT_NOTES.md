@@ -3557,6 +3557,8 @@ Also: `tools/games_stress.py` crashed on Windows in its macOS-only last part (ga
 Audit (independent review of every change on the branch) found nothing wrong in: session end (hidden window,
 handshake, Qt filter), power throttling, SetupAPI, reduce motion, audio_thread COM balance, host-API picking,
 libopus loading, the PyInstaller spec, autostart quoting, launch roles, the 4K restart, encodings.
-Noted, to look at: the right-hand rumble read 62–66 mg in the last two app runs (182–227 mg earlier today; left
-unchanged at ~185). Those runs didn't print the per-side verdict. The IMU reading depends on how the controller lies
-on the table (§28.3); re-check with the Haptics page before Bluetooth.
+Right-hand rumble read 62–70 mg in the later runs (182–227 mg earlier today; left ~160–190 throughout). Checked:
+not the code. This morning's code (93f07ff, before every fix) reads the same 67 mg on the same table now; the
+vibration mode is fixed by the firmware. The IMU sits nearer the left motor and the reading depends on how the
+controller lies (§28.3). Verdict "good" (13–16× resting) on a hard flat table, twice. The old-code run said
+"worth a look" only because the rest was noisy (11 mg vs 4–5): the §72 rest-quality gap.
