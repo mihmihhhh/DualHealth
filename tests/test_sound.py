@@ -185,3 +185,19 @@ def test_ctrl_m_silences_everything_and_settings_follow(tmp_path, monkeypatch):
         assert page.sounds.on and page.music.on and settings.load()["sounds"] is True
     finally:
         d.close()
+
+
+def test_never_falls_back_to_a_windows_alias_that_follows_the_default(monkeypatch):
+    """Windows made the controller its default speaker: the fallback took "Microsoft Sound Mapper" (first in the
+    list), which plays wherever the default is, i.e. on the controller (§78). Same for DirectSound's alias."""
+    import sounddevice as sd
+
+    devices = [{"name": "Microsoft Sound Mapper - Output", "max_output_channels": 2},
+               {"name": "Altifalantes (Realtek(R) Audio)", "max_output_channels": 2},
+               {"name": "Altifalantes (DualSense Wireles", "max_output_channels": 4},
+               {"name": "Primary Sound Driver", "max_output_channels": 2}]
+    monkeypatch.setattr(sd, "query_devices", lambda: devices)
+    monkeypatch.setattr(sd.default, "device", [0, 2])  # Windows' default output is the controller
+    assert player_mod.pick_output() == 1
+    monkeypatch.setattr(sd.default, "device", [0, 3])
+    assert player_mod.pick_output() == 1
