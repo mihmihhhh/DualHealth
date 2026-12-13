@@ -16,6 +16,7 @@ from ...monitor import control, settings
 from ...storage.paths import data_dir
 from .. import theme
 from ..design import Pill, ask, eased, focus_ring, mix, note_focus, run
+from ..keys import key_text
 from .common import hint, label, prose_html
 
 ROW_PAD = 8  # px above and below a row: airy, but 12 rows still fit at 1280 × 820 (UX audit N-10)
@@ -311,8 +312,8 @@ class SettingsPage(QWidget):
         left.addSpacing(20)
         left.addWidget(_heading("This app"))
         left.addWidget(SettingRow("Intro", "The short opening titles and music when the app starts.", self.intro))
-        left.addWidget(SettingRow("Use the controller here", "L1 / R1 change page, D-pad moves, ✕ selects, ○ goes "
-                                  "back. Works only in this window.", self.pad))
+        left.addWidget(SettingRow("Use the controller here", "L1 / R1 change page, D-pad moves, Cross selects, "
+                                  "Circle goes back. Works only in this window.", self.pad))
         left.addWidget(SettingRow("Reduce motion", "Stops the moving background and idle animations.", self.motion))
         left.addStretch(1)
 
@@ -338,7 +339,7 @@ class SettingsPage(QWidget):
         self.intro.toggled.connect(lambda on: settings.save("intro", on))
         self.music.toggled.connect(self._on_music)
         self.motion.toggled.connect(lambda on: (settings.save("reduced_motion", on), on_motion(on)))
-        self.hint = hint("Changes apply straight away.\nCtrl+M turns all sound off or on.")
+        self.hint = hint("Changes apply straight away.\n" + key_text("Ctrl+M turns all sound off or on."))
         self.actions = None
         self._note_gen = 0
         self._timer = QTimer(self)

@@ -383,3 +383,40 @@ def test_utf8_switch_is_windows_only(monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
     dualsense_health._utf8_output()
     assert stream.encoding.lower().replace("-", "") == "utf8"
+
+
+# ------------------------------------------------------------------------------------------ symbols and keys (§71)
+def test_shortcut_text_uses_each_platforms_names():
+    from dualsense_health.ui.keys import key_text
+
+    assert key_text("Ctrl+M turns all sound off or on.", "darwin") == "⌘M turns all sound off or on."
+    assert key_text("Ctrl+1–8 pages · Ctrl+, Settings", "darwin") == "⌘1–8 pages · ⌘, Settings"
+    assert key_text("Ctrl+M turns all sound off or on.", "win32") == "Ctrl+M turns all sound off or on."
+    assert key_text("Ctrl+1–8 pages", "linux") == "Ctrl+1–8 pages"
+
+
+def test_no_playstation_symbols_as_text_and_hints_name_this_systems_keys():
+    """The app's fonts have no ✕ ○ □ △ (off-screen Windows drew boxes): every visible text says Cross, Circle…"""
+    from PySide6.QtWidgets import QAbstractButton, QLabel
+
+    from dualsense_health.sim.driver import AppDriver
+    from dualsense_health.ui.keys import key_text
+    from dualsense_health.ui.main_window import PAGES
+
+    d = AppDriver("healthy", size=(1280, 820))
+    try:
+        d.wait_connected()
+        found = []
+        for name in PAGES:
+            page = d.page(name)
+            for w in page.findChildren(QLabel) + page.findChildren(QAbstractButton):
+                for text in (w.text(), w.toolTip()):
+                    if any(s in text for s in "✕○□△"):
+                        found.append((name, text[:60]))
+        assert not found, found
+        help_hint = d.page("Help").hint.text()
+        assert "Cross selects · Circle goes back" in help_hint
+        assert key_text("Ctrl+1–8 pages") in help_hint
+        assert key_text("Ctrl+M") in d.page("Settings").hint.text()
+    finally:
+        d.close()

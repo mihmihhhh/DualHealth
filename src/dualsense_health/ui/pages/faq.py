@@ -10,6 +10,7 @@ from PySide6.QtGui import QFont, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..design import fade_in, focus_ring, note_focus
+from ..keys import key_text
 from .games_check import help_prose
 
 
@@ -80,7 +81,7 @@ QA = (
      "Yes. Here is how:\n\n"
      "1. L1 and R1 change page.\n"
      "2. The D-pad or left stick moves between buttons.\n"
-     "3. ✕ presses, ○ goes back.\n\n"
+     "3. Cross presses, Circle goes back.\n\n"
      "It pauses while a test needs your buttons, like the Buttons page or the Checkup."),
     ("Does the controller's speaker work over Bluetooth?",
      "Over USB, fully.\n\n"
@@ -91,7 +92,7 @@ QA = (
                  "speaker hasn't been tried yet.")),
     ("The sounds are too loud or too quiet.",
      "Settings ▸ Volume has separate sliders for sounds and music (50 % is the designed level).\n\n"
-     "Ctrl+M turns all sound off or on."),
+     + key_text("Ctrl+M turns all sound off or on.")),
 )
 
 GLYPH_W = 24  # the ＋/－ column; answers start at the same x as the question text (one left edge)

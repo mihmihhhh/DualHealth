@@ -15,7 +15,7 @@ from .common import actions_bar, clear_badge, hint, label, prose, set_prose, ver
 from .haptics import RESULT_WORDS, StatusFlash, centred
 
 BUTTONS = [
-    ("cross", "✕"), ("circle", "○"), ("square", "□"), ("triangle", "△"),
+    ("cross", "Cross"), ("circle", "Circle"), ("square", "Square"), ("triangle", "Triangle"),  # words (§71)
     ("dpad_up", "D-pad up"), ("dpad_down", "D-pad down"), ("dpad_left", "D-pad left"), ("dpad_right", "D-pad right"),
     ("l1", "L1"), ("r1", "R1"), ("l2", "L2"), ("r2", "R2"),
     ("l3", "L3"), ("r3", "R3"), ("create", "Create"), ("options", "Options"),
