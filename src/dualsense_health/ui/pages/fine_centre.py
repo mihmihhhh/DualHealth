@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections import deque
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -13,6 +14,14 @@ from ..hub import ControllerHub
 SETTLE_REPORTS = 100  # 0.4 s at 250 Hz
 MEASURE_REPORTS = 400  # 1.6 s
 MAX_PASSES = 4
+# Owner's PC (§78): after the range calibration, thumbs still moving went into the "rest" average (only the last
+# 0.4 s had to be still), a large wrong correction was written, the sticks then rested far off and the step waited
+# forever. Now: the whole window must be still, a correction is never bigger than a fine-tune could need, and it
+# gives up after GIVE_UP_S, putting back the values it started from.
+STILL_SPAN = 2  # counts: resting jitter is ±1
+MAX_CORRECTION = 12  # counts of output (~9 %): a range calibration shifted a centre by ~4; more = a thumb on it
+GIVE_UP_S = 15.0
+GAVE_UP_TEXT = "Couldn't re-centre: the sticks didn't rest. Nothing was changed. Thumbs off and try again."
 
 
 class FineCentreRunner(QObject):
@@ -68,6 +77,7 @@ class FineCentreRunner(QObject):
         self.passes = 0
         self.before: dict[str, float] = {}
         self._buf.clear()
+        self._since = time.monotonic()
         self._active = True
         self.status.emit("Fine-tuning the centre… thumbs off both sticks.")
         self._timer.start(100)
@@ -76,16 +86,17 @@ class FineCentreRunner(QObject):
         vals = list(self._buf)
         if len(vals) < MEASURE_REPORTS:
             return None
-        recent = vals[-SETTLE_REPORTS:]
-        for axis in range(4):  # still moving → wait
-            col = [v[axis] for v in recent]
-            if max(col) - min(col) > 2 or abs(sum(col) / len(col) - 128) > 25:
+        for axis in range(4):  # moving at any point of the window, or held off centre → wait
+            col = [v[axis] for v in vals]
+            if max(col) - min(col) > STILL_SPAN or abs(sum(col) / len(col) - 128) > MAX_CORRECTION:
                 return None
         return {k: sum(v[i] for v in vals) / len(vals) for i, k in enumerate(("LX", "LY", "RX", "RY"))}
 
     def _tick(self) -> None:
         rest = self._rest()
         if rest is None:
+            if time.monotonic() - self._since > GIVE_UP_S:
+                self._give_up()
             return
         if not self.before:
             self.before = rest
@@ -104,4 +115,17 @@ class FineCentreRunner(QObject):
             self.finished.emit(False, self.before, rest, self.original)
             return
         self.passes += 1
+        self._since = time.monotonic()
         self._buf.clear()  # measure again from fresh reports
+
+    def _give_up(self) -> None:
+        """No clean rest in GIVE_UP_S: put back the values from the start (temporary write) and say so."""
+        self._timer.stop()
+        self._active = False
+        try:
+            if self.values != self.original:
+                self.hub.ds.write_calibration_values(self.original)
+        except (DeviceError, AttributeError):
+            pass
+        self.status.emit(GAVE_UP_TEXT)
+        self.finished.emit(False, {}, {}, self.original)

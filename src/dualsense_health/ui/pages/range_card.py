@@ -56,6 +56,9 @@ def worst_direction(sector_radius: tuple[float, ...]) -> str:
     return names[int(((i + 0.5) * 360 / SECTORS + 22.5) // 45) % 8]
 
 
+RECENTRE_SKIPPED = "The sticks didn't rest, so the centre wasn't re-tuned (Quick fine-tune can do it later)."
+
+
 class RangeCard(Card):
     def __init__(self, hub: ControllerHub) -> None:
         super().__init__("")
@@ -208,7 +211,11 @@ class RangeCard(Card):
                                f"{after.get('LX', 128):.0f}/{after.get('LY', 128):.0f}." if before else "")
         self._stage = "measure_after"
         self._reset_tracking()
-        self.step.setText("Now circle both sticks once more, to compare.")
+        if before:
+            self.step.setText("Now circle both sticks once more, to compare.")
+        else:  # the re-centre gave up and put its starting values back (§78): say so, then carry on
+            self._recentre_note = " " + RECENTRE_SKIPPED
+            self.step.setText(RECENTRE_SKIPPED + " Now circle both sticks once more, to compare.")
         self.timer.start(100)
 
     def busy(self) -> bool:
