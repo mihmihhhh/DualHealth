@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -65,7 +66,65 @@ def _usb_devices() -> list[tuple[int, int]] | None:
         except OSError:
             return None
         return found
-    return None  # Windows: the HID layer below is the first reliable signal without extra tooling
+    if sys.platform == "win32":
+        ids = _windows_usb_instance_ids()
+        return None if ids is None else parse_windows_ids(ids)
+    return None
+
+
+_WIN_ID = re.compile(r"^USB\\VID_([0-9A-F]{4})&PID_([0-9A-F]{4})", re.IGNORECASE)
+
+
+def parse_windows_ids(ids: list[str]) -> list[tuple[int, int]]:
+    """(vid, pid) from device instance IDs like USB\\VID_054C&PID_0CE6\\5&2c1d…; hubs and others carry none."""
+    found = []
+    for i in ids:
+        m = _WIN_ID.match(i)
+        if m:
+            found.append((int(m.group(1), 16), int(m.group(2), 16)))
+    return found
+
+
+def _windows_usb_instance_ids() -> list[str] | None:
+    """Instance IDs of the USB devices present now (SetupAPI, the same list Device Manager shows; Windows 10 and 11).
+    None if SetupAPI can't be asked."""
+    import ctypes
+    from ctypes import wintypes
+
+    DIGCF_PRESENT, DIGCF_ALLCLASSES = 0x2, 0x4  # noqa: N806 - Win32 names
+    INVALID = ctypes.c_void_p(-1).value  # noqa: N806
+
+    class SpDevinfoData(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("ClassGuid", ctypes.c_byte * 16), ("DevInst", wintypes.DWORD),
+                    ("Reserved", ctypes.c_void_p)]
+
+    try:
+        setupapi = ctypes.WinDLL("setupapi", use_last_error=True)
+        setupapi.SetupDiGetClassDevsW.restype = ctypes.c_void_p
+        setupapi.SetupDiGetClassDevsW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR, wintypes.HWND, wintypes.DWORD]
+        setupapi.SetupDiEnumDeviceInfo.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(SpDevinfoData)]
+        setupapi.SetupDiGetDeviceInstanceIdW.argtypes = [ctypes.c_void_p, ctypes.POINTER(SpDevinfoData),
+                                                         wintypes.LPWSTR, wintypes.DWORD,
+                                                         ctypes.POINTER(wintypes.DWORD)]
+        setupapi.SetupDiDestroyDeviceInfoList.argtypes = [ctypes.c_void_p]
+        handle = setupapi.SetupDiGetClassDevsW(None, "USB", None, DIGCF_PRESENT | DIGCF_ALLCLASSES)
+    except (OSError, AttributeError):
+        return None
+    if not handle or handle == INVALID:
+        return None
+    ids: list[str] = []
+    try:
+        info = SpDevinfoData()
+        info.cbSize = ctypes.sizeof(SpDevinfoData)
+        buf = ctypes.create_unicode_buffer(512)
+        index = 0
+        while setupapi.SetupDiEnumDeviceInfo(handle, index, ctypes.byref(info)):
+            if setupapi.SetupDiGetDeviceInstanceIdW(handle, ctypes.byref(info), buf, len(buf), None):
+                ids.append(buf.value)
+            index += 1
+    finally:
+        setupapi.SetupDiDestroyDeviceInfoList(handle)
+    return ids
 
 
 def parse_ioreg(text: str) -> list[tuple[int, int]]:

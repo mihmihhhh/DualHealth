@@ -252,3 +252,36 @@ def test_sdl_loads_in_a_fresh_process():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip().splitlines()[-1] == "2"
+
+
+# ------------------------------------------------------------------------------------------ USB layer on Windows (§70)
+REAL_IDS = [  # the owner's Windows 10 PC with the DualSense on the cable (SetupAPI, present devices)
+    r"USB\ROOT_HUB30\4&1A2B3C4D&0&0",
+    r"USB\VID_054C&PID_0CE6&MI_00\6&11E10BF4&1&0000",
+    r"USB\VID_054C&PID_0CE6\5&260B46E3&0&1",
+    r"USB\VID_1532&PID_0084\5&1&0&2",
+    r"usb\vid_046d&pid_c52b\5&2&0&3",
+]
+
+
+def test_windows_ids_give_vendor_and_product():
+    found = sd.parse_windows_ids(REAL_IDS)
+    assert (0x054C, 0x0CE6) in found and (0x046D, 0xC52B) in found
+    assert len(found) == 4  # the root hub carries no VID/PID
+
+
+def test_windows_usb_layer_sees_the_cable(monkeypatch):
+    monkeypatch.setattr(sd.sys, "platform", "win32")
+    monkeypatch.setattr(sd, "_windows_usb_instance_ids", lambda: REAL_IDS)
+    assert sd.check_usb("usb").status == "good"
+    monkeypatch.setattr(sd, "_windows_usb_instance_ids", lambda: REAL_IDS[3:])
+    assert sd.check_usb(None).status == "bad"  # no DualSense on USB at all
+    monkeypatch.setattr(sd, "_windows_usb_instance_ids", lambda: None)
+    assert sd.check_usb(None).status == "info"  # SetupAPI couldn't be asked: no verdict
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the real SetupAPI call")
+def test_windows_setupapi_answers():
+    ids = sd._windows_usb_instance_ids()
+    assert isinstance(ids, list)
+    assert all(i.upper().startswith("USB\\") for i in ids)
