@@ -109,8 +109,8 @@ def test_symlink_loops_and_deep_trees_never_hang(tmp_path):
     root = game(tmp_path, {"game.exe": build_pe({"xinput1_4.dll": ["X"]})})
     (root / "loop").symlink_to(root, target_is_directory=True)
     deep = root
-    for i in range(40):
-        deep = deep / f"d{i}"
+    for i in range(40):  # one-letter names: 40 deep stays under Windows' 260-character path limit (§70)
+        deep = deep / str(i % 10)
     deep.mkdir(parents=True)
     (deep / "hidden.exe").write_bytes(build_pe({"dinput8.dll": ["X"]}))
     t = time.monotonic()

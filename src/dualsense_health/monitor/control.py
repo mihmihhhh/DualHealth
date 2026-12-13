@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import os
 import subprocess
-import sys
 
 import psutil
 
+from .. import launch
 from ..storage.paths import data_dir
 from . import autostart, lease, settings
 
@@ -25,7 +25,7 @@ def running_pid() -> int | None:
         return None
     try:
         p = psutil.Process(pid)
-        if "dualsense_health.monitor" in " ".join(p.cmdline()):
+        if launch.is_tracker_cmdline(p.cmdline()):  # `-m dualsense_health.monitor` or `DualHealth.exe --tracker`
             return pid
     except (psutil.Error, OSError):
         pass
@@ -43,7 +43,7 @@ def start() -> int:
         kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
     else:
         kwargs["start_new_session"] = True
-    p = subprocess.Popen([sys.executable, "-m", "dualsense_health.monitor"], env=dict(os.environ), **kwargs)
+    p = subprocess.Popen(launch.child_command(launch.TRACKER), env=dict(os.environ), **kwargs)
     pidfile().write_text(str(p.pid))
     return p.pid
 

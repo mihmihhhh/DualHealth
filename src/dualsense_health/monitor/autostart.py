@@ -18,18 +18,21 @@ import shlex
 import sys
 from pathlib import Path
 
+from .. import launch
+
 LABEL = "com.dualsensehealth.tracker"
 WIN_VALUE = "DualSenseHealthTracker"
 WIN_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
 def _command() -> list[str]:
+    """The frozen app is a windowed DualHealth.exe (`--tracker`); from source, pythonw.exe so no console appears."""
     exe = sys.executable
-    if sys.platform == "win32":
+    if sys.platform == "win32" and not launch.frozen():
         w = Path(exe).with_name("pythonw.exe")
         if w.exists():
             exe = str(w)
-    return [exe, "-m", "dualsense_health.monitor"]
+    return launch.child_command(launch.TRACKER, executable=exe)
 
 
 def _env() -> dict[str, str]:
