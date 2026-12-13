@@ -107,6 +107,12 @@ docs/              PROJECT_NOTES.md (the log), audits, this file
    - Some depend on timing and can fail when the PC is busy (`test_games_check::test_huge_folder…`,
      `test_notices::test_window_shows_one_line…`). Re-run those alone before treating them as bugs.
 
+**CI (GitHub Actions, `.github/workflows/ci.yml`):** every push runs lint + the fast tests on windows-2022 (Windows 10
+generation) and windows-2025 (Windows 11 generation). The full suite on Windows + macOS runs only by hand
+(Actions ▸ CI ▸ Run workflow): it costs a lot of runner minutes on a private repo (Windows counts 2×, macOS 10×). CI
+tests the code, not the hardware. The first run already caught a Windows-only bug: a damaged history file couldn't be
+moved aside while its handle was open (fixed, §69). Commits use the identity `M <m@dualhealth.invalid>`; keep it.
+
 **Dependencies on Windows:**
 - From `pyproject.toml`: hidapi, numpy, pefile, psutil, pysdl2 + pysdl2-dll, pyside6, sounddevice. All of them
   ship Windows wheels.

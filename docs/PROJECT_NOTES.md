@@ -3331,3 +3331,21 @@ New: `tools/platform_check.py` (read-only check of this computer: OS/build, Qt, 
 with reports per second, its audio device channels, libopus/SDL2/XInput, the data folder, start at login; `--json`).
 `tools/windows/setup.ps1` (uv install + `uv sync` + the platform check + the fast tests). Pairing steps now name the
 Windows 10 menu path too.
+
+## 69. Git + CI (2026-12-13)
+- Repo hygiene:
+  - `.gitattributes`: LF everywhere, CRLF for .ps1/.bat/.cmd, binaries marked; one CRLF licence file normalised.
+  - `.gitignore`: platform-check.json, *.tmp, *.corrupt-*, packaging output.
+- Commits: four logical commits for the work of 2026-12-12/13, then pushed to `origin/main` (private repo).
+  - The 3D session's work in progress was left uncommitted on purpose (ui/view3d, assets/model/*.glb,
+    tools/model3d, tests/test_view3d_*, tests/js): it commits its own.
+- CI: `.github/workflows/ci.yml`.
+  - Lint (ruff on src) plus the fast tests on windows-2022 and windows-2025 on every push and pull request.
+  - The full suite on Windows + macOS is manual (workflow_dispatch).
+- **First CI run found a real Windows bug.** `HistoryStore._db()` left the connection open when a damaged file
+  failed at `PRAGMA journal_mode`, and Windows refuses to rename an open file. The damaged history was never moved
+  aside or restored from the backup. Now the handle is closed before re-raising. CI: 161 passed, 3 skipped on both
+  Windows versions.
+- Git LFS isn't used. The 3D models (~16–20 MB each, 14 versions) already make `.git` 176 MB. Recommendation for
+  the 3D session: keep only the final model in git (or move *.glb to LFS before adding more); never rewrite history
+  without the owner's OK.
