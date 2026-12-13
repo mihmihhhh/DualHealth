@@ -17,7 +17,7 @@ from pathlib import Path
 def _parse(path: Path) -> dict | None:
     """The file's object; None when there is no file; _UNUSABLE when there is one but it isn't a JSON object."""
     try:
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8-sig")  # UTF-8 on every system; a Notepad edit may add a BOM (§71)
     except OSError:
         return None
     try:

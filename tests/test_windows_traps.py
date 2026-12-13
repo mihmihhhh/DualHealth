@@ -468,3 +468,17 @@ def test_session_end_runs_the_normal_close_once(monkeypatch):
     w._quitting()  # aboutToQuit afterwards: nothing twice
     d.close()  # and the window closing: nothing twice
     assert closes == [1]
+
+
+# ------------------------------------------------------------------------------------------ hand-edited JSON (§71)
+def test_a_hand_edited_utf8_file_with_a_bom_reads_on_every_system(tmp_path):
+    """Windows reads text as cp1252 by default: a settings or controllers file edited in Notepad (UTF-8, maybe with
+    a BOM, an accent in a nickname) was "damaged", moved aside and replaced by the backup."""
+    import json
+
+    from dualsense_health.storage import jsonfile
+
+    p = tmp_path / "controllers.json"
+    p.write_bytes("﻿".encode() + json.dumps({"nick": "Comando do João ✓"}, ensure_ascii=False).encode("utf-8"))
+    assert jsonfile.read_dict(p) == {"nick": "Comando do João ✓"}
+    assert not list(tmp_path.glob("*.corrupt-*"))  # read as it is, not treated as damaged

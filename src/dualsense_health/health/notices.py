@@ -114,7 +114,7 @@ def _file() -> Path:
 
 def _load() -> dict:
     try:
-        data = json.loads(_file().read_text())
+        data = json.loads(_file().read_text(encoding="utf-8-sig"))
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -147,7 +147,7 @@ def acknowledge(cid: str, shown: list[Notice], now: float | None = None) -> None
         mine[n.key] = {"level": level, "stamp": max(n.stamp, old.get("stamp", 0)), "at": now}
     tmp = _file().with_suffix(".tmp")
     try:
-        tmp.write_text(json.dumps(data, indent=2))
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
         os.replace(tmp, _file())
     except OSError:
         pass  # worst case the same notice shows again next time
