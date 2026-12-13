@@ -3764,3 +3764,21 @@ buzzing, and the controller stops them by itself **~5 s** after the last report 
   it; to look at with the timing tests (7D).
 - The left stick rests at 127/126 over Bluetooth (drift "1.8 % off centre", good) against 127/128 over USB
   ("centred"). To compare directly on the cable.
+
+### §72 retests on Windows (USB, owner's hands, 2026-12-13)
+- **Corner wizard:** a stick pushed the wrong way on purpose → the warning appeared (§72 fix confirmed). Results
+  twice: left 0.8 %, right 1.6 % (the right didn't improve; "7.5 % off" before once = a thumb still on it). Worse
+  than the saved calibration (Checkups "centred" both), so **Undo**; calibration == saved after. Keep → save →
+  verify was already proven with Centre from flicks (§75), same save code. Once the wizard card vanished without a
+  Keep (calibration == saved); not reproduced with a 2 s screen capture running.
+- **Range calibration → bug found and fixed.** Still moving the sticks when the circling ended, the automatic
+  re-centre averaged the moving thumbs in (only its last 0.4 s had to be still), wrote centres off by up to 700
+  (RX 2004 → 1317, RY 2085 → 2538; sticks at rest 148/164 and 170/93), then waited on "Re-centring… thumbs off"
+  forever (its 25-count limit never met again, no cancel). Temporary only: permanent memory LOCKED; a replug restored
+  the saved values exactly. Fix (`ui/pages/fine_centre.py`, also Quick fine-tune): the whole window must be still; a
+  rest >12 counts off is a thumb, never corrected; after 15 s it puts back its starting values and says so; the range
+  card then says the centre wasn't re-tuned. `tests/test_recentre_guard.py` (6, all fail without the fix).
+- **Retest with the fix**, moving the sticks on purpose after the circling: re-centred to 128·128 on both, no hang;
+  range 101 % both. **Kept** (owner): saved, restarted, values read back (LX 1996 LY 2076 RX 1993 RY 2074; edges
+  LL 557 LT 673 RL 542 RT 723 LR 3492 LB 3473 RR 3458 RB 3473), range check good, hands-off Checkup ×3 grade A,
+  both sticks "centred".

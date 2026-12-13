@@ -274,9 +274,9 @@ Do it on **Windows 10 first** (the owner's PC), then Windows 11.
 - [x] Checkup: grade A on the healthy controller. (§75)
 - [x] Internal check. (§75)
 - [x] Drift and range checks. (§75)
-- [ ] Centre wizard → Keep permanently → verified after the restart. (§75: Keep permanently + verify passed via
-  Centre from flicks; the corner wizard itself waits for §72's fixes)
-- [ ] Range calibration → Keep.
+- [x] Centre wizard → Keep permanently → verified after the restart. (§75: Keep + verify via Centre from flicks;
+  §78: corner wizard retested, warning works, result worse than saved so undone)
+- [x] Range calibration → Keep. (§78: re-centre hang found and fixed; kept, verified, centred)
 - [x] Fine-tune; centre from flicks; restore; Undo; Cancel/Esc mid-wizard. (§75; restore §77)
 - [x] Buttons: all 19 inputs; bounce test. (§75: bounce covered by 0 drops)
 - [x] Triggers: effects, motor test, range. (§75)
