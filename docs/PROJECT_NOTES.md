@@ -3349,3 +3349,89 @@ Windows 10 menu path too.
 - Git LFS isn't used. The 3D models (~16–20 MB each, 14 versions) already make `.git` 176 MB. Recommendation for
   the 3D session: keep only the final model in git (or move *.glb to LFS before adding more); never rewrite history
   without the owner's OK.
+
+## 70. Windows phase, day 1: setup, platform check, first Windows bugs (owner's PC, Windows 10, 2026-12-13)
+PC: Windows 10 Pro 22H2 (build 19045), AMD64, 32 GB; two 1920×1080 screens at 100 % (144 Hz G2411P, 60 Hz Dell
+P2219H); Python 3.12.16, PySide6/Qt 6.12.1, Qt WebEngine importable. Portuguese Windows (device names below).
+Agent work on branch `windows-phase` (identity M). The agent's terminal ran **as Administrator**; from here every
+hardware test and the app run as the owner's normal user, never elevated (owner).
+
+**Platform check** (`tools/platform_check.py`, no ✗):
+- Controller (owner's white CFI-ZCT1W) on USB: opens, firmware, MAC, calibration read; **262 reports/s**.
+- Controller audio on USB: "Altifalantes (DualSense Wireless Controller)" 4 out and "Auscultadores com Microfone
+  (DualSense…)" 2 in, under MME (44.1 kHz, names cut to 31 characters), DirectSound, **WASAPI (48 kHz)**, WDM-KS.
+- XInput 1.4 present. libopus missing (expected, §71). Default output: the Realtek speakers.
+- Also on this PC: Steam (running), **DSX starts at login** (Run key; kept closed until checklist F).
+
+**Windows bugs found and fixed** (each with a test, `tests/test_windows_traps.py` unless named):
+| # | Bug | Fix |
+|---|---|---|
+| 1 | SDL2 never found: `PYSDL2_DLL_PATH=""` stopped pysdl2-dll from pointing at its own copy; the Mac had used Homebrew's | bundled copy first, system copy as fallback, on both systems (owner, §71) |
+| 2 | Every tool crashed when its output went to a pipe or file (cp1252 can't print ✓); CI hid it with PYTHONUTF8=1 | UTF-8 streams on import (Windows only) |
+| 3 | Reduce motion always "off" on Windows | SPI_GETCLIENTAREAANIMATION ("Show animations", Windows 10 and 11) |
+| 4 | Stopping tracking killed the tracker on the spot (TerminateProcess), losing its minute | waits ≤ 4 s for it to save and exit (Windows only; from the open app it ends at once, nothing to save) |
+| 5 | `background_bench.py` imported the Unix-only `resource` | psutil; a trap keeps Unix-only imports out |
+| 6 | Mic message named macOS settings | Windows 10 / 11 paths (Mac text word for word as before) |
+| 7 | **Speaker → mic test would fail**: speaker taken from MME, mic from DirectSound (MME's cut name had lost "DualSense"); one duplex stream can't span host APIs | host APIs ranked WASAPI → DirectSound → MME → WDM-KS, mic on the output's host API, first that opens at 48 kHz. Now both WASAPI 48 kHz. Mac: first match, as before |
+| 8 | libopus lookup could never find a DLL (Python 3.8+ doesn't search PATH for a bare name) | `dualsense_health/native/` first, then beside a frozen exe, then the system |
+| 9 | Nothing kept tests from writing the real `HKCU\…\Run` (on the Mac HOME is scratch) | conftest points autostart at a scratch key; the Windows registry round trip now runs (it was skipped) |
+| 10 | "Will games see it?" cable line skipped on Windows | SetupAPI (present USB devices): sees 054C:0CE6 |
+| 11 | 4K auto-scale restart used os.execv, which on Windows returns to the shell and splits paths with spaces | child process on Windows, execv elsewhere |
+| 12 | `test_symlink_loops_and_deep_trees_never_hang` built a ~260-character path: failed whenever pytest's temp folder number grew a digit | one-letter folder names, still 40 deep |
+
+Checked and fine: Windows display scaling never doubles the app's 4K scale (Qt reports logical pixels); Steam is
+detected as a possible conflict (process names right); the XInput line says "not visible (normal)" with no
+translator.
+
+**Full test suite on Windows 10** (first run, started before the fixes above): SUITE_RESULT
+
+## 71. Windows phase, day 1 continued: packaging, background review, wording, data safety (2026-12-13)
+**Packaging (no installer yet).** `packaging/windows/DualHealth.spec` + `tools/windows/build.ps1` (PyInstaller in its
+own `packaging` dependency group). One windowed `DualHealth.exe` with three roles (`dualsense_health/launch.py`):
+the app, `--tracker`, `--games-check`; control.start, the login item (the exe, not pythonw, when frozen), the Games
+page and `running_pid()` use it. Ships only the two models the viewer loads (a test keeps the lists in step).
+First build: **632 MB** (Qt WebEngine ~300 MB; translations 54 MB and QML/Quick3D are trim candidates, owner: later).
+Smoke test: the exe runs on the simulator (97 MB); `--games-check` printed all four layers through a pipe on the
+real controller; `--tracker` with tracking off exits in ~1 s.
+**opus.dll (owner):** no vcpkg/VS build tools. At 7C take a prebuilt 64-bit libopus from conda-forge (`libopus`
+win-64) or MSYS2 (`mingw-w64-x86_64-opus`), check version and hash, BSD-3 text into CREDITS.md, ask before adding.
+
+**Tracker:** opts out of Windows power throttling (SetProcessInformation ProcessPowerThrottling, execution speed;
+Windows 10 accepts it; `DSH_ALLOW_THROTTLING=1` for the 7D comparison). **Watchdog** (all systems): open but no
+usable report for 5 s → close like an unplug and reopen (re-reads 0x05 on Bluetooth). **Log off / shut down**
+(Windows): a hidden top-level window saves the minute and closes the battery run with handover on WM_ENDSESSION,
+before Windows ends the process; the app runs its normal close from a native event filter (Qt calls exit() and the
+process dies, so closeEvent never ran), and on aboutToQuit. To confirm with a real log off in 7D.
+
+**Background on Windows, expected differences (code review, to measure in 7D):**
+1. A covered window (or one behind a fullscreen game) stays BEHIND, not AWAY: Qt on Windows marks only minimised
+   windows "not exposed". If BEHIND costs > ~2 % of one core while a fullscreen game covers it → Windows-only
+   "fullscreen window covers ours → AWAY".
+2. Log off lost the last minute (fixed above).
+3. From source, the tracker is two processes: uv's `python.exe`/`pythonw.exe` are 46 KB launchers. Add both for
+   memory. The packaged exe is one.
+4. Run-key programs start late after log on: measure; > ~15 s → Task Scheduler "at log on".
+5. **Writes on the reader thread:** the minute write, battery writes, events and the **daily backup** all run on the
+   reader thread (the tracker's only thread); SQLite may wait up to 5 s on a lock. Windows' HID buffer holds 32
+   reports (128 ms at 250/s). Measured here (SSD, suite running): minute write median 0.4 ms / max 0.9 ms; daily
+   backup of a 9 MB history (3 months × 4 h/day) 23 ms, ~2.5 ms per MB, so ~50 MB would pass 128 ms. Not changed
+   yet; in 7D check whether drops line up with minute boundaries. The clean fix, if needed: a small writer thread.
+6. Sleep/resume: History and battery use wall time, so a long sleep ends a run honestly; the watchdog covers a handle
+   that goes quiet.
+
+**Wording.** Help, FAQ and the USB/Bluetooth table read true on Windows; the Windows columns hold only measured facts
+(USB ~260/s), the rest "to be measured". PlayStation buttons are words everywhere (Cross, Circle, Square, Triangle).
+Hind has no ✕ ○ □ △ (nor ▸ ✓ → ● ＋): in a real Windows window Segoe UI Symbol fills them in, but **off-screen Qt on
+Windows draws empty boxes**, so screenshots from tools/screens.py show boxes that the real app doesn't. Shortcut
+hints: "⌘M / ⌘1–8 / ⌘," on the Mac, "Ctrl+…" elsewhere (`ui/keys.key_text`).
+
+**7E data safety (scratch folder, `tools/data_safety_check.py`, also a test):** settings.json cut off mid-write,
+controllers.json zeroed, history.sqlite header overwritten → all three came back with their content (theme, music,
+volume; the nickname; history from the daily backup plus the new session), damaged copies kept as `.corrupt-<time>`;
+`backups/2026-12-13/` made with history + JSON. 6/6.
+
+**The Mac, change by change:** Windows only: reduce motion, the cable check, throttling, session end, the registry
+guard, UTF-8 output, the graceful stop wait, the 48 kHz audio check. Provably unchanged on the Mac (tests pin it):
+audio device order, the 4K restart (execv), the Mac's mic / game-folder / table texts. Changed on the Mac on purpose
+(owner): SDL bundled first (verify on the Mac), shortcut text ⌘, Cross/Circle words, the watchdog, the Windows
+columns' "to be measured".

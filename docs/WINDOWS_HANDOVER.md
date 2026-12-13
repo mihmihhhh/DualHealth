@@ -264,8 +264,8 @@ Do it on **Windows 10 first** (the owner's PC), then Windows 11.
 - Write each result into PROJECT_NOTES as a new section, with numbers: reports per second, drops, times.
 
 **A. Setup**
-- [ ] setup.ps1 runs.
-- [ ] The platform check has no ✗.
+- [x] setup.ps1 runs. (Windows 10, §70)
+- [x] The platform check has no ✗. (§70: warnings only: libopus; SDL2 fixed)
 - [ ] Full test suite: note the pass count.
 
 **B. USB**
@@ -302,8 +302,9 @@ Do it on **Windows 10 first** (the owner's PC), then Windows 11.
 - [ ] Measure dropped reports over 150 s.
 
 **E. Data safety**
-- [ ] Damage settings.json and history.sqlite by hand → the app restores from `.bak` / backups.
-- [ ] Daily backup folder created.
+- [x] Damage settings.json and history.sqlite by hand → the app restores from `.bak` / backups. (§71, scratch
+  folder, controllers.json too; `tools/data_safety_check.py`)
+- [x] Daily backup folder created. (§71)
 - [ ] Uninstall and reinstall (packaged build) → history still there.
 
 **F. Games and coexistence**
