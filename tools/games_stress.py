@@ -77,6 +77,8 @@ def main() -> None:
     print(f"our reading meanwhile: {rate:.0f} reports/s, longest gap {gaps[0] * 1000:.0f} ms")
     ds.close()
 
+    if sys.platform != "darwin":  # the exclusive open only ever existed on macOS (Windows HID opens are shared)
+        return
     # before the fix: the old exclusive open
     lib = ctypes.CDLL(hid.__file__)
     lib.hid_darwin_set_open_exclusive.argtypes = [ctypes.c_int]
