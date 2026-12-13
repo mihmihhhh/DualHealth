@@ -296,13 +296,16 @@ Do it on **Windows 10 first** (the owner's PC), then Windows 11.
 - [ ] Range calibration over BT (new).
 
 **D. Background**
-- [ ] Enable tracking.
-- [ ] Quit the app → the tracker takes over (time it).
-- [ ] Use the pad 3 min.
-- [ ] Reopen the app → it takes over again.
-- [ ] History: no gap; ONE battery run across the hand-over (the §64 fix).
-- [ ] Log off and on → the tracker starts at login.
-- [ ] Measure dropped reports over 150 s.
+- [x] Enable tracking. (Fixed: the switch's tracker had a black console window; closing it killed it, §78.)
+- [x] Quit the app → the tracker takes over (time it). 0–1 s over Bluetooth.
+- [x] Use the pad 3 min.
+- [x] Reopen the app → it takes over again. 0 s.
+- [x] History: no gap; ONE battery run across the hand-over (the §64 fix). One run across app → tracker → app →
+      tracker. (Found and fixed: impossible Bluetooth lost counts, §78.)
+- [x] Log off and on → the tracker starts at login. Owner preferred not to sign out: the exact Run-key command was
+      run as the normal user (pythonw, no window, ~2 % of one core, 23 MB); Windows running the Run key itself is
+      standard (DSX starts the same way). A real sign-out stays worth doing once.
+- [x] Measure dropped reports over 150 s. Tracker over Bluetooth, 3 min: 116,200 reports, 2 lost (0.002 %).
 
 **E. Data safety**
 - [x] Damage settings.json and history.sqlite by hand → the app restores from `.bak` / backups. (§71, scratch

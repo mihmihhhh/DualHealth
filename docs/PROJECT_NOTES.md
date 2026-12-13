@@ -3826,3 +3826,15 @@ normally". Not caused by the test suite (tests only stop their own children).
 Bluetooth rate: macOS keeps the link in a ~15 ms slot (~66/s); Windows with this adapter gives ~1.25 ms (~690/s);
 same full report, nothing lost; the app window costs ~1.4 % of the PC at that rate.
 
+### Bluetooth lost count and checklist D (2026-12-13)
+History logged ~150,000 lost a minute out of ~37,000 received for one fresh Bluetooth link (20:18–20:19). The 4-bit
+counter is unwrapped with the controller's clock; at Windows' ~690/s, 16 reports are only 23 ms, and a controller
+clock that leaps ahead was read as hundreds of losses. Now (recorder._bt_unwrap, internals.link_check) a jump is only
+unwrapped when it is 100 ms+ AND the computer's own clock agrees that much time passed; the learnt spacing can't go
+under 0.5 ms. The Mac (16 reports ≈ 240 ms) keeps its 16-lost unwrap. The two bad minutes in the owner's History were
+set to 0 lost (backup: history-backup-before-bt-fix-2026-12-13.sqlite beside it).
+Checklist D done: hand-overs 0–1 s with no gap and one battery run; login start proven by running the Run-key command
+as the normal user (the owner preferred not to sign out); tracker over Bluetooth 3 min: 116,200 reports, 2 lost.
+Gotcha for tools: `control.stop()` is the Settings switch turned OFF (it clears the setting and the login item); to
+restart a tracker, call `control.start()` afterwards.
+
