@@ -181,6 +181,7 @@ def close() -> None:
         except Exception:  # noqa: BLE001
             pass
         _state["crash_file"] = None
+    _state["set_up"] = False  # setup() may open them again (after a wipe)
 
 
 def reset_for_tests() -> None:
