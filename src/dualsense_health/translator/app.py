@@ -1,7 +1,7 @@
 """The Xbox translator inside the app (§85): starts and stops with the setting, follows the controller, and sends a
 game's rumble to the DualSense from the window's thread (engine.pump, rate-limited). While it runs, the real
 DualSense is hidden from games through HidHide when that's installed (§87–90; rarely needed: only a game that also
-reads the DualSense would see two controllers). The screens (ui/translator_sheet.py, Settings ▸ This app) call:
+reads the DualSense would see two controllers). The screens (ui/translator_sheet.py, the PS to Xbox page) call:
 
     win.translator.set_enabled(True)    # after notice.accept(); returns (ok, plain words)
     win.translator.set_enabled(False)

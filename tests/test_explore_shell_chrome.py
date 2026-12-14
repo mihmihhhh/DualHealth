@@ -127,7 +127,8 @@ def test_ctrl_9_is_help_and_ctrl_comma_is_settings(make):
     w = d.window
     keys = {s.key().toString() for s in w.findChildren(QShortcut)}
     assert {f"Ctrl+{i}" for i in range(1, 10)} <= keys and "Ctrl+," in keys
-    w._shortcut_page(8)
+    nine = next(s for s in w.findChildren(QShortcut) if s.key().toString() == "Ctrl+9")
+    nine.activated.emit()  # the shortcut itself: PS to Xbox (Windows) takes no number, so Help stays Ctrl+9
     d.pump(0.5)
     assert w.current_page_name() == "Help"
 
@@ -137,10 +138,13 @@ def test_l1_r1_from_help_or_settings(make, start):
     d = make()
     w = d.window
     d.page(start)
-    assert w.neighbour(-1) == "History" and w.neighbour(+1) == "Overview"
+    from dualsense_health.ui.main_window import CORNER, PAGES
+
+    last = [p for p in PAGES if p not in CORNER][-1]  # History on a Mac, PS to Xbox on Windows
+    assert w.neighbour(-1) == last and w.neighbour(+1) == "Overview"
     w.step_page(-1)
     d.pump(0.4)
-    assert w.current_page_name() == "History"
+    assert w.current_page_name() == last
     d.page(start)
     w.step_page(+1)
     d.pump(0.4)

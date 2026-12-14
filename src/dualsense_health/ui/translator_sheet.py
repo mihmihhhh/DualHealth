@@ -22,7 +22,7 @@ from .design import Chip, Pill, fade_in, fade_out
 from .pages.common import VerdictDot, label
 
 # Not part of the notice (translator/notice.py is the Windows side's words): a heads-up about the virtual pad's PS
-# button, shown beside the answer buttons and as the Settings row's tooltip.
+# button, shown beside the answer buttons and as the PS to Xbox switch's tooltip.
 PS_HINT = "On the virtual pad, PS is the Xbox Guide button. Windows may open the Game Bar."
 
 COMPACT_BELOW = 640  # px of sheet height: tighter spacing under this

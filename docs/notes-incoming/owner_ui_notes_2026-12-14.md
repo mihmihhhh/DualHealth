@@ -33,3 +33,11 @@ in the dropdown). Pull before translating Settings strings, to avoid conflicts.
 - The 3D view costs ~775 MB on Windows: the app was 615 MB plus 270 MB in QtWebEngineProcess, against ~110 MB
   without it.
 - See mac_optimising_brief.md for the pause-when-AWAY request.
+
+**Failing on windows-phase after merging mac-overview-3d (it fails before the Windows changes too):**
+- `tests/test_explore_shell_chrome.py::test_action_row_is_centred_on_every_page[size0]`: the Overview's action row
+  is 4 px off centre at 930 px (350–588).
+
+**Done on Windows since:** the PS to Xbox page (ui/pages/xbox.py, widgets/xbox_pad.py; Settings has no Xbox row now,
+and its Windows-only spacing is gone); Ctrl+1–9 still end at Help (the new page takes no number); the Sounds row and
+FAQ no longer show "⌘" on Windows (a box there); test_intro compares paths with as_posix(). Notes §95.

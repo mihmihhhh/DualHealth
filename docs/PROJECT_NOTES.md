@@ -4364,3 +4364,44 @@ report. The background levels (§44, §93) only change the UI timer.
     bloom).
   - Tracker: 0.25 s, with no Qt, numpy or sound.
   - Python 3.15's `lazy import` (PEP 810) could trim this later; not worth a hand-rolled change now.
+
+## 95. Stray windows, the theme-switch sound, and the PS to Xbox page (2026-12-14)
+
+**Stray windows (owner: "for a split second multiple small windows open" on History and pop-ups).**
+- A window spy on the real app (an app-wide event filter logging every top-level Show, with the code that caused
+  it) found about 24 per History visit, plus 4 at startup.
+  - `known_issues.IssueRow` called `setVisible(True)` on its "latest" line and Timeline toggle before the row had
+    a parent.
+  - `common.status_slot` did the same with its idle line.
+- On Windows, a shown widget with no parent is briefly a real top-level window; the Mac draws nothing.
+- Rule: before a widget is placed, only ever hide it.
+- Traps: tests/test_no_stray_windows.py (issue cards, status slot, whole app plus every page). All fail on the old
+  code.
+
+**Theme-switch sound (owner: "gets stuck for a fraction", also with fast clicks).** Not solved yet; measured:
+- A restyle takes 240–280 ms on this PC, but it does not hold the GIL. Another Python thread waited 16 ms at most.
+- The mixer's callbacks during slow and fast theme switches (volume 0): 0 underflows, longest gap 44 ms (one block
+  is 21 ms, the buffer 80 ms).
+- So the sound engine never runs dry. Next: a listening test with the owner, to tell whether it's the Windows
+  device restarting (the stream pauses when idle) or the 3D view.
+
+**PS to Xbox page (owner: "it shouldn't be in Settings… on the dropdown, called PS to XBOX… with the button layout
+of Xbox to test if all Xbox features are working").**
+- `ui/pages/xbox.py`, listed after History on Windows only (`main_window.XBOX`). It's never veiled when no
+  controller is connected.
+- **Translator switch:** same notice-first rule and same live line and tones as before (§88).
+- **New: a HidHide switch** ("Hide the DualSense from games"), backed by `AppTranslator.set_hide`, which existed
+  but had no control.
+  - Disabled with a download-page button when HidHide isn't installed. The button opens the maker's page only.
+- **"Good to know":** the notice's points, plus "Steam games don't need it".
+- **The games check,** next to the pad.
+- **`widgets/xbox_pad.py`** draws the Xbox 360 pad from `xusb.from_state` (the exact report games get) and counts
+  the 19 inputs tried.
+  - A trigger counts from 200/255 and a stick from 60 % tilt, so drift or a light touch never counts.
+  - Trap: every Xbox input is reachable from the DualSense.
+- **Settings is the Mac's layout again on Windows:** the Windows-only spacing is gone.
+- **Settings read-through fixes:**
+  - "Ctrl+M (⌘M on a Mac)" showed ⌘ as a box on Windows; now `key_text` gives each system its own shortcut.
+  - The FAQ's "(⌘ on a Mac)" is now "Cmd".
+  - "Ctrl+1 to Ctrl+9 … Overview to Help" is now "in the order of the page list", since the new page shifts them.
+  - The games-check tip says "PS to Xbox page" instead of "(Settings)".

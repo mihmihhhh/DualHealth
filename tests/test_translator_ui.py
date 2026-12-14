@@ -1,5 +1,6 @@
-"""The Xbox translator's screens (ui/translator_sheet.py, Settings ▸ Games, §87): the notice comes first, the safe
-answer is the default, and the Mac shows nothing new. Real app on the simulator; the translator itself is faked."""
+"""The Xbox translator's screens (ui/translator_sheet.py; the PS to Xbox page has its own tests, test_xbox_page.py,
+§87): the notice comes first, the safe answer is the default, and the Mac shows nothing new. Real app on the
+simulator; the translator itself is faked."""
 
 from __future__ import annotations
 
@@ -38,17 +39,6 @@ def _wait_closed(d, sheet):
         if not sheet.isVisible():
             return
         d.pump(0.02)
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="the Games group is Windows only")
-def test_switching_on_first_shows_the_notice(drv):
-    d, calls = drv
-    page = d.page("Settings")
-    d.pump(0.3)
-    assert page.xbox is not None
-    page.xbox_row.mousePressEvent(None)  # a click on the row
-    d.pump(0.6)
-    assert d.window.translator_sheet.isVisible() and calls == [] and not page.xbox.on
 
 
 @pytest.mark.parametrize("key", [Qt.Key.Key_Escape, Qt.Key.Key_Return, Qt.Key.Key_Enter])
@@ -109,7 +99,7 @@ def test_the_notice_shows_every_point(drv):
 
 
 def test_no_games_group_on_a_mac(monkeypatch, tmp_path):
-    """The Mac's Settings page stays as it was: built with sys.platform = darwin, there is no Xbox row."""
+    """No Xbox row in Settings (the Mac never had one; Windows has the PS to Xbox page instead)."""
     monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(sys, "platform", "darwin")
     from PySide6.QtWidgets import QApplication
@@ -127,7 +117,7 @@ def test_no_games_group_on_a_mac(monkeypatch, tmp_path):
         disconnected = Signal(object)
 
     page = SettingsPage(Hub(), lambda *_: None, lambda *_: None)
-    assert page.xbox is None and not hasattr(page, "xbox_row")
+    assert not hasattr(page, "xbox") and not hasattr(page, "xbox_row")  # the translator lives on PS to Xbox now
 
 
 # ------------------------------------------------------------------------------------------ what it needs
@@ -184,14 +174,15 @@ def test_requirements_are_detection_only(monkeypatch):
     assert notice.ready(reqs) and not notice.ready(_reqs(False, True))
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="the Games group is Windows only")
+@pytest.mark.skipif(sys.platform != "win32", reason="the PS to Xbox page is Windows only")
 def test_switching_on_without_the_driver_shows_where_to_get_it(drv, monkeypatch):
     from dualsense_health.translator import vigem
 
     d, calls = drv
     notice.accept()
     monkeypatch.setattr(vigem, "driver_installed", lambda: False)
-    page = d.page("Settings")
+    monkeypatch.setattr(notice, "requirements", lambda: _reqs(False, False))  # the fixture had faked it as there
+    page = d.page("PS to Xbox")
     d.pump(0.3)
     page.xbox.set_on(True, emit=True)
     d.pump(0.6)
@@ -282,29 +273,6 @@ def test_the_decline_keys_never_agree_even_with_the_driver_missing(drv):
         _wait_closed(d, sheet)
         assert not sheet.isVisible()
     assert calls == [] and not notice.accepted()
-
-
-def test_the_settings_row_says_what_ps_does_in_its_tooltip(monkeypatch, tmp_path):
-    import types
-
-    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
-    from dualsense_health.ui.pages import settings_page
-    from dualsense_health.ui.translator_sheet import PS_HINT
-
-    monkeypatch.setattr(settings_page, "sys", types.SimpleNamespace(platform="win32"))
-    from PySide6.QtCore import QObject, Signal
-    from PySide6.QtWidgets import QApplication
-
-    QApplication.instance() or QApplication([])
-
-    class Hub(QObject):
-        info = None
-        ds = None
-        connected = Signal(object)
-        disconnected = Signal(object)
-
-    page = settings_page.SettingsPage(Hub(), lambda *_: None, lambda *_: None)
-    assert page.xbox is not None and page.xbox_row.toolTip() == PS_HINT
 
 
 def test_the_help_answer_has_the_three_facts():

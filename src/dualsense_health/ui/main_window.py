@@ -57,8 +57,9 @@ from .pages.troubleshoot import TroubleshootPage
 from .register import RegisterSheet
 from .welcome import WelcomeSheet
 
-PAGES = ("Overview", "Sticks", "Buttons", "Triggers", "Haptics", "Sound & light", "Touch & motion", "History", "Help",
-         "Settings")
+XBOX = "PS to Xbox"  # Windows only: Mac games already understand the DualSense (§85); its own page (owner, 2026-12-14)
+PAGES = ("Overview", "Sticks", "Buttons", "Triggers", "Haptics", "Sound & light", "Touch & motion", "History",
+         *((XBOX,) if sys.platform == "win32" else ()), "Help", "Settings")
 CORNER = ("Help", "Settings")  # listed after the hairline in the page menu; L1/R1 skip them
 NOTICE_ROW = 46  # the health note's own row under the navigation
 MIN_HEIGHT = 600
@@ -252,6 +253,7 @@ class MainWindow(QMainWindow):
         self.stack = FadeStack()
         self.pages = [DashboardPage(self.hub), SticksPage(self.hub), ButtonsPage(self.hub), TriggersPage(self.hub),
                       HapticsPage(self.hub), AudioLightsPage(self.hub), SensorsPage(self.hub), HistoryPage(self.hub),
+                      *(self._xbox_page() if XBOX in PAGES else ()),
                       TroubleshootPage(self.hub, self.go),
                       SettingsPage(self.hub, self.set_theme, self.set_reduced_motion)]
         for page in self.pages:
@@ -302,9 +304,11 @@ class MainWindow(QMainWindow):
         self.menu_panel = MenuPanel(self.nav, stage)
 
         # Ctrl+1 … Ctrl+9 = Overview … Help (the nine pages before Settings), Ctrl+, = Settings (UX explore #20: the
-        # FAQ now says exactly this); nothing happens while the registration sheet is open (#25)
-        for i in range(min(len(PAGES) - 1, 9)):
-            QShortcut(f"Ctrl+{i + 1}", self, activated=lambda i=i: self._shortcut_page(i))
+        # FAQ now says exactly this); nothing happens while the registration sheet is open (#25). PS to Xbox (Windows)
+        # takes no number, so Help stays Ctrl+9 on both systems.
+        numbered = [i for i, name in enumerate(PAGES) if name not in (XBOX, "Settings")][:9]
+        for n, i in enumerate(numbered, start=1):
+            QShortcut(f"Ctrl+{n}", self, activated=lambda i=i: self._shortcut_page(i))
         QShortcut("Ctrl+,", self, activated=lambda: self._shortcut_page(PAGES.index("Settings")))
         QShortcut("Ctrl+M", self, activated=self.toggle_all_sound)
         QShortcut("Esc", self, activated=self._escape)
@@ -623,7 +627,7 @@ class MainWindow(QMainWindow):
                 sheet.setGeometry(self._veil_rect())
         if hasattr(self, "translator_sheet") and self.translator_sheet.isVisible():
             self.translator_sheet.setGeometry(self._veil_rect())
-        live = PAGES[self.stack.currentIndex()] not in ("History", "Help", "Settings")
+        live = PAGES[self.stack.currentIndex()] not in ("History", XBOX, "Help", "Settings")
         settled = time.perf_counter() - getattr(self, "_offline_since", 0.0) >= VEIL_WAIT_MS / 1000
         veiled = getattr(self, "_offline", False) and live and settled
         self.offline.set_shown(veiled, self._veil_rect())
@@ -768,8 +772,13 @@ class MainWindow(QMainWindow):
         self.subtitle.setText(self.hub.info.transport_name if self.hub.info is not None else "Not connected")
         self.pages[PAGES.index("History")].refresh(force=True)
 
+    def _xbox_page(self) -> tuple:
+        from .pages.xbox import XboxPage
+
+        return (XboxPage(self.hub),)
+
     def ask_translator(self) -> None:
-        """Settings ▸ Xbox translator, first time on: the notice. Agreeing accepts it and switches on (§85)."""
+        """PS to Xbox ▸ Xbox translator, first time on: the notice. Agreeing accepts it and switches on (§85)."""
         if any(s.isVisible() for s in self._sheets()):
             return
         if self.nav.is_open():

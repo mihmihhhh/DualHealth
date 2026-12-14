@@ -1,5 +1,6 @@
 """What a person reads, and agrees to, before the Xbox translator is first switched on (§85). Words and state only;
-the screens are ui/translator_sheet.py and the Settings ▸ Xbox translator switch, which opens this notice first.
+the screens are ui/translator_sheet.py and the PS to Xbox page's switch (ui/pages/xbox.py), which opens this notice
+first.
 
 Every sentence must stay true (tests/test_translator.py checks the ones code can check).
 """

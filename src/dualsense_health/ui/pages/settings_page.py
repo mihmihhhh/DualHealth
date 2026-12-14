@@ -5,11 +5,10 @@ control (UX audit P3-8)."""
 
 from __future__ import annotations
 
-import sys
 import time
 
 import psutil
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
@@ -24,26 +23,48 @@ from ..view3d import hdmodel
 from .common import actions_bar, hint, label, prose_html
 
 ROW_PAD = 6  # px above and below a row: airy, but 13 rows still fit at 1280 × 820 (UX audit N-10; 8 before the HD row)
-ROW_PAD_WIN = 4  # Windows has one more row (the Xbox translator): tighter keeps 1280 × 820 whole
-XBOX_SUB = "For games that only understand Xbox controllers. Only while this app is open."
 
 
 def _row_pad() -> int:
-    """The padding of a row. The Mac's Settings is as it was; on Windows the extra translator row (and its live line
-    when it is on) is paid for by rows 6 px tighter, group gaps of 16 and page margins of 8, so the page still fits
-    1280 × 820 without scrolling (N-10)."""
-    return ROW_PAD_WIN if sys.platform == "win32" else ROW_PAD
+    """The padding of a row. The same on every system since the Xbox translator moved to its own page (PS to Xbox,
+    owner 2026-12-14): Settings is the Mac's again on Windows."""
+    return ROW_PAD
 
 
 def _gap() -> int:
     """The space between two groups of a column, and above and below the page."""
-    return 16 if sys.platform == "win32" else 20
+    return 20
 
 
 def _margin() -> int:
-    return 8 if sys.platform == "win32" else 12
+    return 12
 CUE_LEGEND = "White: get ready  ·  Blue: do it  ·  Red: stop, hands off  ·  Green: done"
 STATUS_CLEAR_MS = 6000  # a one-off message fades away on its own (brief rule 4)
+
+
+def tone_colour(tone: str) -> str:
+    """Tones of a row's live line, readable on both themes: watch = calm amber (a missing driver, nothing hidden);
+    bad = a softened red mixed toward the text colour so it keeps its contrast on white; todo = the plain text colour,
+    a step above the grey explanation (something for the person to do, not a fault)."""
+    if tone == "bad":
+        return mix(theme.BAD, theme.TEXT, 0.22 if theme.MODE == "light" else 0.0).name()
+    return {"watch": theme.WATCH, "todo": theme.TEXT, "": ""}[tone]
+
+
+def line_html(text: str, tone: str, tail: str = "", tail_tone: str = "", tail_lead: str = "") -> str:
+    """A row's live line: `text` in `tone`, then optionally `tail` in its own tone (the HidHide sentence), with a
+    small bold lead such as "To do" in front of it."""
+    import html
+
+    def span(words: str, colour: str, lead: str = "") -> str:
+        head = f"<b>{html.escape(lead)}</b> " if lead else ""
+        body = head + html.escape(words)
+        return f'<span style="color:{colour};">{body}</span>' if colour else body
+
+    parts = [span(text, tone_colour(tone))]
+    if tail:
+        parts.append(span(tail, tone_colour(tail_tone), tail_lead))
+    return _html("@@", line=105).replace("@@", " ".join(parts))  # a touch tighter than the other rows
 
 
 def _title(text: str) -> QLabel:
@@ -373,15 +394,11 @@ class SettingsPage(QWidget):
                                   "D-pad moves, Cross selects, Circle goes back. Works only in this window.", self.pad))
         left.addWidget(SettingRow("Reduce motion", "Stops the moving background and idle animations.", self.motion))
         left.addWidget(self.cues_row)  # an app preference; its columns stay level (a one-line explanation)
-        if sys.platform != "win32":  # Windows' left column already carries the Xbox row: the HD row ends the right one
-            left.addWidget(self.hd_row)
-        self.xbox = None
-        if sys.platform == "win32":  # Windows only: Mac games already understand the DualSense (§85). No heading of
-            left.addWidget(self._xbox_row())  # its own: Settings must fit 1280 × 820 without scrolling (N-10)
+        left.addWidget(self.hd_row)
         left.addStretch(1)
 
         right.addWidget(_heading("Sound"))
-        self.sounds_row = SettingRow("Sounds", "Soft ticks and chimes. Ctrl+M (⌘M on a Mac) mutes all sound.",
+        self.sounds_row = SettingRow("Sounds", "Soft ticks and chimes. " + key_text("Ctrl+M mutes all sound."),
                                      self.sounds)
         self.music_row = SettingRow("Music", "A slow ambient background. It fades out when the app isn't in front.",
                                     self.music)
@@ -395,8 +412,6 @@ class SettingsPage(QWidget):
         right.addWidget(_heading("You"))
         right.addWidget(self._controller_row())
         right.addWidget(self._data_row())
-        if sys.platform == "win32":
-            right.addWidget(self.hd_row)
         right.addStretch(1)
 
         self.rows = [w for lay in (left, right) for i in range(lay.count())
@@ -466,22 +481,6 @@ class SettingsPage(QWidget):
         settings.save("music", on)
         player().set_music(on)
 
-    # ------------------------------------------------------------------------------------------ Xbox translator
-    def _xbox_row(self) -> QWidget:
-        """Xbox translator (§85). One row, one text line: the explanation while it is off, the live line (what is on,
-        what is missing, whether the DualSense is hidden from games: HidHide, §87) in its place when there is one, so
-        the row never grows a line of its own and Settings stays whole at 1280 × 820. Hovering the row says what PS
-        does on the virtual pad."""
-        from ..translator_sheet import PS_HINT
-
-        self.xbox = Switch(False)
-        self.xbox_row = SettingRow("Xbox translator", XBOX_SUB, self.xbox)
-        self.xbox_sub = self.xbox_row.sub
-        self.xbox_row.setToolTip(PS_HINT)
-        self.xbox.setToolTip(PS_HINT)
-        self.xbox.toggled.connect(self._on_xbox)
-        return self.xbox_row  # follows the translator from the first showEvent (the window isn't there yet)
-
     def _on_hd(self, on: bool) -> None:
         """High-detail textures: on downloads the file (progress in the row's line), checks it, then the 3D view reloads
         with it; off removes it and the view goes back to the bundled model (hdmodel.py)."""
@@ -497,92 +496,8 @@ class SettingsPage(QWidget):
             self.hd.set_on(want)  # a failed download puts the switch back off
         line = hd.message() or hdmodel.ROW_TEXT
         self.hd_row.sub.setAccessibleDescription(line)
-        self.hd_row.sub.set_html(self._xbox_html(line, "bad" if state == "error" else ""))
+        self.hd_row.sub.set_html(line_html(line, "bad" if state == "error" else ""))
         self._fit_rows((self.wrap.width() - 64) // 2)
-
-    def _translator(self):
-        return getattr(self.window(), "translator", None)
-
-    def _on_xbox(self, on: bool) -> None:
-        from ...translator import notice
-
-        tr = self._translator()
-        if tr is None:
-            self.xbox.set_on(False)
-            return
-        if on and (not notice.accepted() or not notice.ready()):
-            self.xbox.set_on(False)  # stays off until the notice is agreed to and the driver is there (its list)
-            ask = getattr(self.window(), "ask_translator", None)
-            if callable(ask):
-                ask()
-            return
-        tr.set_enabled(on)
-        self._refresh_xbox()
-
-    @staticmethod
-    def _xbox_colour(tone: str) -> str:
-        """Tones of the row's live line, readable on both themes: watch = calm amber (a missing driver, nothing
-        hidden); bad = a softened red mixed toward the text colour so it keeps its contrast on white; todo = the
-        plain text colour, a step above the grey explanation (something for the person to do, not a fault)."""
-        if tone == "bad":
-            return mix(theme.BAD, theme.TEXT, 0.22 if theme.MODE == "light" else 0.0).name()
-        return {"watch": theme.WATCH, "todo": theme.TEXT, "": ""}[tone]
-
-    @classmethod
-    def _xbox_html(cls, text: str, tone: str, tail: str = "", tail_tone: str = "", tail_lead: str = "") -> str:
-        """The row's live line: `text` in `tone`, then optionally `tail` in its own tone (the HidHide sentence), with
-        a small bold lead such as "To do" in front of it."""
-        import html
-
-        def span(words: str, colour: str, lead: str = "") -> str:
-            head = f"<b>{html.escape(lead)}</b> " if lead else ""
-            body = head + html.escape(words)
-            return f'<span style="color:{colour};">{body}</span>' if colour else body
-
-        parts = [span(text, cls._xbox_colour(tone))]
-        if tail:
-            parts.append(span(tail, cls._xbox_colour(tail_tone), tail_lead))
-        return _html("@@", line=105).replace("@@", " ".join(parts))  # a touch tighter than the other rows
-
-    def _refresh_xbox(self) -> None:
-        from ...translator import notice
-
-        tr = self._translator()
-        if self.xbox is None or tr is None:
-            return
-        running = tr.engine.running
-        if self.xbox.on != running:
-            self.xbox.set_on(running)
-        state, words = tr.status()
-        hstate, hwords = tr.hide_status()
-        if running or state in ("no_driver", "error"):
-            told = running and hstate in ("hidden", "replug", "not_installed", "error")
-            line = words + (" " + hwords if told else "")
-        else:
-            line = ""
-        # two hide states are not faults (§88): "replug" is a to-do, and "nothing hidden" (HidHide would have hidden
-        # the DualSense from DualHealth too) is a soft amber warning. Both style their own sentence only.
-        kind = ""
-        if running and state != "error":
-            if hstate == "replug":
-                kind = "todo"
-            elif hstate == "error" and hwords == notice.HIDE_BLOCKED_US:
-                kind = "watch"
-        tone = ("bad" if "error" in (state, hstate) and (running or state == "error") and not kind else
-                "watch" if state == "no_driver" or (running and hstate == "not_installed") else "")
-        self.xbox_sub.setAccessibleDescription(line or XBOX_SUB)
-        if kind:
-            html = self._xbox_html(words, tone, hwords, kind, "To do:" if kind == "todo" else "")
-        else:
-            html = self._xbox_html(line or XBOX_SUB, tone if line else "")
-        self.xbox_sub.set_html(html)
-        self._fit_rows((self.wrap.width() - 64) // 2)
-
-    def changeEvent(self, e) -> None:  # noqa: N802
-        super().changeEvent(e)
-        if self.xbox is not None and e.type() in (QEvent.Type.StyleChange, QEvent.Type.PaletteChange,
-                                                  QEvent.Type.ApplicationPaletteChange):
-            QTimer.singleShot(0, self._refresh_xbox)  # the line's colours follow a light/dark switch
 
     def _controller_row(self) -> QWidget:
         """The registered controller (§23): model, name, purchase month; Edit reopens the registration sheet."""
@@ -725,12 +640,6 @@ class SettingsPage(QWidget):
         self._clear_note()
         self._update_controller_row()
         self._update_cues()
-        if self.xbox is not None:
-            tr = self._translator()
-            if tr is not None and not getattr(self, "_xbox_hooked", False):
-                tr.changed.connect(self._refresh_xbox)  # the window wasn't there yet when the page was built
-                self._xbox_hooked = True
-            self._refresh_xbox()
         self._refresh()
         self._timer.start(2000)
 
