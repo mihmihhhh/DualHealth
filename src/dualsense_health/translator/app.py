@@ -146,6 +146,22 @@ class AppTranslator(QObject):
         """App closing: unplug the virtual pad, stop the game's rumble."""
         self._stop()
 
+    def close_needs_asking(self) -> bool:
+        """Closing the window now would take a game's controller away: the person is asked first (item 18)."""
+        return bool(self.engine.running)
+
+    def can_keep_running(self) -> bool:
+        """Whether the translator can carry on after the window closes (the background tracker; not yet)."""
+        return False
+
+    def keep_running_after_close(self) -> bool:
+        """The person chose to keep it running: True when the window may close."""
+        return True
+
+    def close_anyway(self) -> None:
+        """The person chose to close with the translator on: it stops with the window (the setting stays on, so it
+        comes back the next time the window opens)."""
+
     # ------------------------------------------------------------------------------------------ internals
     def _fail(self, why: str) -> tuple[bool, str]:
         self.error = why

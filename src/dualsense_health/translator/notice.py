@@ -58,6 +58,17 @@ HIDE_REPLUG = tr("To finish setting up HidHide, unplug and replug the controller
 HIDE_BLOCKED_US = tr("HidHide didn't work with DualHealth here, so nothing is hidden. Most games don't need it.")
 
 
+# Closing the window while the translator is on (owner, 2026-12-14, item 18): ask first, in plain words.
+CLOSE_TITLE = tr("Your game will lose its controller.")
+CLOSE_TEXT = tr("The translator is on. If you close the window now, it stops, and a game that is using it is left "
+                "without a controller.")
+CLOSE_TEXT_BACKGROUND = tr("The translator is on. Keep it running in the background and the game keeps its "
+                           "controller after the window closes, until you turn it off here.")
+CLOSE_KEEP = tr("Keep it running in the background")
+CLOSE_ANYWAY = tr("Close anyway")
+CLOSE_STAY = tr("Keep the window open")
+
+
 # What the translator needs, shown on the notice with what's already on this PC. DualHealth installs neither: the
 # button only opens the project's official download page in the browser (owner, 2026-12-14: nobody gets drivers they
 # didn't ask for; a person who never uses the translator never needs either).
