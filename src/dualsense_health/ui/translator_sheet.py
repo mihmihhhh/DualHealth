@@ -166,7 +166,7 @@ class TranslatorSheet(QWidget):
             sl.addWidget(state, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             get = Pill(notice.GET)
             get.setObjectName("secondary")
-            get.setFixedWidth(PILL_W)
+            get.setFixedWidth(max(PILL_W, get.sizeHint().width()))  # a longer word in another language
             get.setToolTip(url)
             sp = get.sizePolicy()
             sp.setRetainSizeWhenHidden(True)  # the columns stay put when it hides

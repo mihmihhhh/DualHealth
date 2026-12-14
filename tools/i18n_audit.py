@@ -562,6 +562,12 @@ def main() -> None:
         result.pop("texts", None)
     if ARGS.json:
         Path(ARGS.json).write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    for view, v in result["scrolls"].items():  # a page that needs the scroll bar (English is the baseline: see --size)
+        if v:
+            result["issues"].append(dict(view=view, kind="scrolls", path="", text="",
+                                         detail=f"{result['scroll_px'][view]} px"))
+    if ARGS.json:
+        Path(ARGS.json).write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     kinds: dict[str, int] = {}
     for i in result["issues"]:
         kinds[i["kind"]] = kinds.get(i["kind"], 0) + 1

@@ -494,7 +494,7 @@
  "Keeping it permanently needs the USB cable (safer than saving over the air). This range stays until the controller restarts or turns off.": "永久保留需要 USB 线（比无线保存更安全）。在手柄重启或关机之前，此行程会一直有效。",
  "Kept your history and settings in {folder}.": "历史记录和设置已保留在 {folder}。",
  "Known issues": "已知问题",
- "L1 / R1 change page, Options opens the page list, D-pad moves, Cross selects, Circle goes back. Works only in this window.": "L1 / R1 切换页面，选项键打开页面列表，方向键移动，✕键选择，○键返回。仅在此窗口中有效。",
+ "L1 / R1 change page, Options opens the page list, D-pad moves, Cross selects, Circle goes back. Works only in this window.": "L1/R1 换页，选项键开页面列表，方向键移动，✕ 选择，○ 返回。仅限此窗口。",
  "L2 and R2 have small motors that push back against your finger.\n\nA game that crashed can leave them stiff. Open Help ▸ Triggers stay stiff, or it keeps vibrating, and press Reset triggers and vibration.\n\nThe Triggers page tests both motors.": "L2 和 R2 内有小马达，会对你的手指产生反向推力。\n\n游戏崩溃后可能让它们保持发硬的状态。请打开 帮助 ▸ 扳机发硬，或一直震动，然后按“重置扳机和震动”。\n\n“扳机”页面可以测试两个马达。",
  "L2 only": "仅 L2",
  "L2 range": "L2 行程",

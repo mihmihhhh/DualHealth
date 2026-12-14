@@ -107,10 +107,15 @@ class AboutSheet(QWidget):
             if item.widget() is not None:
                 item.widget().deleteLater()
         self.rows.clear()
-        for r, (k, v) in enumerate(about.facts()):
+        facts = about.facts()
+        keys = []
+        for k, _v in facts:
             key = label(tr(k), "faint", Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
             key.setWordWrap(False)
-            key.setFixedWidth(84)
+            keys.append(key)
+        kw = max([84] + [key.sizeHint().width() + 2 for key in keys])  # the widest word of the language, not 84 px
+        for r, ((k, v), key) in enumerate(zip(facts, keys)):
+            key.setFixedWidth(kw)
             if k in ELIDED:
                 val = _Elided(v)
                 val.setFixedHeight(20)

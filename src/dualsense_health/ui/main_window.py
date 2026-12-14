@@ -39,7 +39,6 @@ from .about_sheet import AboutSheet
 from .ambient import AmbientStage
 from .brand import APP_NAME, BrandMark
 from .chrome_fade import ChromeFader
-from .cue_hint import WIDTH as CUE_HINT_WIDTH
 from .cue_hint import CueHint
 from .design import FadeStack, RoundButton, fade_in
 from .hub import OTHER_PAD_TEXT, ControllerHub
@@ -293,7 +292,7 @@ class MainWindow(QMainWindow):
         bottom.addStretch(1)
         bottom.addWidget(self.actions, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter)
         bottom.addStretch(1)
-        bottom.addSpacing(CUE_HINT_WIDTH)
+        bottom.addSpacing(self.cue_hint.width())
         for sig in ("connected", "disconnected"):
             getattr(self.hub, sig).connect(lambda *_: self.cue_hint.refresh())
         root.addLayout(bottom)

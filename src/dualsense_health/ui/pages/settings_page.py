@@ -10,7 +10,7 @@ import sys
 import psutil
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from ... import applog, i18n
 from ...diagnostics import light_cues
@@ -439,6 +439,23 @@ class SettingsPage(QWidget):
         super().resizeEvent(e)
         self.wrap.setFixedWidth(max(560, min(1040, self.width() - 80)))
         self._fit_rows((self.wrap.width() - 64) // 2)
+        self._squeeze()
+
+    def _squeeze(self) -> None:
+        """A language whose letters are taller (Japanese, Chinese, Devanagari) can need a few pixels more than the page
+        has: the margins above and below give them up before the page would scroll (Settings must not scroll)."""
+        sa = self.parentWidget()
+        while sa is not None and not isinstance(sa, QScrollArea):
+            sa = sa.parentWidget()
+        lay = self.wrap.layout()
+        if sa is None or lay is None:
+            return
+        m = _margin()
+        lay.setContentsMargins(0, m, 0, m)
+        over = lay.sizeHint().height() - sa.viewport().height()
+        if over > 0:
+            m = max(0, m - (over + 1) // 2)
+            lay.setContentsMargins(0, m, 0, m)
 
     def _fit_rows(self, col: int) -> None:
         for row in self.rows:

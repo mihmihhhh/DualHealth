@@ -26,7 +26,16 @@ from .design import focus_ring, note_focus
 
 # the pages that follow a test with the light (diagnostics/light_cues.TESTS), by their menu name; never Sound & light
 PAGES = ("Sticks", "Buttons", "Triggers", "Haptics", "Touch & motion")  # menu ids, English
-WIDTH = 236  # reserved on both sides of the action pills, so the pills stay centred
+WIDTH = 236  # reserved on both sides of the action pills, so the pills stay centred (more when a language needs it)
+MAX_WIDTH = 300
+LINES = (mark("Light cues on · Turn off"), mark("Light cues off · Turn on"), mark("Light cues off · Set up lights"))
+
+
+def hint_width() -> int:
+    """Room for the longest of the three lines in the language in use (never less than the English width)."""
+    fm = QFontMetrics(theme.ui_font(12))
+    need = max(fm.horizontalAdvance(tr(t)) for t in LINES) + 20 + 10  # status light + padding
+    return max(WIDTH, min(MAX_WIDTH, need))
 
 LEGEND = mark("White: get ready · Blue: do it · Red: hands off · Green: done")
 
@@ -42,7 +51,7 @@ class CueHint(QWidget):
         self.why = ""
         self._hover = False
         self._font = theme.ui_font(12)
-        self.setFixedSize(WIDTH, 26)
+        self.setFixedSize(hint_width(), 26)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         sp = self.sizePolicy()
@@ -74,8 +83,7 @@ class CueHint(QWidget):
 
     def line(self) -> str:
         # the " · " between the words and the action is kept in every translation: paintEvent draws the two parts apart
-        return {"on": tr("Light cues on · Turn off"), "off": tr("Light cues off · Turn on"),
-                "locked": tr("Light cues off · Set up lights")}.get(self.state, "")
+        return {"on": tr(LINES[0]), "off": tr(LINES[1]), "locked": tr(LINES[2])}.get(self.state, "")
 
     def _tip(self) -> str:
         if self.state == "on":
@@ -143,24 +151,37 @@ class CueHint(QWidget):
         on = self.state == "on"
         col = QColor(theme.TEXT if (self._hover or on) else theme.MUTED)
         # a small light: lit (the verdict green) when the cues are on, an empty ring when they are not
+        rtl = self.isRightToLeft()
+        w = float(self.width())
         cy = self.height() / 2
+        dot_x = w - 12.0 if rtl else 6.0
         if on:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(theme.GOOD))
-            p.drawEllipse(QRectF(6.0, cy - 3.0, 6.0, 6.0))
+            p.drawEllipse(QRectF(dot_x, cy - 3.0, 6.0, 6.0))
         else:
             p.setPen(QPen(QColor(theme.MUTED), 1.2))
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawEllipse(QRectF(6.5, cy - 2.5, 5.0, 5.0))
+            p.drawEllipse(QRectF(dot_x + 0.5, cy - 2.5, 5.0, 5.0))
         head, _sep, tail = text.partition(" · ")
         p.setPen(col)
-        x = 20.0
-        hw = QFontMetrics(self._font).horizontalAdvance(head)
-        mid = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        p.drawText(QRectF(x, 0, hw + 4, self.height()), mid, head)
+        fm = QFontMetrics(self._font)
+        hw = fm.horizontalAdvance(head)
+        al = Qt.AlignmentFlag.AlignVCenter | (Qt.AlignmentFlag.AlignRight if rtl else Qt.AlignmentFlag.AlignLeft)
         # the action in the quieter colour, underlined on hover: it reads as a link
         f = QFont(self._font)
         f.setUnderline(self._hover)
-        p.setFont(f)
-        p.setPen(QColor(theme.TEXT if self._hover else theme.SUBTLE))
-        p.drawText(QRectF(x + hw, 0, self.width() - x - hw, self.height()), mid, " · " + tail)
+        action = " · " + tail
+        aw = QFontMetrics(f).horizontalAdvance(action)
+        if rtl:  # starts at the right edge, the action follows to its left
+            hx = w - 20.0 - hw - 4
+            p.drawText(QRectF(hx, 0, hw + 4, self.height()), al, head)
+            p.setFont(f)
+            p.setPen(QColor(theme.TEXT if self._hover else theme.SUBTLE))
+            p.drawText(QRectF(max(0.0, hx - aw - 4), 0, min(aw + 4, hx), self.height()), al, action)
+        else:
+            x = 20.0
+            p.drawText(QRectF(x, 0, hw + 4, self.height()), al, head)
+            p.setFont(f)
+            p.setPen(QColor(theme.TEXT if self._hover else theme.SUBTLE))
+            p.drawText(QRectF(x + hw, 0, max(0.0, w - x - hw), self.height()), al, action)
