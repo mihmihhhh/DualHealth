@@ -430,6 +430,7 @@ class MainWindow(QMainWindow):
                 self.intro.finished.connect(lambda: setattr(self, "intro", None))
                 self.intro.start()
             else:
+                self.stage.settle_waves()  # no titles, no whip: the slow background motion from the first frame
                 self._bloom()
 
     # ------------------------------------------------------------------------------------------ controller nav

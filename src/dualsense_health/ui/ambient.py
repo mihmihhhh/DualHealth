@@ -242,6 +242,10 @@ class AmbientStage(QWidget):
     def held(self) -> bool:
         return bool(self._holds)
 
+    def settle_waves(self) -> None:
+        """No opening titles: the whip (waves.clock) is already over, so the app opens on the slow background motion."""
+        self._t0 -= waves.SETTLED_S + 1.0
+
     def set_reduced_motion(self, on: bool) -> None:
         self.reduced_motion = on
         self._apply_rate()

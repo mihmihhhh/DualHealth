@@ -5,10 +5,13 @@ app's. ~5.8 s, skippable with any key or click, shown once per launch, off with 
 
 Design numbers come from a measured reference (docs/notes-incoming/2026-12-14-intro-reference.md): the reference's
 light eases in over ~4 s with a smooth S curve (10 -> 90 % in ~2.9 s), its wave lines hardly translate at all (< 1 px/s
-at 854 px wide), and the exit is a ~1.4 s dim. So nothing here sweeps: the lines are the app's lines, thin single
+at 854 px wide), and the exit is a ~1.4 s dim. So nothing here sweeps (bar the opening whip of the shared clock:
+the owner asked for it, 2026-12-14): the lines are the app's lines, thin single
 strokes at the app's own speed and place, only a little brighter, and the only things that animate are opacity curves.
 
-    0.0 s  the app's background (nothing yet), the lines come up out of it (0.3 -> 3.0 s, smooth S)
+    0.0 s  the app's background (nothing yet), the lines come up out of it (0 -> 1.4 s, fast then easing) and the
+           WHIP: the
+           shared wave clock starts with the titles, runs fast for a second, eases into slow motion (waves.clock)
     1.3 s  "DualHealth" fades in (1.8 s, with the music's chord); a faint glow gathers behind the lines
     2.9 s  "developed by M", small and quiet
     2.6 s  (unseen) the app starts making the 3D controller, so it is ready when the titles leave
@@ -49,7 +52,7 @@ from . import theme, waves
 from .ambient import WaveRenderer
 from .brand import APP_NAME
 
-LINES_AT, LINES_S = 0.3, 2.7  # the lines come up out of the background (an S curve, like the reference's light)
+LINES_AT, LINES_S = 0.0, 1.4  # the lines come up out of the background, quickly at first (ease-out): the whip shows
 GLOW_AT, GLOW_S = 0.6, 2.4
 NAME_AT, NAME_S = 1.3, 1.8  # the wordmark arrives with the music's chord
 CREDIT_AT = 2.9
@@ -83,6 +86,12 @@ def _smooth(x: float) -> float:
 
 def _span(t: float, start: float, length: float) -> float:
     return _smooth((t - start) / length)
+
+
+def _rise(t: float, start: float, length: float) -> float:
+    """0 -> 1 on an ease-out curve (fast first, then settling): the lines arrive with the whip."""
+    x = min(1.0, max(0.0, (t - start) / length))
+    return 1.0 - (1.0 - x) ** 3
 
 
 def line_boost(gain: float, page: float, dissolve: float, fill: float) -> float:
@@ -244,6 +253,8 @@ class IntroOverlay(QWidget):
         self._art_for()  # draw the art before the clock starts, so the first frames are not late
         self._t0 = time.monotonic()
         self._syncing = player().will_play()  # silent (sounds off, no device, tests): nothing to wait for
+        if not self._syncing:
+            self._start_waves()
         self.show()
         self.raise_()
         self.setFocus()
@@ -283,8 +294,18 @@ class IntroOverlay(QWidget):
         now = time.monotonic()
         if began is not None and began >= self._t0 - 0.5:
             self._t0, self._syncing = max(began, self._t0), False
+            self._start_waves()
         elif now - self._t0 >= MAX_SYNC_WAIT_S:
             self._t0, self._syncing = now, False
+            self._start_waves()
+
+    def _start_waves(self) -> None:
+        """The wave clock starts WITH the titles: its first second is the whip (waves.clock), so the app's clock (the
+        stage's, which the 3D page's bg.js is told) is restarted at the titles' own zero. After the whip the clock is
+        the plain slow motion, and the hand-off (>= HANDOFF_AT, 4 s later) sees no trace of it."""
+        self._wave_t0 = self._t0
+        if isinstance(getattr(self.parent(), "_t0", None), float):
+            self.parent()._t0 = self._t0
 
     # ------------------------------------------------------------------------------------------ input
     def keyPressEvent(self, _e) -> None:  # noqa: N802
@@ -413,7 +434,7 @@ class IntroOverlay(QWidget):
         #    total brightness only ever falls, from `gain` to the page's own, with no dip.
         gain, page = art.pal["gain"], art.pal["page"]
         boost = line_boost(gain, page, dis, fill)
-        lines = _span(t, LINES_AT, LINES_S) * min(1.0, boost / gain)
+        lines = _rise(t, LINES_AT, LINES_S) * min(1.0, boost / gain)
         if lines > 0.004:
             art.lines.paint(p, w, h, art.dpr, 0, art.band_top, self.wave_time(), lines)
 
