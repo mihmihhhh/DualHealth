@@ -206,15 +206,21 @@ list at the end rather than deleting it.
 - **No clone or fake check.** Clones without calibration memory are handled read-only. *Not explored* (§30, §46)
 - **Xbox and other pads: not supported.** *Not explored* (§46)
 
-## Games, Steam, DSX and the Xbox translator
+## Games, Steam, DSX and the translator (Xbox or PS4)
 
 - **Windows' XInput never sees a DualSense by itself.** XInput-only games need Steam Input, DSX or a translator.
   *Impossible without a virtual pad* (§45, §81)
-- **The Xbox translator works on the owner's controller (USB) but is young**: it needs the ViGEmBus driver already
-  installed (retired but still working; DualHealth never installs it), runs only while the app is open, and has no
-  screen yet. Games that also read the DualSense may see two controllers (HidHide could hide one: not done). Games
-  with kernel anti-cheat may block a virtual pad or flag an account. Stress-tested over Bluetooth (every XInput version, DirectInput, SDL; ~1 ms
-  latency) but not yet tried in a real game. *Not explored / risk* (§85, §86)
+- **The translator (Xbox or PS4) works on the owner's controller but is young.**
+  - It needs the ViGEmBus driver already installed (retired but still working; DualHealth never installs it), and
+    runs only while the app is open (the PS to Xbox page).
+  - Games that also read the DualSense may show two controllers: the optional HidHide hides it (§87–90).
+  - Games with kernel anti-cheat may block a virtual pad or flag an account: using it with them is the person's
+    choice.
+  - Tested over USB and Bluetooth (Xbox: every XInput version, DirectInput, SDL; PS4: read back through Windows'
+    HID layer, live, every input), but not yet in a real game. *Not explored / risk* (§85, §86, §98)
+- **The PS4 mode can't be a PS3 or PS5 controller.** ViGEmBus presents only Xbox 360 and PS4 pads. PS5 games read
+  the DualSense directly anyway, and PC games that know the PS3 pad also know the PS4 one. A virtual PS4 pad has no
+  adaptive triggers or HD haptics. *Impossible with this driver* (§98)
 - **"Check a game…" is a prediction from the game's files.** Input code loaded at runtime can't be seen, and it
   hasn't been checked against real games. *Caveat* (§45)
 - **Running tests while a game or Steam drives the controller makes them fight over it.** The tracker only reads,

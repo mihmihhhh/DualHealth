@@ -87,7 +87,7 @@ class Translator:
         self.reports += 1
         self._last_feed = t if t is not None else time.monotonic()
         self._neutral = False
-        if self.kind == "ds4":
+        if self._kind_of(pad) == "ds4":  # the pad's own kind: a switch racing this report can't cross them
             self._counter = (self._counter + 1) & 0xFFFF
             report = ds4.from_state(state, self._counter)
         else:
@@ -99,7 +99,7 @@ class Translator:
         """Centre the sticks, release everything (the DualSense went away mid-game)."""
         pad = self._pad
         if pad is not None and not self._neutral:
-            pad.update(self._neutral_report())
+            pad.update(self._neutral_report(pad))
             self._neutral = True
 
     def stale(self, now: float | None = None) -> bool:
@@ -111,8 +111,11 @@ class Translator:
             return True
         return False
 
-    def _neutral_report(self):
-        return ds4.neutral() if self.kind == "ds4" else xusb.XusbReport()
+    def _kind_of(self, pad) -> str:
+        return getattr(pad, "kind", None) or self.kind
+
+    def _neutral_report(self, pad):
+        return ds4.neutral() if self._kind_of(pad) == "ds4" else xusb.XusbReport()
 
     def _on_light(self, red: int, green: int, blue: int) -> None:  # the driver's thread: record only
         if self._pad is not None:
@@ -171,7 +174,7 @@ class Translator:
         if pad is None:
             return
         try:
-            pad.update(self._neutral_report())
+            pad.update(self._neutral_report(pad))
         finally:
             pad.close()
         if self.last_light is not None:

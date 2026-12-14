@@ -4566,3 +4566,65 @@ only. Anti-cheat is still the person's own choice (§97).
   catch every one. Nothing was made up.
   - All 15 Xbox buttons came through, Back, Start and Guide included.
 - `--wait` was added because the first run ended before the owner saw "go": the run now starts at the first press.
+
+**§98, traps (owner: "an entire new mode", so it gets the Xbox traps and more).**
+tests/test_ps4_translator_traps.py runs on fakes only: no driver, no HidHide, no controller.
+- **The report.**
+  - Our bytes are read back through ViGEm's own `DS4_REPORT_EX`, rebuilt field for field from the header with
+    `_pack_ = 1`.
+  - The header's DS4_BUTTONS values match ours.
+  - All 16,384 button combinations, each with a D-pad direction: exactly the pressed bits, nothing else.
+  - A garbage D-pad value means none; every stick and trigger value fits, including out-of-range ones; touch,
+    motion, battery, timestamp and counter extremes never overflow.
+- **The engine.**
+  - A game cycling light-bar colours every millisecond is sent at most RUMBLE_HZ a second, and the last colour wins.
+  - Light and rumble never go out from the driver's thread, and are ignored after stop.
+  - A crashing light handler doesn't block stopping.
+  - Five threads racing feed, light, rumble, pump and neutral never break.
+  - A frozen controller lets go in time with a PS4 neutral report.
+  - Start/stop 100 times leaves nothing plugged in.
+  - **A switch racing the reader thread never sends a report to the wrong kind of pad**: reports now follow the
+    pad's own `kind`, not the engine's.
+- **The driver binding** (fake ViGEmClient):
+  - every failure while plugging in a PS4 pad frees everything;
+  - a PS4 pad takes whole 63-byte reports only (**new guard**: a short one would leave the last report's buttons
+    held) and refuses an Xbox report;
+  - crashing handlers never reach the driver, and the callback hands over rumble, then colour;
+  - the §86 unplug order is kept for PS4 too;
+  - a slow first plug is retried with a new PS4 target;
+  - the Mac still starts with the PS4 parts.
+- **In the app** (fake hub, the real Cloak over a fake HidHide):
+  - the notice is needed first, and it never runs on the simulator;
+  - at start it resumes in PS4 mode, and a disconnect gives a PS4 neutral report;
+  - **50 flips while on leave one pad, one listener, and the person's own light-bar colour;**
+  - an unknown kind in the settings file means Xbox;
+  - HidHide keeps the DualSense hidden across a switch and shows it again after, and never hides our own virtual
+    pad;
+  - closing the app in PS4 mode unplugs, stops rumble, gives the light back and shows the DualSense.
+- **`is_virtual`** over scripted Windows device trees:
+  - true for our pad (as seen on the PC);
+  - false for a DualSense on USB or on Bluetooth, for the tree's top node, for a ROOT bus deeper than we look, and
+    when Windows can't say;
+  - a dropped DualSense with our PS4 pad still plugged in means "looking", not "PS4 controller connected".
+- **Found by the traps and fixed:** if switching to PS4 can't plug its pad in (four virtual slots in use), the
+  translator ends off with plain words. Switching back to Xbox now brings it back on, because the person never
+  turned it off.
+- **The traps bite:** four deliberate breaks (no size guard, virtual pads counted, the light memory bug back, no
+  recovery after a failed switch) were each caught by the matching trap.
+
+**§98, what the app says it is.** The owner asked to re-read the app's description now that it is also a controller
+adapter.
+- Welcome (WELCOME_VERSION 3, so everyone sees it once): on Windows the lead adds "It can also let games that don't
+  know the DualSense use it, as an Xbox or PS4 controller."
+- The notice (NOTICE_VERSION 4, so people agree again):
+  - titled "Controller translator", and its lead covers both modes;
+  - ViGEmBus "makes the virtual Xbox or PS4 controller";
+  - "the translated one" instead of "the Xbox one".
+- FAQ "Using the translator (Xbox or PS4)":
+  - it said "Settings ▸ Xbox translator", out of date since the page move;
+  - it said "switch it off before playing" anti-cheat games, against the owner's "your own choice". Both fixed.
+- Also updated: the README lead, the pyproject description, THIRD_PARTY_NOTICES, and LIMITATIONS (its translator
+  entry still said "no screen yet" and "HidHide not done"). It now has a "can't be a PS3 or PS5" entry.
+- Wording traps:
+  - no user-facing text promises a PS3 or PS5 controller;
+  - the notice covers both modes.

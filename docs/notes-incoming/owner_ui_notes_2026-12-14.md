@@ -113,3 +113,12 @@ Keep the 30 ms delay so the click starts first.
 - Each file passes on its own. The same crash happens on commit 2bd5bbf, before the PS4 work.
 - Probably a widget from an earlier test's window is restyled after it's gone. It's worth a look together with the
   theme-switch freeze (item 11), since both go through `apply`.
+- (13, continued) The texts you lay out changed for PS4 mode:
+  - the notice is now titled **"Controller translator"** (NOTICE_VERSION 4) and its lead covers both modes;
+  - the welcome lead has a translator sentence on Windows (WELCOME_VERSION 3);
+  - the FAQ entry is "Using the translator (Xbox or PS4)".
+  Check that they still fit the sheets at the smallest window.
+
+**15. History needs 6 px of scrolling at 1280 wide** (`tests/test_fix_history_settings_ui.py::
+test_history_fits_without_scrolling_at_1280`). It already failed on commit 2bd5bbf, before the PS4 work, probably
+after the latest History or Known issues layout changes.

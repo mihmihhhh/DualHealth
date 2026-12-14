@@ -54,8 +54,8 @@ FACTS = (
      "They have nothing like Steam Input. If one of their games only understands Xbox controllers, this is the fix."),
     notice.POINTS[1],  # anti-cheat
     ("If a game shows two controllers",
-     "Most games see only the Xbox one. If one shows both, install HidHide, then turn on \"Hide the DualSense from "
-     "games\" above."),
+     "Most games see only the translated one. If one shows both, install HidHide, then turn on \"Hide the "
+     "DualSense from games\" above."),
     notice.POINTS[3],  # stays on this computer
 )
 PAD_HINT_OFF = "A preview: once the translator is on, games see exactly this."
@@ -226,6 +226,9 @@ class XboxPage(QWidget):
         self.kind_sub.set_html(line_html(KIND_SUB[kind], ""))
         self.xbox_row.text.itemAt(0).widget().setText(PS4_TITLE if ps4 else XBOX_TITLE)
         self.xbox.setAccessibleName(PS4_TITLE if ps4 else XBOX_TITLE)
+        hint = "" if ps4 else PS_HINT  # the Game Bar note is about the Xbox Guide button
+        self.xbox.setToolTip(hint)
+        self.xbox_row.setToolTip(hint)
         self.pad.setVisible(not ps4)
         self.count_row.setVisible(not ps4)
         self.ps4_line.setVisible(ps4)

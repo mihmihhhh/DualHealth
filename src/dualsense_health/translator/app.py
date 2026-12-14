@@ -97,7 +97,9 @@ class AppTranslator(QObject):
         if kind not in (notice.XBOX, notice.PLAYSTATION):
             return False, "Unknown controller."
         settings.save(notice.KIND_SETTING, kind)
-        if not self.engine.running:
+        # on, or meant to be on but the last switch couldn't plug its pad in (the person never turned it off)
+        meant_on = self.engine.running or bool(self.error and settings.load().get(notice.SETTING))
+        if not meant_on:
             self.engine.kind = self._engine_kind()
             self.changed.emit()
             return True, self.status()[1]

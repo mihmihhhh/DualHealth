@@ -189,7 +189,7 @@ def test_the_wording_puts_anti_cheat_on_the_person_and_points_to_the_switch():
     assert "Hide the DualSense from games" in titles["If a game shows two controllers"]
     assert "above" in titles["If a game shows two controllers"]  # on the page itself: no "on the PS to Xbox page"
     assert "Epic, EA and other launchers" in titles and "Games from Steam don't need it" in titles
-    assert notice.NOTICE_VERSION == 3  # the wording changed: people agree again
+    assert notice.NOTICE_VERSION >= 3  # the wording changed: people agree again
 
 
 def test_without_hidhide_the_switch_is_off_and_only_the_makers_page_is_offered(app, monkeypatch, tmp_path):

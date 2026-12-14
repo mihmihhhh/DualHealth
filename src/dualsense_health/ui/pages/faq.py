@@ -77,18 +77,23 @@ QA = (
      "DualHealth never takes the controller away from your games.\n\n"
      "If a test looks wrong while one of them runs (Steam Input can take over rumble, triggers or the light), close "
      "it and test again."),
-    ("Using the Xbox translator",
+    ("Using the translator (Xbox or PS4)",
      by_system("Windows only. Mac games already understand the DualSense, so there is nothing to switch on here.",
-               "Some games only understand Xbox controllers. Settings ▸ Xbox translator makes them see your DualSense "
-               "as one. It is off until you switch it on.\n\n"
-               "The risks: it hasn't been tested with anti-cheat games yet. Games with strict anti-cheat may block a "
-               "virtual controller or flag your account, so switch it off before playing them.\n\n"
-               "One controller or two: Xbox-only games are fine without HidHide. Games that also read the DualSense "
-               "directly, or Steam with Steam Input on, see two controllers without it.\n\n"
+               "Some games don't understand the DualSense. The translator, on the PS to Xbox page, makes them see "
+               "it as an Xbox controller or, if you pick PS4, as a PS4 controller. It is off until you switch it "
+               "on, and runs only while DualHealth is open.\n\n"
+               "Xbox or PS4: pick Xbox for games made for Xbox controllers, and PS4 for games that know the PS4 "
+               "controller but not the DualSense. In PS4 mode games get your own buttons, the touchpad, motion and "
+               "the light bar. Adaptive triggers stay off in both.\n\n"
+               "Anti-cheat: not fully tested. Games with strict anti-cheat may block a virtual controller or flag "
+               "your account. Using it with them is up to you.\n\n"
+               "One controller or two: most games see only the translated one. A game that also reads the "
+               "DualSense directly, or Steam with Steam Input on, may show two. HidHide (optional) hides the "
+               "DualSense from games.\n\n"
                "What it needs: the ViGEmBus driver (required) and HidHide (optional, for those games), which you "
                "install yourself from their makers' pages. DualHealth installs nothing: it only shows what is "
                "already on this PC and where to get the rest.\n\n"
-               "On the virtual pad, PS is the Xbox Guide button. Windows may open the Game Bar.")),
+               "In Xbox mode, PS is the Xbox Guide button: Windows may open the Game Bar.")),
     ("What does the History and the health notes do?",
      "While DualHealth is open, or with background tracking on, it quietly records drift, stuck or phantom "
      "buttons, knocks and battery health.\n\n"

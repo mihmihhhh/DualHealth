@@ -67,9 +67,9 @@ def library():
         if _lib is not None:
             return _lib
         if sys.platform != "win32":
-            raise VigemError("The Xbox translator is for Windows (Mac games see the DualSense directly).")
+            raise VigemError("The translator is for Windows (Mac games see the DualSense directly).")
         if ctypes.sizeof(ctypes.c_void_p) != 8:
-            raise VigemError("The Xbox translator needs 64-bit Windows.")
+            raise VigemError("The translator needs 64-bit Windows.")
         try:
             lib = ctypes.WinDLL(str(DLL))
         except OSError as exc:
@@ -223,7 +223,9 @@ class VirtualPad:
             if not self._open:
                 return False
             if self.kind == DS4:
-                ctypes.memmove(self._buf, bytes(r)[:63], min(63, len(r)))
+                if not isinstance(r, bytes | bytearray) or len(r) != 63:
+                    return False  # a short report would leave the last one's buttons held
+                ctypes.memmove(self._buf, bytes(r), 63)
                 code = self._lib.vigem_target_ds4_update_ex_ptr(self._client, self._target, ctypes.byref(self._buf))
             else:
                 code = self._lib.vigem_target_x360_update(self._client, self._target, XUSB_REPORT(

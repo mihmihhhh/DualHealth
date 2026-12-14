@@ -4,7 +4,9 @@ A local Windows + macOS app for the PS5 DualSense controller (USB and Bluetooth)
 with a grade, an internal health check (response time, calibration memory, sensors), stick/button/trigger/haptics/
 speaker/mic/light diagnostics, stick calibration (temporary or permanent, with undo and restore), a health **History**
 with knock/drop, drift and phantom-input detection and report export, and optional background tracking. A live 3D
-controller view is in progress.
+controller view is in progress. On Windows it is also a **controller translator**: games that don't know the
+DualSense can see it as an Xbox controller or a PS4 controller (optional, off until switched on, needs the ViGEmBus
+driver you install yourself).
 
 **Status:** working on macOS over USB and Bluetooth (owner's CFI-ZCT1W): inputs, checks, Checkup, lights,
 temporary calibration and HD haptics over Bluetooth too (saving a calibration permanently stays on the cable). Every

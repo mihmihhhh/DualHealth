@@ -1,6 +1,6 @@
-"""What a person reads, and agrees to, before the Xbox translator is first switched on (§85). Words and state only;
-the screens are ui/translator_sheet.py and the PS to Xbox page's switch (ui/pages/xbox.py), which opens this notice
-first.
+"""What a person reads, and agrees to, before the translator (Xbox or PS4) is first switched on (§85, §98). Words
+and state only; the screens are ui/translator_sheet.py and the PS to Xbox page's switch (ui/pages/xbox.py), which
+opens this notice first.
 
 Every sentence must stay true (tests/test_translator.py checks the ones code can check).
 """
@@ -15,13 +15,13 @@ HIDE_DEFAULT = False  # opt-in (owner, 2026-12-14): HidHide is an extra you inst
 KIND_SETTING = "xbox_translator_kind"  # what games see: XBOX (default) or PLAYSTATION (a PS4 controller, §98)
 XBOX, PLAYSTATION = "xbox", "playstation"
 ACCEPTED = "xbox_translator_accepted"  # the NOTICE_VERSION last agreed to (0 = never)
-NOTICE_VERSION = 3  # 2: Steam games don't need it; HidHide is rarely needed (§90). 3: anti-cheat is your
-# own choice; HidHide is turned on from the PS to Xbox page (owner, 2026-12-14)
+NOTICE_VERSION = 4  # 2: Steam games don't need it; HidHide is rarely needed (§90). 3: anti-cheat is your
+# own choice; HidHide is turned on from the PS to Xbox page (owner, 2026-12-14). 4: it can be a PS4 controller (§98)
 
-TITLE = "Xbox translator"
-LEAD = ("Some games only understand Xbox controllers. While this is on, they see your DualSense as an Xbox "
-        "controller, and their rumble comes back to the DualSense. Games started from Steam don't need it: Steam "
-        "Input already does this.")
+TITLE = "Controller translator"
+LEAD = ("Some games don't understand the DualSense. While this is on, they see an Xbox or PS4 controller, and "
+        "their rumble (in PS4 mode, the light-bar colour too) comes back. Steam games don't need it: Steam Input "
+        "does this.")
 POINTS = (
     ("You choose what to install",
      "DualHealth never installs drivers. The list below shows what's already on this PC and where to get the "
@@ -30,8 +30,8 @@ POINTS = (
      "Not fully tested. Online games with strict anti-cheat may block a virtual controller or flag your account. "
      "Using it with them is up to you."),
     ("If a game shows two controllers",
-     "Most games see only the Xbox one. If one shows both, install HidHide, then turn on \"Hide the DualSense from "
-     "games\" on the PS to Xbox page."),
+     "Most games see only the translated one. If one shows both, install HidHide, then turn on \"Hide the "
+     "DualSense from games\" on the PS to Xbox page."),
     ("Stays on this computer",
      "Nothing is sent anywhere. It runs only while DualHealth is open."),
 )
@@ -42,7 +42,7 @@ CANCEL = "Not now"
 UNSUPPORTED = "Windows only: Mac games already understand the DualSense."
 NO_DRIVER = ("Needs the ViGEmBus driver, which isn't on this PC. Switch on to see where to get it; DualHealth "
              "doesn't install drivers.")
-READY = "Off. Games that only understand Xbox controllers won't see the DualSense."
+READY = "Off. Games that don't understand the DualSense won't see it."
 RUNNING = "On: games see an Xbox controller"  # status() adds " (player N)."
 RUNNING_PS4 = "On: games see a PS4 controller."
 
@@ -60,7 +60,8 @@ HIDE_BLOCKED_US = "HidHide didn't work with DualHealth here, so nothing is hidde
 # didn't ask for; a person who never uses the translator never needs either).
 NEEDS_TITLE = "What it needs on this PC"
 NEEDS = (
-    ("vigembus", "ViGEmBus", "Required: makes the Xbox controller.", "https://github.com/nefarius/ViGEmBus/releases"),
+    ("vigembus", "ViGEmBus", "Required: makes the virtual Xbox or PS4 controller.",
+     "https://github.com/nefarius/ViGEmBus/releases"),
     ("hidhide", "HidHide", "Optional, rarely needed: for games that show two controllers.",
      "https://github.com/nefarius/HidHide/releases"),
 )

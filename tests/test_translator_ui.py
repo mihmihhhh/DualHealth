@@ -285,13 +285,15 @@ def test_the_help_answer_has_the_three_facts():
     try:
         monkey.setattr(sys, "platform", "win32")
         faq = importlib.reload(faq)
-        answer = dict(faq.QA)["Using the Xbox translator"]
+        answer = dict(faq.QA)["Using the translator (Xbox or PS4)"]
     finally:
         monkey.undo()
         importlib.reload(faq)
     assert "anti-cheat" in answer and "ViGEmBus" in answer and "installs nothing" in answer
-    assert "Xbox Guide" in answer
-    mac = dict(faq.QA)["Using the Xbox translator"] if sys.platform != "win32" else ""
+    assert "Xbox Guide" in answer and "PS4 controller" in answer and "PS to Xbox page" in answer
+    assert "up to you" in answer and "switch it off before" not in answer  # anti-cheat is the person's choice
+    assert "Settings ▸" not in answer  # it moved to its own page
+    mac = dict(faq.QA)["Using the translator (Xbox or PS4)"] if sys.platform != "win32" else ""
     assert not mac or mac.startswith("Windows only")
 
 
@@ -300,7 +302,8 @@ def test_the_welcome_mentions_the_translator_and_comes_back_once():
 
     text = about.welcome_text()
     assert "optional" in text and "drivers you install yourself" in text and "off until you switch" in text
-    assert about.WELCOME_VERSION >= 2  # everyone who saw the first welcome sees this one once
+    assert about.WELCOME_VERSION >= 3  # everyone who saw an earlier welcome sees this one once
+    assert ("PS4 controller" in about.WELCOME_LEAD) is (sys.platform == "win32")  # a Mac has no translator
 
 
 def test_the_welcome_with_its_new_line_fits_the_smallest_window(monkeypatch, tmp_path):
