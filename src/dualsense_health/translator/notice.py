@@ -1,5 +1,5 @@
 """What a person reads, and agrees to, before the translator (Xbox or PS4) is first switched on (§85, §98). Words
-and state only; the screens are ui/translator_sheet.py and the PS to Xbox page's switch (ui/pages/xbox.py), which
+and state only; the screens are ui/translator_sheet.py and the Compatibility page's switch (ui/pages/xbox.py), which
 opens this notice first.
 
 Every sentence must stay true (tests/test_translator.py checks the ones code can check).
@@ -18,7 +18,7 @@ KIND_SETTING = "xbox_translator_kind"  # what games see: XBOX (default) or PLAYS
 XBOX, PLAYSTATION = "xbox", "playstation"
 ACCEPTED = "xbox_translator_accepted"  # the NOTICE_VERSION last agreed to (0 = never)
 NOTICE_VERSION = 5  # 2: Steam games don't need it; HidHide is rarely needed (§90). 3: anti-cheat is your
-# own choice; HidHide is turned on from the PS to Xbox page (owner, 2026-12-14). 4: it can be a PS4 controller (§98).
+# own choice; HidHide is turned on from the Compatibility page (owner, 2026-12-14). 4: it can be a PS4 controller (§98).
 # 5: it keeps working after the window closes, until it is turned off (§99, item 18)
 
 TITLE = tr("Controller translator")
@@ -34,7 +34,7 @@ POINTS = (
         "Using it with them is up to you.")),
     (tr("If a game shows two controllers"),
      tr("Most games see only the translated one. If one shows both, install HidHide, then turn on \"Hide the "
-        "DualSense from games\" on the PS to Xbox page.")),
+        "DualSense from games\" on the Compatibility page.")),
     (tr("After you close the window"),
      tr("It keeps working, until you turn it off here. A small background helper holds the virtual controller and "
         "starts with Windows while this is on. Nothing is sent anywhere.")),

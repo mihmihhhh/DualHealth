@@ -87,7 +87,7 @@ if ARGS.seeded:  # the simulator's controller with 30 days of history and a few 
 import dualsense_health.sim.driver as _drv  # noqa: E402
 import dualsense_health.ui.main_window as _mw  # noqa: E402
 
-if _mw.XBOX not in _mw.PAGES:  # the audit is the Windows window: the PS to Xbox page is in the list, before Help
+if _mw.XBOX not in _mw.PAGES:  # the audit is the Windows window: the Compatibility page is in the list, before Help
     _pages = list(_mw.PAGES)
     _pages.insert(_pages.index("Help"), _mw.XBOX)
     _mw.PAGES = _drv.PAGES = tuple(_pages)
@@ -384,7 +384,7 @@ class Audit:
             self.check(f"page:{name}")
 
     def v_xbox_states(self):
-        """The PS to Xbox page with a live translator: running, HidHide missing / hidden / waiting for a replug."""
+        """The Compatibility page with a live translator: running, HidHide missing / hidden / waiting for a replug."""
         import types
 
         from dualsense_health.translator import notice
@@ -410,6 +410,8 @@ class Audit:
                     changed=changed, engine=types.SimpleNamespace(running=running), status=lambda s=status: s,
                     hide_status=lambda h=hide: h, set_hide=lambda on: None, set_enabled=lambda on: None)
                 page.refresh()
+                self.settle(0.2)
+                self.scroll_state(f"xbox:{name}", page)
                 self.check(f"xbox:{name}", page)
         finally:
             notice.hide_wanted, notice.kind = real_wanted, real_kind

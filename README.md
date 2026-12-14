@@ -107,7 +107,7 @@ getting worse.
 Usually not. Most PC games and everything started from Steam already understand the DualSense. The translator is
 for the games that don't: it makes them see an Xbox controller, or a PS4 controller if you pick PS4. It needs the
 free ViGEmBus driver, which you install yourself. Once it's on, it keeps working after you close the window, until
-you turn it off on the PS to Xbox page (a small background helper holds the virtual controller). Anti-cheat games
+you turn it off on the Compatibility page (a small background helper holds the virtual controller). Anti-cheat games
 weren't fully tested, so using it with them is up to you.
 </details>
 

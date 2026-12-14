@@ -58,7 +58,7 @@ from .register import RegisterSheet
 from .welcome import WelcomeSheet
 
 # the page ids (English, used in code and by the tests); the nav and the list paint them through tr()
-XBOX = mark("PS to Xbox")  # Windows only (Mac games already understand the DualSense, §85): its own page
+XBOX = mark("Compatibility")  # Windows only (Mac games already understand the DualSense, §85): its own page
 PAGES = (mark("Overview"), mark("Sticks"), mark("Buttons"), mark("Triggers"), mark("Haptics"), mark("Sound & light"),
          mark("Touch & motion"), mark("History"), *((XBOX,) if sys.platform == "win32" else ()), mark("Help"),
          mark("Settings"))
@@ -300,8 +300,8 @@ class MainWindow(QMainWindow):
         self.menu_panel = MenuPanel(self.nav, stage)
 
         # Ctrl+1 … Ctrl+9 = Overview … Help (the nine pages before Settings), Ctrl+, = Settings (UX explore #20: the
-        # FAQ now says exactly this); nothing happens while the registration sheet is open (#25). PS to Xbox (Windows)
-        # takes no number, so Help stays Ctrl+9 on both systems.
+        # FAQ now says exactly this); nothing happens while the registration sheet is open (#25). Compatibility
+        # (Windows) takes no number, so Help stays Ctrl+9 on both systems.
         numbered = [i for i, name in enumerate(PAGES) if name not in (XBOX, "Settings")][:9]
         for n, i in enumerate(numbered, start=1):
             QShortcut(f"Ctrl+{n}", self, activated=lambda i=i: self._shortcut_page(i))
@@ -774,7 +774,7 @@ class MainWindow(QMainWindow):
         return (XboxPage(self.hub),)
 
     def ask_translator(self) -> None:
-        """PS to Xbox ▸ Xbox translator, first time on: the notice. Agreeing accepts it and switches on (§85)."""
+        """Compatibility ▸ Xbox translator, first time on: the notice. Agreeing accepts it and switches on (§85)."""
         if any(s.isVisible() for s in self._sheets()):
             return
         if self.nav.is_open():

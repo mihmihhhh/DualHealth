@@ -1,13 +1,18 @@
-"""PS to Xbox (Windows only, owner 2026-12-14): the Xbox translator as a feature of its own, out of Settings.
+"""Compatibility (Windows only, owner 2026-12-14): the controller translator as a feature of its own, out of Settings.
+The page was called "PS to Xbox" until the PS4 mode (§98) made that name too small.
 
-Built like Settings (same headings, rows, gaps and centring) so it reads as part of the same app:
+Built like Settings (same headings, rows, gaps and centring) so it reads as part of the same app. Two columns that fit
+1280 × 820 without scrolling, in both modes (the scroll bar appearing in one mode only is what shifted the page 2–4 px
+sideways when the person switched):
     left    TRANSLATOR      the switch and its live line, then what games see: Xbox or PS4 (§98)
             OPTIONAL        hiding the DualSense from games (HidHide): an extra the person installs themselves and
-                            then confirms; until it's installed the row says so and offers the maker's page
-            GOOD TO KNOW    Steam, Epic / EA / other launchers, anti-cheat, two controllers, privacy
-    right   WHAT GAMES SEE  the Xbox controller lit from the very report the translator sends (xusb.from_state),
-                            with a count of the 19 inputs tried
+                            then confirms; until it's installed the row says so, offers the maker's page, and says
+                            DualHealth finds it by itself once it is there (looked for again whenever the window is
+                            brought back to the front)
             WILL MY GAME NEED IT?   the games check
+    right   WHAT GAMES SEE  the Xbox or the PS4 controller lit from the very report the translator sends
+                            (xusb.from_state / ds4.from_state), with a count of the inputs tried
+            GOOD TO KNOW    Steam, Epic / EA / other launchers, anti-cheat
 
 The notice still comes first: switching on the first time opens it (MainWindow.ask_translator). Nothing here installs
 anything; the download button only opens the maker's page.
@@ -15,17 +20,21 @@ anything; the download button only opens the maker's page.
 
 from __future__ import annotations
 
+import re
+
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QStackedLayout, QVBoxLayout, QWidget
 
 from ...i18n import tr
-from ...translator import notice, xusb
+from ...translator import ds4, notice, xusb
 from ..design import Pill, ask
 from ..translator_sheet import PS_HINT
+from ..widgets import ps4_pad
+from ..widgets.ps4_pad import Ps4PadView
 from ..widgets.xbox_pad import INPUTS, XboxPadView
 from .games_check import GamesCheck
-from .settings_page import PlainRow, SettingRow, Switch, _gap, _heading, _margin, line_html
+from .settings_page import PlainRow, SettingRow, Switch, WrapLabel, _gap, _heading, _margin, _sub, line_html
 
 XBOX_TITLE = tr("Xbox translator")
 XBOX_SUB = tr("Lets games that only understand Xbox controllers use your DualSense. Keeps working after you close the "
@@ -38,42 +47,60 @@ KIND_SUB = {notice.XBOX: tr("An Xbox controller. For games made for Xbox control
             notice.PLAYSTATION: tr("A PS4 controller: the same buttons, touchpad, motion and light bar. Adaptive "
                                    "triggers stay off.")}
 KIND_LABELS = ((notice.XBOX, "Xbox"), (notice.PLAYSTATION, "PS4"))
-PS4_PAD_TITLE = tr("A PS4 controller")
-PS4_PAD_LINE = tr("Games see your own buttons, so there's nothing to map.")
 HIDE_TITLE = tr("Hide the DualSense from games")
 HIDE_SUB = tr("Only for the few games that show two controllers. Needs HidHide, a free tool you install yourself. "
               "No adaptive triggers while it's on.")
-HIDE_MISSING = tr("HidHide isn't installed. You only need it if a game shows two controllers.")
+HIDE_MISSING = tr("If a game shows two controllers, install HidHide, then turn on the switch above.")
+HIDE_JOINS = tr("Once HidHide is installed, DualHealth finds it by itself. The first time, you may need to replug the "
+                "controller or restart.")
 HIDE_GET = tr("Get HidHide")
 HIDE_ASK_TITLE = tr("Hide the DualSense from games?")
 HIDE_ASK = tr("While the translator is on, games will see only the Xbox controller. Adaptive triggers stay off until "
               "you switch this off again. DualHealth keeps seeing the DualSense.")
 HIDE_ASK_YES = tr("Hide it")
-FACTS = (
-    (tr("Games from Steam don't need it"),
-     tr("Steam Input already does this. With both on, a Steam game sees two Xbox controllers.")),
-    (tr("Epic, EA and other launchers"),
-     tr("They have nothing like Steam Input. If one of their games only understands Xbox controllers, this is the "
-        "fix.")),
-    notice.POINTS[1],  # anti-cheat
-    (tr("If a game shows two controllers"),
-     tr("Most games see only the translated one. If one shows both, install HidHide, then turn on \"Hide the "
-        "DualSense from games\" above.")),
-    notice.POINTS[3],  # keeps working after the window closes; stays on this computer
+FACTS = (  # each starts with its lead-in in bold, so the three read as one short block instead of three rows
+    tr("<b>Games from Steam don't need it.</b> Steam Input already does this. With both on, a Steam game sees two "
+       "Xbox controllers."),
+    tr("<b>Epic, the EA app and other launchers.</b> They have nothing like Steam Input, so a game that only "
+       "understands Xbox controllers may need this. Not yet tried with a real game."),
+    tr("<b>Anti-cheat: your own choice.</b> Not fully tested. Online games with strict anti-cheat may block a "
+       "virtual controller or flag your account. Using it with them is up to you."),
 )
 PAD_HINT_OFF = tr("A preview: once the translator is on, games see exactly this.")
 PAD_HINT_ON = tr("Live: exactly what games see right now.")
 MAPPING = tr("Cross is A, Circle is B, Square is X, Triangle is Y. L1 / R1 are LB / RB, L2 / R2 are LT / RT. "
              "Create or a touchpad click is Back, Options is Start, PS is Guide.")
+MAPPING_PS4 = tr("Your own buttons, as they are. Create is Share. A finger on the touchpad shows where it is, and a "
+                 "click lights the whole pad.")
 NO_CONTROLLER = tr("Connect the DualSense to try the Xbox buttons.")
+NO_CONTROLLER_PS4 = tr("Connect the DualSense to try the PS4 buttons.")
+WRAP_MAX = 1120  # wider than Settings (1040): this page has more to say, and wider columns wrap fewer lines
+GAP = 56  # between the two columns
+PAD_H = 240  # px: the drawing's height; both pads share it
+PAD_AIR = 26  # px between the drawing and the words under it (the test pages' gap)
 
 
-def count_text(done: int, total: int = len(INPUTS)) -> str:
+def facts_html() -> str:
+    """The facts as one block: a bold lead-in in the text colour, then the sentence in the explanation grey."""
+    from .. import theme
+
+    paras = []
+    for fact in FACTS:
+        body = fact.replace("<b>", f'<b style="color:{theme.TEXT};">')
+        paras.append(f'<p style="font-size:12px; line-height:108%; margin:0 0 9px 0;">{body}</p>')
+    return "".join(paras)
+
+
+def count_text(done: int, total: int | None = None, kind: str = notice.XBOX) -> str:
+    ps4 = kind == notice.PLAYSTATION
+    total = total if total is not None else len(ps4_pad.INPUTS if ps4 else INPUTS)
     if done >= total:
-        return tr("All {total} Xbox inputs work.", total=total)
+        return tr("All {total} PS4 inputs work.", total=total) if ps4 else tr("All {total} Xbox inputs work.",
+                                                                              total=total)
     if done == 0:
         return tr("Try every input: 0 of {total} so far.", total=total)
-    return tr("{done} of {total} Xbox inputs work.", done=done, total=total)
+    return (tr("{done} of {total} PS4 inputs work.", done=done, total=total) if ps4 else
+            tr("{done} of {total} Xbox inputs work.", done=done, total=total))
 
 
 class XboxPage(QWidget):
@@ -84,12 +111,12 @@ class XboxPage(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addStretch(1)
         self.wrap = wrap = QWidget()
-        wrap.setFixedWidth(900)  # follows the window in resizeEvent, as Settings
+        wrap.setFixedWidth(WRAP_MAX)  # follows the window in resizeEvent, as Settings
         outer.addWidget(wrap, 0, Qt.AlignmentFlag.AlignVCenter)
         outer.addStretch(1)
         cols = QHBoxLayout(wrap)
         cols.setContentsMargins(0, _margin(), 0, _margin())
-        cols.setSpacing(64)
+        cols.setSpacing(GAP)
         left, right = QVBoxLayout(), QVBoxLayout()
         for c in (left, right):
             c.setSpacing(0)
@@ -117,6 +144,7 @@ class XboxPage(QWidget):
         self.hide_sub = self.hide_row.sub
         self.hide.toggled.connect(self._on_hide)
         self.get_row = PlainRow("HidHide", HIDE_MISSING)
+        self.get_row.sub.set_html(line_html(HIDE_MISSING, "", HIDE_JOINS))
         self.get_hidhide = Pill(HIDE_GET)
         self.get_hidhide.setObjectName("secondary")
         url = {k: u for k, _n, _w, u in notice.NEEDS}["hidhide"]
@@ -133,23 +161,26 @@ class XboxPage(QWidget):
         left.addWidget(self.hide_row)
         left.addWidget(self.get_row)
         left.addSpacing(_gap())
-        left.addWidget(_heading(tr("Good to know")))
-        self.facts = [PlainRow(title, text) for title, text in FACTS]
-        for row in self.facts:
-            left.addWidget(row)
+        left.addWidget(_heading(tr("Will my game need it?")))
+        self.games = GamesCheck(hub)
+        left.addWidget(self.games)
         left.addStretch(1)
 
-        # --- right: the Xbox controller as games see it, then the games check
+        # --- right: the controller as games see it (Xbox or PS4, one slot of the same size), then the facts
         right.addWidget(_heading(tr("What games see")))
         right.addSpacing(8)
         self.pad = XboxPadView()
-        self.pad.setMinimumHeight(250)
         self.pad.setToolTip(MAPPING)
-        right.addWidget(self.pad)
-        self.ps4_line = PlainRow(PS4_PAD_TITLE, PS4_PAD_LINE)
-        self.ps4_line.hide()  # shown instead of the Xbox drawing in PS4 mode (only hidden before placement)
-        right.addWidget(self.ps4_line)
-        right.addSpacing(18)  # air between the drawing and the words under it
+        self.ps4_pad = Ps4PadView()
+        self.ps4_pad.setToolTip(MAPPING_PS4)
+        self.pads = QWidget()
+        self.pad_stack = QStackedLayout(self.pads)  # one slot: both pads are the same size, so the page never moves
+        self.pad_stack.setContentsMargins(0, 0, 0, 0)
+        for pad in (self.pad, self.ps4_pad):
+            pad.setMinimumHeight(PAD_H)
+            self.pad_stack.addWidget(pad)
+        right.addWidget(self.pads)
+        right.addSpacing(PAD_AIR)  # real air between the drawing and the words under it, as on the test pages
         self.count_row = PlainRow(count_text(0), PAD_HINT_OFF)
         self.count = self.count_row.text.itemAt(0).widget()  # the row's title: the count
         self.pad_hint = self.count_row.sub
@@ -160,14 +191,18 @@ class XboxPage(QWidget):
         self.count_row.beside = 120 + 16
         right.addWidget(self.count_row)
         right.addSpacing(_gap())
-        right.addWidget(_heading(tr("Will my game need it?")))
-        self.games = GamesCheck(hub)
-        right.addWidget(self.games)
+        right.addWidget(_heading(tr("Good to know")))
+        self.facts = WrapLabel("")
+        self.facts.setTextFormat(Qt.TextFormat.RichText)
+        self.facts.setObjectName("faint")
+        self.facts.setWordWrap(True)
+        self.facts.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        right.addWidget(self.facts)
         right.addStretch(1)
 
-        self.rows = [self.xbox_row, self.kind_row, self.hide_row, self.get_row, *self.facts, self.count_row,
-                     self.ps4_line]
+        self.rows = [self.xbox_row, self.kind_row, self.hide_row, self.get_row, self.facts, self.count_row]
         self._hooked = False
+        self._focus_hooked = False
         if hasattr(hub, "state"):
             hub.state.connect(self.on_state)
         for sig in ("connected", "disconnected"):
@@ -175,19 +210,30 @@ class XboxPage(QWidget):
                 getattr(hub, sig).connect(lambda *_: self.reset())
 
     # ------------------------------------------------------------------------------------------ the pad
+    def _ps4(self) -> bool:
+        return notice.kind() == notice.PLAYSTATION
+
     def on_state(self, s) -> None:
         if not self.isVisible():
             return  # a page nobody sees does no work (the translator itself runs on the reader thread regardless)
-        if self.pad.set_report(xusb.from_state(s)):
+        if self._ps4():
+            new = self.ps4_pad.set_report(ds4.from_state(s))  # the very 63 bytes a game gets
+        else:
+            new = self.pad.set_report(xusb.from_state(s))
+        if new:
             self._show_count()
 
     def reset(self) -> None:
         self.pad.reset()
+        self.ps4_pad.reset()
         self._show_count()
 
     def _show_count(self) -> None:
         connected = getattr(self.hub, "ds", None) is not None
-        self.count.setText(count_text(len(self.pad.tested)) if connected else NO_CONTROLLER)
+        ps4 = self._ps4()
+        pad = self.ps4_pad if ps4 else self.pad
+        gone = NO_CONTROLLER_PS4 if ps4 else NO_CONTROLLER
+        self.count.setText(count_text(len(pad.tested), kind=notice.kind()) if connected else gone)
         self._fit()
 
     # ------------------------------------------------------------------------------------------ the switches
@@ -232,9 +278,8 @@ class XboxPage(QWidget):
         hint = "" if ps4 else PS_HINT  # the Game Bar note is about the Xbox Guide button
         self.xbox.setToolTip(hint)
         self.xbox_row.setToolTip(hint)
-        self.pad.setVisible(not ps4)
-        self.count_row.setVisible(not ps4)
-        self.ps4_line.setVisible(ps4)
+        self.pad_stack.setCurrentWidget(self.ps4_pad if ps4 else self.pad)
+        self._show_count()  # the count speaks of the pad that is showing
 
     def _confirm_hide(self) -> bool:
         return ask(self, HIDE_ASK_TITLE, HIDE_ASK, HIDE_ASK_YES)
@@ -288,17 +333,34 @@ class XboxPage(QWidget):
             self.hide_sub.setAccessibleDescription(HIDE_SUB)
         self.hide_sub.set_html(html)
         self.pad_hint.set_html(line_html(PAD_HINT_ON if running else PAD_HINT_OFF, ""))
+        self.facts.set_html(facts_html())
+        self.facts.setAccessibleDescription(" ".join(re.sub(r"<[^>]+>", "", f) for f in FACTS))
         self._fit()
 
     # ------------------------------------------------------------------------------------------ Qt
+    def _height(self, text: str, width: int) -> int:
+        """How tall a row's explanation is for this text at this width (a scratch label in the same style)."""
+        probe = getattr(self, "_probe", None)
+        if probe is None:
+            probe = self._probe = _sub("", "faint")
+            probe.setParent(self)
+            probe.hide()
+        probe.set_html(line_html(text, ""))
+        probe.fit(width)
+        return probe.height()
+
     def _fit(self) -> None:
-        col = (self.wrap.width() - 64) // 2
+        col = (self.wrap.maximumWidth() - GAP) // 2  # the width just set: the widget follows later
+        # The two modes hold the same room, so the page is as tall in one as in the other and the scroll bar never
+        # appears in one only (that is what shifted the page sideways, 2–4 px, when the mode changed).
+        self.kind_sub._min_h = max(self._height(t, col - self.kind_row.beside) for t in KIND_SUB.values())
+        self.xbox_sub._min_h = max(self._height(t, col - self.xbox_row.beside) for t in (XBOX_SUB, PS4_SUB))
         for row in self.rows:
             row.fit(col)
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
-        self.wrap.setFixedWidth(max(560, min(1040, self.width() - 80)))
+        self.wrap.setFixedWidth(max(560, min(WRAP_MAX, self.width() - 80)))
         self._fit()
 
     def showEvent(self, e) -> None:  # noqa: N802
@@ -307,13 +369,25 @@ class XboxPage(QWidget):
         if trans is not None and not self._hooked:
             trans.changed.connect(self.refresh)  # the window wasn't there yet when the page was built
             self._hooked = True
+        app = QApplication.instance()
+        if app is not None and not self._focus_hooked:
+            app.applicationStateChanged.connect(self._app_state)
+            self._focus_hooked = True
         self.refresh()
         self._show_count()
+
+    def _app_state(self, state) -> None:
+        """The window came back to the front: look for HidHide again. A person installs it from the maker's page in
+        the browser and comes back; the switch must be there by itself, without leaving the page and returning."""
+        if state == Qt.ApplicationState.ApplicationActive and self.isVisible():
+            self.refresh()
 
     def changeEvent(self, e) -> None:  # noqa: N802
         super().changeEvent(e)
         if e.type() in (QEvent.Type.StyleChange, QEvent.Type.PaletteChange, QEvent.Type.ApplicationPaletteChange):
             QTimer.singleShot(0, self.refresh)  # the lines' colours follow a light/dark switch
+        elif e.type() == QEvent.Type.ActivationChange and self.isVisible() and self.window().isActiveWindow():
+            QTimer.singleShot(0, self.refresh)  # the window itself was brought back (another app had the front)
 
 
 __all__ = ["XboxPage", "count_text"]

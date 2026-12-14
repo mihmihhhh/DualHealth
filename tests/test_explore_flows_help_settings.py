@@ -217,7 +217,7 @@ def test_tracking_off_is_said_once_by_the_switch(driver):
 
 @pytest.mark.parametrize("windows", [False, True], ids=["mac", "windows"])
 def test_the_two_columns_end_at_about_the_same_height(driver, monkeypatch, windows):
-    """Since the Xbox translator moved to its own page (PS to Xbox, owner 2026-12-14), Settings is the same on both."""
+    """The Xbox translator moved to its own page (Compatibility, owner 2026-12-14): Settings is the same on both."""
     d = driver()
     page = d.page("Settings")
     d.pump(0.5)
@@ -233,7 +233,7 @@ def test_the_two_columns_end_at_about_the_same_height(driver, monkeypatch, windo
 
 
 def test_settings_has_no_xbox_translator_any_more(driver):
-    """Owner, 2026-12-14: the translator is a feature of its own (PS to Xbox), not a setting. Settings holds no row,
+    """Owner, 2026-12-14: the translator is a feature of its own (Compatibility), not a setting. Settings holds no row,
     no switch and no word of it, on any system, and still fits 1280 × 820 without scrolling."""
     from PySide6.QtWidgets import QLabel, QScrollArea
 

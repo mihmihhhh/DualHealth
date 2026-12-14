@@ -1,4 +1,4 @@
-"""The Xbox translator's screens (ui/translator_sheet.py; the PS to Xbox page has its own tests, test_xbox_page.py,
+"""The Xbox translator's screens (ui/translator_sheet.py; the Compatibility page has its own tests, test_xbox_page.py,
 §87): the notice comes first, the safe answer is the default, and the Mac shows nothing new. Real app on the
 simulator; the translator itself is faked."""
 
@@ -99,7 +99,7 @@ def test_the_notice_shows_every_point(drv):
 
 
 def test_no_games_group_on_a_mac(monkeypatch, tmp_path):
-    """No Xbox row in Settings (the Mac never had one; Windows has the PS to Xbox page instead)."""
+    """No Xbox row in Settings (the Mac never had one; Windows has the Compatibility page instead)."""
     monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(sys, "platform", "darwin")
     from PySide6.QtWidgets import QApplication
@@ -117,7 +117,7 @@ def test_no_games_group_on_a_mac(monkeypatch, tmp_path):
         disconnected = Signal(object)
 
     page = SettingsPage(Hub(), lambda *_: None, lambda *_: None)
-    assert not hasattr(page, "xbox") and not hasattr(page, "xbox_row")  # the translator lives on PS to Xbox now
+    assert not hasattr(page, "xbox") and not hasattr(page, "xbox_row")  # the translator lives on Compatibility now
 
 
 # ------------------------------------------------------------------------------------------ what it needs
@@ -174,7 +174,7 @@ def test_requirements_are_detection_only(monkeypatch):
     assert notice.ready(reqs) and not notice.ready(_reqs(False, True))
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="the PS to Xbox page is Windows only")
+@pytest.mark.skipif(sys.platform != "win32", reason="the Compatibility page is Windows only")
 def test_switching_on_without_the_driver_shows_where_to_get_it(drv, monkeypatch):
     from dualsense_health.translator import vigem
 
@@ -182,7 +182,7 @@ def test_switching_on_without_the_driver_shows_where_to_get_it(drv, monkeypatch)
     notice.accept()
     monkeypatch.setattr(vigem, "driver_installed", lambda: False)
     monkeypatch.setattr(notice, "requirements", lambda: _reqs(False, False))  # the fixture had faked it as there
-    page = d.page("PS to Xbox")
+    page = d.page("Compatibility")
     d.pump(0.3)
     page.xbox.set_on(True, emit=True)
     d.pump(0.6)
@@ -290,7 +290,7 @@ def test_the_help_answer_has_the_three_facts():
         monkey.undo()
         importlib.reload(faq)
     assert "anti-cheat" in answer and "ViGEmBus" in answer and "installs nothing" in answer
-    assert "Xbox Guide" in answer and "PS4 controller" in answer and "PS to Xbox page" in answer
+    assert "Xbox Guide" in answer and "PS4 controller" in answer and "Compatibility page" in answer
     assert "up to you" in answer and "switch it off before" not in answer  # anti-cheat is the person's choice
     assert "Settings ▸" not in answer  # it moved to its own page
     mac = dict(faq.QA)["Using the translator (Xbox or PS4)"] if sys.platform != "win32" else ""

@@ -27,7 +27,7 @@ SHOTS = (  # (file, page, theme)
     ("overview-light", "Overview", "light"),
     ("sticks", "Sticks", "dark"),
     ("history", "History", "dark"),
-    ("translator", "PS to Xbox", "dark"),
+    ("translator", "Compatibility", "dark"),
 )
 
 os.environ["DSH_DATA_DIR"] = tempfile.mkdtemp(prefix="dsh-readme-")

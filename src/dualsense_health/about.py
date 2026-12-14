@@ -6,7 +6,9 @@ Every sentence here must stay TRUE. Checked 2026-12-14 against the code:
 - no network code anywhere in src/ (the only links open the browser on a click: the 3D model's credits);
 - data lives in the data folder (storage/paths.py) and the logs in its logs/ folder;
 - the controller is changed permanently only by "Keep permanently", asked first, over the USB cable;
-- tracking at login only through the Settings switch (off by default);
+- tracking at login only through the Settings switch (off by default); the tracker opens the controller shared and
+  only reads it, and the open app writes only during a test or calibration the person starts, or while the translator
+  is on (off by default): hence "DualHealth only reads your controller" (item 12, owner 2026-12-14);
 - no drivers installed and Windows settings never changed (the translator, Xbox or PS4, uses ViGEmBus only if it's
   already there, after its own notice: translator/notice.py).
 """
@@ -27,7 +29,7 @@ NOT_AFFILIATED = tr("DualSense and PlayStation are trademarks of Sony Interactiv
                     "independent project, not affiliated with or endorsed by Sony.")
 
 # Raise when the promises change: everyone sees the notice again once.
-WELCOME_VERSION = 3  # 3: the translator can also be a PS4 controller (§98)
+WELCOME_VERSION = 4  # 3: the translator can also be a PS4 controller (§98). 4: DualHealth only reads your controller
 SETTING = "welcome_seen"  # the WELCOME_VERSION last acknowledged (0 = never)
 
 
@@ -52,6 +54,16 @@ WELCOME_POINTS = (
              "optional and needs drivers you install yourself.")),
     Point(tr("Not made by Sony"),
           tr("An independent app that talks to the controller over the same connection games use.")),
+)
+READS_ONLY = tr("DualHealth only reads your controller. Your games, Steam Input and other tools keep working as "
+                "usual.")
+# Windows has the translator, which writes to nothing but a virtual controller and only when the person turns it on
+READS_ONLY_WINDOWS = tr("Unless you turn on Compatibility, DualHealth only reads your controller. Your games, Steam "
+                        "Input and other tools keep working as usual.")
+WELCOME_POINTS = (
+    *WELCOME_POINTS[:2],
+    Point(tr("Plays well with your other tools"), READS_ONLY_WINDOWS if sys.platform == "win32" else READS_ONLY),
+    *WELCOME_POINTS[2:],
 )
 WELCOME_BUTTON = tr("Got it")
 WELCOME_FOOT = tr("You can read this again in Settings ▸ About.")

@@ -15,3 +15,9 @@ Source: docs/notes-incoming/owner_ui_notes_2026-12-14.md items 1–18, from the 
 | 16 | Mac .dmg download | with Lite (owner: last) | held |
 | — | DualHealth Lite | owner: last | held |
 | 17 | FINAL_PRESENTATION_PASS | the very last step | held |
+
+## Follow-ups noticed in review (Mac agent)
+- Overview: the one-time "Tap the sun…" hint can open on top of the light-bar colour row (a-dark-1280x820-barmenu.png): hide the hint while the bar menu is open.
+- Proposal for Windows: diagnostics/buttons.chatter_summary returns "bad" for any single bounce; suggest "watch" below ~3 bounces (display already softened in ui/issue_advice.py).
+- Owner to confirm: a remembered light-bar colour is re-applied when the controller connects (the one write without a test); keep or remove.
+- Owner to confirm: intro lines rise over 1.4 s (was 2.7 s) for the whip.

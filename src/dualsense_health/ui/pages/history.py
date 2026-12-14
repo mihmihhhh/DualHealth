@@ -177,7 +177,7 @@ class _Finding(QWidget):
     def __init__(self, level: str, text: str, detail: str = "", quiet: bool = False) -> None:
         super().__init__()
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 7, 0, 7)
+        lay.setContentsMargins(0, 6, 0, 6)
         lay.setSpacing(10)
         lay.addWidget(VerdictDot(level, top=9), 0, Qt.AlignmentFlag.AlignTop)
         self.labels: list[QLabel] = []  # the text is left-aligned right next to its dot, whatever the width (#13)
@@ -594,8 +594,8 @@ class HistoryPage(QWidget):
         self._note_until = 0.0
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 14, 0, 0)  # air above the chips / headings (#14/#30)
-        outer.setSpacing(12)
+        outer.setContentsMargins(0, 10, 0, 0)  # air above the chips / headings (#14/#30)
+        outer.setSpacing(8)
         # the range chips belong to the charts: they sit in the right column's header (range_row), above the first
         # chart, with room below. On the empty page ("Nothing in this period") they stand centred above the message.
         self.switch = PeriodSwitch(self.period)
@@ -693,7 +693,7 @@ class HistoryPage(QWidget):
         self.findings_box = QVBoxLayout()
         self.findings_box.setSpacing(2)
         self.left.addLayout(self.findings_box)
-        self.left.addSpacing(34)
+        self.left.addSpacing(22)
         self.issues = KnownIssues()  # the lasting record: what went wrong with this controller, and since when
         self.left.addWidget(self.issues)
         self.left.addStretch(1)

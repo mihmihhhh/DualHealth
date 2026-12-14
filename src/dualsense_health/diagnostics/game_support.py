@@ -322,8 +322,8 @@ def _verdict(rep: Report) -> None:
                          "itself."))
         rep.tip = (tr("Start it from Steam: Steam Input (on by default) turns the DualSense into an Xbox controller "
                       "for it. Expect Xbox button prompts.") if "steam_game" in f else
-                   tr("On Windows, turn on DualHealth's Xbox translator (PS to Xbox page), or use DSX or DS4Windows. "
-                      "Expect Xbox button prompts."))
+                   tr("On Windows, turn on DualHealth's Xbox translator (Compatibility page), or use DSX or "
+                      "DS4Windows. Expect Xbox button prompts."))
     elif old_sdl:
         v = ".".join(map(str, rep.sdl_version))
         rep.verdict, rep.title = "dinput", tr("Generic controllers: buttons may be mixed up")

@@ -1,4 +1,4 @@
-"""PS to Xbox (owner, 2026-12-14): the Xbox translator as its own page, out of Settings. The switch still opens the
+"""Compatibility (owner, 2026-12-14): the Xbox translator as its own page, out of Settings. The switch still opens the
 notice first, HidHide gets its own optional switch, the live line keeps its calm tones (§88), and the Xbox pad lights
 from the very report games receive, so every Xbox input can be tried. The page itself is built on any system (the
 dropdown lists it on Windows only)."""
@@ -92,7 +92,7 @@ def test_switching_on_first_shows_the_notice_from_the_page(monkeypatch, tmp_path
 
     d = AppDriver("healthy", size=(1280, 820))
     try:
-        page = d.page("PS to Xbox")
+        page = d.page("Compatibility")
         d.pump(0.3)
         page.xbox_row.mousePressEvent(None)  # a click on the row
         d.pump(0.6)
@@ -187,7 +187,7 @@ def test_the_wording_puts_anti_cheat_on_the_person_and_points_to_the_switch():
     assert "up to you" in titles["Anti-cheat: your own choice"] and "Not fully tested" in titles[
         "Anti-cheat: your own choice"]
     assert "Hide the DualSense from games" in titles["If a game shows two controllers"]
-    assert "above" in titles["If a game shows two controllers"]  # on the page itself: no "on the PS to Xbox page"
+    assert "above" in titles["If a game shows two controllers"]  # on the page itself: no "on the Compatibility page"
     assert "Epic, EA and other launchers" in titles and "Games from Steam don't need it" in titles
     assert notice.NOTICE_VERSION >= 3  # the wording changed: people agree again
 

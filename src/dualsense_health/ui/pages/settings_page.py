@@ -5,12 +5,14 @@ control (UX audit P3-8)."""
 
 from __future__ import annotations
 
+import sys
+
 import psutil
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
-from ... import applog, i18n
+from ... import about, applog, i18n
 from ...diagnostics import light_cues
 from ...i18n import mark, tr
 from ...monitor import control, settings
@@ -26,7 +28,7 @@ ROW_PAD = 6  # px above and below a row: airy, but 13 rows still fit at 1280 × 
 
 
 def _row_pad() -> int:
-    """The padding of a row. The same on every system since the Xbox translator moved to its own page (PS to Xbox,
+    """The padding of a row. The same on every system since the Xbox translator moved to its own page (Compatibility,
     owner 2026-12-14): Settings is the Mac's again on Windows."""
     return ROW_PAD
 
@@ -367,9 +369,11 @@ class SettingsPage(QWidget):
             tr("Track in the background"),
             tr("Watches stick drift, button wear and battery while you play, even when the app is closed. "
                "Starts at login."), self.track)
+        self.track_note = _sub(about.READS_ONLY_WINDOWS if sys.platform == "win32" else about.READS_ONLY)
         self.track_status = _sub("", min_h=20)  # the tracker's state lives in its own row, not at the bottom
-        self.track_row.text.addWidget(self.track_status)
-        self.track_row.extra.append(self.track_status)
+        for line in (self.track_note, self.track_status):
+            self.track_row.text.addWidget(line)
+            self.track_row.extra.append(line)
         self.notes = Switch(cfg["health_notices"])
         self.notes_row = SettingRow(tr("Health notes"), tr("One quiet line at the top when something gets worse. "
                                                          "Nothing else."), self.notes)
@@ -722,6 +726,8 @@ class SettingsPage(QWidget):
     def _set_track_status(self, text: str, tip: str = "") -> None:
         self.track_status.set_html(_html(text))
         self.track_status.setToolTip(tip)
+        self.track_status.setVisible(bool(text))  # an empty line takes no room (Settings must not scroll)
+        QTimer.singleShot(0, self._squeeze)  # the line coming or going changes the height the margins may give up
 
     def _refresh(self) -> None:
         if not self.isVisible():
