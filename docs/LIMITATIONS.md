@@ -210,8 +210,11 @@ list at the end rather than deleting it.
 
 - **Windows' XInput never sees a DualSense by itself.** XInput-only games need Steam Input, DSX or a translator.
   *Impossible without a virtual pad* (§45, §81)
-- **The Xbox translator is not built**; it's the last item. It would need a retired (but installable) driver,
-  ViGEmBus, and may risk bans in games with kernel anti-cheat. *Not explored / risk* (§45, §46)
+- **The Xbox translator works on the owner's controller (USB) but is young**: it needs the ViGEmBus driver already
+  installed (retired but still working; DualHealth never installs it), runs only while the app is open, and has no
+  screen yet. Games that also read the DualSense may see two controllers (HidHide could hide one: not done). Games
+  with kernel anti-cheat may block a virtual pad or flag an account. Not yet tried in a real game or over
+  Bluetooth. *Not explored / risk* (§85)
 - **"Check a game…" is a prediction from the game's files.** Input code loaded at runtime can't be seen, and it
   hasn't been checked against real games. *Caveat* (§45)
 - **Running tests while a game or Steam drives the controller makes them fight over it.** The tracker only reads,

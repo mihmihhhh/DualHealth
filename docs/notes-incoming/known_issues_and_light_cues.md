@@ -93,3 +93,15 @@ All the logic is done and tested; only the look is yours.
 - **Settings ▸ Your data ▸ Open logs**: the `applog.log_dir()` folder.
 - `ui/main_window.py` `main()` gained a few logic lines (the log, one window, the login-entry repair, the version).
   Please keep them if you change it.
+
+## 5. Xbox translator screens (added 2026-12-14, §85)
+
+Windows only, and working on the owner's controller. On the Mac, show it as unavailable with `notice.UNSUPPORTED`,
+or hide it.
+- **Settings ▸ Xbox translator:** a switch. Its line comes from `win.translator.status()` → (state, words), with
+  state one of unsupported / no_driver / ready / running / error. Refresh on `win.translator.changed`.
+- **First time on:** show the notice (`translator.notice`: `TITLE`, `LEAD`, `POINTS` (title, text), `AGREE`,
+  `CANCEL`). On agree, call `notice.accept()` then `win.translator.set_enabled(True)`, which returns (ok, words).
+  Off: `set_enabled(False)`. Keep the words as they are (tests check them).
+- Pressing PS on the virtual pad is the Xbox Guide button, which may open the Windows Game Bar. A one-line hint near
+  the switch would help.

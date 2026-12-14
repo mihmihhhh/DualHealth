@@ -4034,3 +4034,36 @@ An audit of the whole repo for what a shippable app still lacked, besides the Xb
 Still open: code signing, trying the installer on a real PC, the macOS .app, the icon licence and the "DualSense" in
 the project name, the Mac UI screens, and the Xbox translator, which will need its own notice and a new
 WELCOME_VERSION.
+
+## 85. The Xbox translator (owner: "we are mostly done", 2026-12-14)
+
+The DualSense appears to Xbox-only (XInput) games as a virtual Xbox 360 pad, and the game's rumble comes back to the
+DualSense's motors. Code is in `translator/`:
+- `xusb` maps the controls. Positions, not names: Cross→A, Circle→B, Square→X, Triangle→Y. Options→Start,
+  Create and the touchpad click→Back, PS→Guide, Mute→nothing. The D-pad keeps its diagonals, the sticks are raw with
+  Y flipped and symmetric, and the triggers stay analog.
+- `vigem` is a ctypes binding to `native/ViGEmClient.dll` (MIT, vendored unmodified from vgamepad 0.2.0, SHA256 in
+  `CREDITS.md`). **vgamepad itself is never a dependency:** its sdist runs the ViGEmBus installer during pip install
+  on a PC without the driver. DualHealth only uses ViGEmBus when it is already there (DSX installed 1.17.333 on the
+  owner's PC), and a trap forbids any driver install.
+- `engine` handles the safety: a disconnect, or 0.25 s without reports, sends a neutral pad (no stick left held in
+  the game), and stopping turns the game's rumble off.
+- `app` follows the setting, carries rumble to the window's thread, and runs only while the app is open.
+- `notice` holds the words to accept before first use: the driver, anti-cheat, two controllers, privacy. It is off
+  by default and never runs on the simulator.
+
+**On the owner's controller (USB, normal user, `tools/xbox_translator_check.py 40 --rumble`):** PASS.
+- The pad showed up as player 1 in XInput slot 0. Every button except PS (not pressed, to avoid the Game Bar)
+  arrived, sticks reached ±32767 both ways, and LT/RT reached 255.
+- 9,159 XInput reads, 51 (0.6 %) caught between two updates, 0 failed updates.
+- At rest the pad read ≈ 1 % off centre (games' deadzones cover it).
+- 9 rumble requests reached the translator, ending at (0, 0). The pad was unplugged and the lights restored.
+- The very first plug-in failed once with 0xE0000007 (the device wasn't up in time). Three more tries all worked, so
+  that error is now retried up to three times.
+
+Still open:
+- the screens (switch plus notice, Mac UI session);
+- HidHide, to hide the real DualSense from games that would see two controllers (a driver: ask the owner first);
+- running from the background tracker as well (today the app has to be open);
+- real games (an XInput-only game, plus one with anti-cheat just to see the warning matter);
+- Bluetooth (same code path; only USB tried).
