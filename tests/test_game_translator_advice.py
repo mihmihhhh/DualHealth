@@ -16,7 +16,7 @@ K32 = {"kernel32.dll": ["ExitProcess"]}
 XI = {"xinput1_4.dll": ["XInputGetState"], **K32}
 DI = {"dinput8.dll": ["DirectInput8Create"], **K32}
 TRANSLATOR = {"needed", "not_needed", "optional", "unknown"}
-HIDHIDE = {"not_needed", "if_translator_on", "maybe", "needed", "unknown"}
+HIDHIDE = {"not_needed", "if_translator_on", "maybe", "unknown"}  # never "needed": files can't prove it
 
 
 @pytest.fixture
@@ -44,7 +44,7 @@ CASES = [  # (files, verdict, translator, hidhide)
     ({"game.exe": build_pe(XI), "SDL2.dll": build_pe(K32, b"SDL version 2.0.10", dll=True)}, "xinput", "needed",
      "maybe"),
     ({"game.exe": build_pe(K32, b"Windows.Gaming.Input")}, "xinput", "needed", "not_needed"),
-    ({"game.exe": build_pe(DI)}, "dinput", "optional", "needed"),
+    ({"game.exe": build_pe(DI)}, "dinput", "optional", "maybe"),  # DirectInput is often just keyboard/mouse
     ({"game.exe": build_pe(K32), "SDL2.dll": build_pe(K32, b"SDL version 2.30.1", dll=True)}, "native",
      "not_needed", "if_translator_on"),
     ({"game.exe": build_pe(XI, b"DualSense")}, "native", "not_needed", "if_translator_on"),
@@ -203,3 +203,13 @@ def test_the_notice_and_status_lines_are_plain_calm_and_short():
     hide_words = " ".join([notice.HIDE_NOT_INSTALLED, notice.NEEDS[1][2], notice.POINTS[2][1]]).lower()
     assert "optional" in hide_words and "rarely" in hide_words  # HidHide is rare (§90), never presented as needed
     assert "needs hidhide" not in hide_words and "requires hidhide" not in hide_words
+
+
+def test_hidhide_is_never_claimed_needed_and_doubt_is_said(tmp_path, windows):
+    """No false positives (owner): a file scan can't prove two controllers, so it says 'maybe' with a caveat."""
+    for rep in _all_reports(tmp_path):
+        assert rep.hidhide != "needed" and "HidHide: needed" not in rep.advice
+        if rep.hidhide in ("maybe", "unknown"):
+            assert rep.advice.endswith(gs.HIDHIDE_CAVEAT), rep.advice
+        else:
+            assert gs.HIDHIDE_CAVEAT not in rep.advice

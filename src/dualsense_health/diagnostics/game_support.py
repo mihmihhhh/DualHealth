@@ -356,9 +356,8 @@ ADVICE = {
                "Xbox translator: not needed, this game already understands the DualSense. HidHide: not needed."),
     "steam": ("not_needed", "if_translator_on",
               "Xbox translator: not needed, Steam Input already handles the DualSense. HidHide: not needed."),
-    "dinput": ("optional", "needed",
-               "Xbox translator: optional. The game sees the DualSense but may mix up its buttons; the translator "
-               "gives proper Xbox buttons. HidHide: needed with the translator, or the game shows two "
+    "dinput": ("optional", "maybe",
+               "Xbox translator: optional, it fixes mixed-up buttons. HidHide: only if the game then shows two "
                "controllers."),
     "unknown": ("unknown", "unknown",
                 "Xbox translator: maybe. The files can't tell: if the game ignores the DualSense, try it. HidHide: "
@@ -366,16 +365,27 @@ ADVICE = {
 }
 
 
+# Said whenever HidHide might matter: reading files can't prove a game sees two controllers (owner, 2026-12-14), so
+# the scan never claims HidHide is *needed*; "maybe" at most, with this caveat.
+HIDHIDE_CAVEAT = "That's rare, and this check can't be sure."
+
+
 def _advice(rep: Report, old_sdl: bool = False) -> None:
     if sys.platform != "win32" or not rep.files_scanned:
         return
     rep.translator, rep.hidhide, rep.advice = ADVICE.get(rep.verdict, ADVICE["unknown"])
+    _xinput_details(rep, old_sdl)
+    if rep.hidhide in ("maybe", "unknown"):
+        rep.advice += " " + HIDHIDE_CAVEAT
+
+
+def _xinput_details(rep: Report, old_sdl: bool) -> None:
     if rep.verdict != "xinput":
         return
     if "dinput" in rep.found or old_sdl:  # it may also see the DualSense as a generic controller
         rep.hidhide = "maybe"
         rep.advice = ("Xbox translator: needed, because this game only understands Xbox controllers. HidHide: "
-                      "probably not needed; if the game shows two controllers, it fixes that.")
+                      "only if the game shows two controllers.")
     if "steam_game" in rep.found:  # Steam Input (on by default for PlayStation pads) already translates it (owner)
         rep.translator, rep.hidhide = "not_needed", "if_translator_on"
         rep.advice = ("Xbox translator: not needed from Steam, Steam Input already does it. Only outside Steam (or "
