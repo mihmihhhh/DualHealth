@@ -49,8 +49,10 @@ def _fake_tr(running=False, status=("ready", notice.READY), hide=("off", notice.
     return tr
 
 
-def _page(app, monkeypatch, tmp_path, tr):
+def _page(app, monkeypatch, tmp_path, tr, hiding=False):
     monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    if hiding:  # the person turned hiding on earlier
+        monkeypatch.setattr(notice, "hide_wanted", lambda cfg=None: True)
     from dualsense_health.ui.pages.xbox import XboxPage
 
     page = XboxPage(_Hub())
@@ -111,7 +113,7 @@ def test_replug_is_a_calm_to_do_not_a_warning_or_an_error(app, monkeypatch, tmp_
     theme.apply(app, mode)
     try:
         page = _page(app, monkeypatch, tmp_path, _fake_tr(True, ("running", notice.RUNNING + " (player 1)."),
-                                                          ("replug", notice.HIDE_REPLUG)))
+                                                          ("replug", notice.HIDE_REPLUG)), hiding=True)
         html = page.hide_sub.text()
         assert notice.HIDE_REPLUG in unescape(html) and "<b>To do:</b>" in html
         assert theme.WATCH.lower() not in html.lower() and "#ff8286" not in html.lower()
@@ -125,7 +127,7 @@ def test_nothing_hidden_is_soft_amber_and_a_real_failure_is_red(app, monkeypatch
     from dualsense_health.ui import theme
 
     tr = _fake_tr(True, ("running", "On."), ("error", notice.HIDE_BLOCKED_US))
-    page = _page(app, monkeypatch, tmp_path, tr)
+    page = _page(app, monkeypatch, tmp_path, tr, hiding=True)
     assert f"color:{theme.WATCH};" in page.hide_sub.text()
     tr.hide_status = lambda: ("error", "Couldn't show the DualSense to games again: x")
     page.refresh()
@@ -145,6 +147,42 @@ def test_a_missing_driver_is_amber_and_off_is_the_plain_explanation(app, monkeyp
     assert unescape(page.xbox_sub.text()).count(XBOX_SUB) == 1 and not page.xbox.on
 
 
+def test_hiding_is_off_until_the_person_turns_it_on():
+    """Owner, 2026-12-14: HidHide is an extra; nothing is hidden by default, even when it's installed."""
+    from dualsense_health.monitor import settings
+
+    assert notice.HIDE_DEFAULT is False and settings.DEFAULTS[notice.HIDE_SETTING] is False
+    assert notice.hide_wanted({}) is False and notice.hide_wanted({notice.HIDE_SETTING: True}) is True
+
+
+def test_turning_hiding_on_asks_first_and_no_means_off(app, monkeypatch, tmp_path):
+    tr = _fake_tr(hide=("waiting", notice.HIDE_WAITING))
+    page = _page(app, monkeypatch, tmp_path, tr)
+    assert not page.hide.on  # off by default
+    monkeypatch.setattr(page, "_confirm_hide", lambda: False)
+    page.hide.toggled.emit(True)
+    assert ("hide", True) not in tr.calls and not page.hide.on
+    monkeypatch.setattr(page, "_confirm_hide", lambda: True)
+    page.hide.toggled.emit(True)
+    assert ("hide", True) in tr.calls
+    asked = []
+    monkeypatch.setattr(page, "_confirm_hide", lambda: asked.append(1) or True)
+    page.hide.toggled.emit(False)  # switching off never asks
+    assert asked == [] and ("hide", False) in tr.calls
+
+
+def test_the_wording_puts_anti_cheat_on_the_person_and_points_to_the_switch():
+    from dualsense_health.ui.pages import xbox
+
+    titles = dict(xbox.FACTS)
+    assert "up to you" in titles["Anti-cheat: your own choice"] and "Not fully tested" in titles[
+        "Anti-cheat: your own choice"]
+    assert "Hide the DualSense from games" in titles["If a game shows two controllers"]
+    assert "above" in titles["If a game shows two controllers"]  # on the page itself: no "on the PS to Xbox page"
+    assert "Epic, EA and other launchers" in titles and "Games from Steam don't need it" in titles
+    assert notice.NOTICE_VERSION == 3  # the wording changed: people agree again
+
+
 def test_without_hidhide_the_switch_is_off_and_only_the_makers_page_is_offered(app, monkeypatch, tmp_path):
     opened = []
     from dualsense_health.ui.pages import xbox
@@ -152,17 +190,14 @@ def test_without_hidhide_the_switch_is_off_and_only_the_makers_page_is_offered(a
     monkeypatch.setattr(xbox.QDesktopServices, "openUrl", lambda u: opened.append(u.toString()))
     page = _page(app, monkeypatch, tmp_path, _fake_tr(hide=("not_installed", notice.HIDE_NOT_INSTALLED)))
     assert not page.hide.isEnabled() and not page.hide.on
-    assert page.get_holder.isVisible()
+    assert page.get_row.isVisible()
     page.get_hidhide.click()
     assert opened == ["https://github.com/nefarius/HidHide/releases"]  # a page in the browser, never an install
 
 
-def test_the_hide_switch_drives_the_translator(app, monkeypatch, tmp_path):
-    tr = _fake_tr(hide=("waiting", notice.HIDE_WAITING))
-    page = _page(app, monkeypatch, tmp_path, tr)
-    assert page.hide.isEnabled() and not page.get_holder.isVisible()
-    page.hide.toggled.emit(False)
-    assert ("hide", False) in tr.calls
+def test_with_hidhide_the_switch_is_usable_and_the_download_row_is_gone(app, monkeypatch, tmp_path):
+    page = _page(app, monkeypatch, tmp_path, _fake_tr(hide=("waiting", notice.HIDE_WAITING)))
+    assert page.hide.isEnabled() and not page.get_row.isVisible()
 
 
 def test_switching_on_before_the_notice_never_starts_the_translator(app, monkeypatch, tmp_path):

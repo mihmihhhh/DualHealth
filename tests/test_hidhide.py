@@ -248,6 +248,9 @@ def app_tr(tmp_path):
     tr = AppTranslator(hub, pad_factory=lambda on_rumble: pads.append(FakePad(on_rumble)) or pads[-1], cloak=cloak,
                        device_ids=lambda: list(ids))
     notice.accept()
+    from dualsense_health.monitor import settings
+
+    settings.save(notice.HIDE_SETTING, True)  # this person turned hiding on (it's opt-in since 2026-12-14)
     yield hub, tr, s, ids
     tr.shutdown()
 
@@ -377,6 +380,9 @@ def app_tr_checks(tmp_path):
                        not_attached=lambda ids: [i for i in ids if i in state["pending"]],
                        can_still_see=lambda: state["sees"])
     notice.accept()
+    from dualsense_health.monitor import settings
+
+    settings.save(notice.HIDE_SETTING, True)  # this person turned hiding on (it's opt-in since 2026-12-14)
     yield tr, s, state
     tr.shutdown()
 
@@ -400,3 +406,15 @@ def test_if_hidhide_hides_it_from_dualhealth_too_everything_is_taken_back(app_tr
     assert s.black == [] and s.white == [] and s.active_ is False
     st, words = tr.hide_status()
     assert st == "error" and "nothing is hidden" in words
+
+
+def test_nothing_is_hidden_unless_the_person_turned_hiding_on(app_tr):
+    """Owner, 2026-12-14: HidHide is an extra. With the setting never touched, the translator runs and the DualSense
+    stays visible to games, even with HidHide installed."""
+    from dualsense_health.monitor import settings
+
+    _hub, tr, s, _ids = app_tr
+    settings.save(notice.HIDE_SETTING, notice.HIDE_DEFAULT)
+    tr.set_enabled(True)
+    assert s.black == [] and s.active_ is False and tr.hide_status()[0] == "off"
+    tr.set_enabled(False)

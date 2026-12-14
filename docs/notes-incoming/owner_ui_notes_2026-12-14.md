@@ -41,3 +41,54 @@ in the dropdown). Pull before translating Settings strings, to avoid conflicts.
 **Done on Windows since:** the PS to Xbox page (ui/pages/xbox.py, widgets/xbox_pad.py; Settings has no Xbox row now,
 and its Windows-only spacing is gone); Ctrl+1–9 still end at Help (the new page takes no number); the Sounds row and
 FAQ no longer show "⌘" on Windows (a box there); test_intro compares paths with as_posix(). Notes §95.
+
+---
+
+## Round 2 (owner, after seeing the PS to Xbox page): yours to finish
+
+**9. PS to Xbox page: finish the UI.** The page works and is tested; it needs your design pass.
+- **The Xbox pad drawing is still too close to the text under it.** Give it real air, as on the test pages.
+- **The wording reads badly** ("They have nothing like Steam Input… this is the fix"). Rewrite all the page's text
+  plainly and properly, without changing what's true:
+  - Steam games don't need it: Steam Input does this already, and with both on a Steam game sees two Xbox
+    controllers.
+  - Epic, the EA app and other launchers have no such layer. Researched 2026-12-14; the owner has both launchers
+    but no games in them yet, so it's untested with a real game.
+  - Anti-cheat: not fully tested, and using it with online games that have anti-cheat is the person's own
+    choice.
+  - Two controllers: install HidHide, then turn on the hide switch.
+- **Say how HidHide joins in.** The owner asked "how will someone know that once they install HidHide we will
+  automatically link it?" The page must say that, once HidHide is installed, DualHealth finds it by itself and
+  the switch becomes available.
+  - Also say that HidHide may need a controller replug (or a restart) the first time; the `HIDE_REPLUG` state
+    already covers that live.
+- **Logic already in place** (keep it):
+  - Hiding is opt-in (`notice.HIDE_DEFAULT = False`, and the settings default is off).
+  - Turning it on asks first (`XboxPage._confirm_hide`, design.ask).
+  - The switch is disabled with a "Get HidHide" maker's-page button while HidHide isn't installed.
+  - `NOTICE_VERSION` is 3 (anti-cheat wording), so people agree again.
+- **Tests that pin the behaviour:** tests/test_xbox_page.py (20 tests). Change wording freely, but keep the facts.
+
+**10. Intro waves:** in the first second, the waves should come in fast, "like a whip", then slow down smoothly
+into the slow background shape.
+
+**11. Theme switch freezes everything (sound included).** The owner found it: clicking light/dark freezes the whole
+app, so the click sound and every animation stop together. Measured on Windows (i5-12600K): `_apply_theme` takes
+**240–280 ms** on the main thread, almost all of it `QApplication.setStyleSheet` repolishing every widget. The audio
+engine itself never ran dry (0 underflows, longest gap 44 ms), so the fix is making the switch fast, not the sound.
+Ideas:
+- Restyle the visible page first and the hidden pages lazily, when they are next shown.
+- Or change colours through the palette and properties instead of replacing the app-wide stylesheet.
+
+Keep the 30 ms delay so the click starts first.
+
+**12. Say plainly that DualHealth never takes over the controller.**
+- The owner asked for a "tracking only" mode so DSX, Steam Input and other translators keep working. They already
+  do:
+  - the background tracker only reads (opened shared, `device.share_with_games`) and never writes to the
+    controller;
+  - the open app writes only during a test the person starts, or when they turn the Xbox translator on (off by
+    default).
+- Recommended (owner to confirm): **no extra switch.** One plain sentence instead, where people would worry (the welcome
+  screen, and Settings ▸ Track in the background), for example: "DualHealth only reads your controller. Your
+  games, Steam Input and other tools keep working as usual."

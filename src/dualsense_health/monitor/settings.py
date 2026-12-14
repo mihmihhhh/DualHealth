@@ -15,7 +15,7 @@ DEFAULTS = {"background_tracking": False, "reduced_motion": False, "health_notic
             "welcome_seen": 0,  # about.WELCOME_VERSION last seen
             "hd_textures": False,  # the 4K model downloaded on purpose (ui/view3d/hdmodel.py); off = the bundled 2K
             "xbox_translator": False, "xbox_translator_accepted": 0,
-            "xbox_translator_hide": True}  # hide the DualSense from games while translating (HidHide)
+            "xbox_translator_hide": False}  # hide the DualSense from games (HidHide): opt-in, asked first (owner 12-14)
 # controller_colour / studio_light: the Overview's 3D controller (ui/widgets/hero3d.py)
 
 

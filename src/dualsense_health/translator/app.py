@@ -94,11 +94,10 @@ class AppTranslator(QObject):
 
     def hide_status(self) -> tuple[str, str]:
         """(state, words): unsupported | not_installed | off | waiting | hidden | replug | error."""
-        from ..monitor import settings
 
         if not self._hide_possible():
             return ("not_installed", notice.HIDE_NOT_INSTALLED) if self._windows() else ("unsupported", "")
-        if not settings.load().get(notice.HIDE_SETTING, True):
+        if not notice.hide_wanted():
             return "off", notice.HIDE_OFF
         if self.hide_error:
             return "error", self.hide_error
@@ -149,10 +148,9 @@ class AppTranslator(QObject):
         return isinstance(getattr(self.hub, "ds", None), DualSense)
 
     def _apply_hide(self) -> None:
-        from ..monitor import settings
 
         if not (self.engine.running and self._hide_possible() and self._real_controller()
-                and settings.load().get(notice.HIDE_SETTING, True)):
+                and notice.hide_wanted()):
             return
         try:
             ids = list(self._device_ids())
