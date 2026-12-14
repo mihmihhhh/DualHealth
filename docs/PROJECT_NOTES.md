@@ -4167,3 +4167,25 @@ folder. The "outside program" was a separate PowerShell process opening the Dual
   and a careless script printed "OPENED" anyway. The first outsider results were wrong because of it. Use
   `[uint32]3221225472`, and treat any error output as a failure.
 - Not yet tried on the real driver: Bluetooth, the app's own switch (the full window), Steam's view.
+
+## 89. When is HidHide needed? Measured (2026-12-14)
+
+`tools/hidhide_need_check.py`, USB, hands off.
+- **Setup:** a game stand-in (a copy of Python HidHide wasn't told about) counts what a game finds while the
+  translator runs. Steam was running.
+
+| Phase | XInput pads | DualSense a game can open | SDL controllers (SDL defaults) |
+|---|---|---|---|
+| translator off | 0 | 1 | 1 (DualSense) |
+| on, not hidden | 1 | 1 | **2** (DualSense + Xbox 360) |
+| on, hidden | 1 | **0** | 1 (Xbox 360) |
+| shown again / off | 1 / 0 | 1 | 2 / 1 |
+
+- **Xbox-only (XInput) games** see exactly one pad either way, because the DualSense isn't an XInput device.
+  HidHide isn't needed for them.
+- **Games that also read the DualSense** see two controllers without HidHide, so every press arrives twice. That
+  covers SDL games (SDL reads a DualSense directly through HIDAPI), native-DualSense games, DirectInput/raw-HID
+  games, and Steam Input. With HidHide they see one.
+- So HidHide is **optional but recommended**, and the notice can say exactly that. Real games (Forza Horizon 6
+  from the Xbox app, Street Fighter 6 with Steam Input off) are still to confirm it.
+- **Mac: none of this applies.** There's no translator there; Mac games read the DualSense natively.
