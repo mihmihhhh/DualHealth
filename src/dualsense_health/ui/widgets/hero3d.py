@@ -26,7 +26,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen, QRadialGradient
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QMenu, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QLabel, QMenu, QSizePolicy, QVBoxLayout, QWidget
 
 from ...i18n import mark, tr
 from ...lights import palette
@@ -493,6 +493,7 @@ class ViewControls(QWidget):
 
         from ..pages.common import flat_menu
 
+        self.light_opened.emit()  # the first-use "Tap the sun…" note never sits on top of the colour row
         menu = flat_menu(QMenu(self))
         row = LightBarRow(menu)
         row.set_current(self.bar)
@@ -813,7 +814,8 @@ class ControllerHero(QWidget):
     def _show_light_hint(self) -> None:
         """First use only: one short note over the light button (the tooltips' glass), then never again."""
         c = self.controls
-        if c is None or not c.isVisible() or self._editing or not self.window().isActiveWindow():
+        if (c is None or not c.isVisible() or self._editing or not self.window().isActiveWindow()
+                or QApplication.activePopupWidget() is not None):  # a menu is open: never over it
             self._hint_armed = not self._editing and c is not None  # not now: try again at the next show
             return
         from ...monitor import settings
