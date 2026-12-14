@@ -492,15 +492,33 @@ class SettingsPage(QWidget):
         self._refresh_xbox()
 
     @staticmethod
-    def _xbox_html(text: str, tone: str) -> str:
-        """The row's live line in a tone that reads on both themes: calm amber for a missing driver, a softened red
-        for an error (mixed toward the text colour so it keeps its contrast on white), the usual grey otherwise."""
-        body = _html(text, line=105)  # a touch tighter than the other rows: two lines of status stay compact
-        bad = mix(theme.BAD, theme.TEXT, 0.22 if theme.MODE == "light" else 0.0).name()
-        colour = {"watch": theme.WATCH, "bad": bad, "": ""}[tone]
-        return f'<span style="color:{colour};">{body}</span>' if colour else body
+    def _xbox_colour(tone: str) -> str:
+        """Tones of the row's live line, readable on both themes: watch = calm amber (a missing driver, nothing
+        hidden); bad = a softened red mixed toward the text colour so it keeps its contrast on white; todo = the
+        plain text colour, a step above the grey explanation (something for the person to do, not a fault)."""
+        if tone == "bad":
+            return mix(theme.BAD, theme.TEXT, 0.22 if theme.MODE == "light" else 0.0).name()
+        return {"watch": theme.WATCH, "todo": theme.TEXT, "": ""}[tone]
+
+    @classmethod
+    def _xbox_html(cls, text: str, tone: str, tail: str = "", tail_tone: str = "", tail_lead: str = "") -> str:
+        """The row's live line: `text` in `tone`, then optionally `tail` in its own tone (the HidHide sentence), with
+        a small bold lead such as "To do" in front of it."""
+        import html
+
+        def span(words: str, colour: str, lead: str = "") -> str:
+            head = f"<b>{html.escape(lead)}</b> " if lead else ""
+            body = head + html.escape(words)
+            return f'<span style="color:{colour};">{body}</span>' if colour else body
+
+        parts = [span(text, cls._xbox_colour(tone))]
+        if tail:
+            parts.append(span(tail, cls._xbox_colour(tail_tone), tail_lead))
+        return _html("@@", line=105).replace("@@", " ".join(parts))  # a touch tighter than the other rows
 
     def _refresh_xbox(self) -> None:
+        from ...translator import notice
+
         tr = self._translator()
         if self.xbox is None or tr is None:
             return
@@ -514,10 +532,22 @@ class SettingsPage(QWidget):
             line = words + (" " + hwords if told else "")
         else:
             line = ""
-        tone = ("bad" if "error" in (state, hstate) and (running or state == "error") else
+        # two hide states are not faults (§88): "replug" is a to-do, and "nothing hidden" (HidHide would have hidden
+        # the DualSense from DualHealth too) is a soft amber warning. Both style their own sentence only.
+        kind = ""
+        if running and state != "error":
+            if hstate == "replug":
+                kind = "todo"
+            elif hstate == "error" and hwords == notice.HIDE_BLOCKED_US:
+                kind = "watch"
+        tone = ("bad" if "error" in (state, hstate) and (running or state == "error") and not kind else
                 "watch" if state == "no_driver" or (running and hstate == "not_installed") else "")
         self.xbox_sub.setAccessibleDescription(line or XBOX_SUB)
-        self.xbox_sub.set_html(self._xbox_html(line or XBOX_SUB, tone if line else ""))
+        if kind:
+            html = self._xbox_html(words, tone, hwords, kind, "To do:" if kind == "todo" else "")
+        else:
+            html = self._xbox_html(line or XBOX_SUB, tone if line else "")
+        self.xbox_sub.set_html(html)
         self._fit_rows((self.wrap.width() - 64) // 2)
 
     def changeEvent(self, e) -> None:  # noqa: N802
