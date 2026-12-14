@@ -57,8 +57,15 @@ NETWORK = re.compile(r"^\s*(import|from)\s+(urllib|requests|httpx|aiohttp|socket
 def test_promise_nothing_is_sent_anywhere():
     """"Nothing is sent anywhere": no network client in the app. (QLocalServer/QLocalSocket in single_instance are a
     same-computer pipe, not a network.) If this fails, the welcome notice must change before the code ships."""
-    hits = [str(p.relative_to(SRC)) for p in SRC.rglob("*.py") if NETWORK.search(p.read_text(encoding="utf-8"))]
-    assert hits == []
+    hits = [p.relative_to(SRC).as_posix() for p in SRC.rglob("*.py") if NETWORK.search(p.read_text(encoding="utf-8"))]
+    assert hits == sorted(USER_INITIATED_DOWNLOADS)  # the one file below, and nothing else
+
+
+# The single exception (owner's decision, 2026-12-14): the optional "High-detail textures" row downloads the 4K model
+# from GitHub ONCE, only after the person switches it on (ui/view3d/hdmodel.py; tests/test_hd_textures.py). The words
+# "Nothing is sent anywhere" in the welcome, PRIVACY.md and README no longer cover this download: the owner decides how
+# they change.
+USER_INITIATED_DOWNLOADS = {"ui/view3d/hdmodel.py"}
 
 
 def test_promise_tracking_and_cues_are_off_until_switched_on():

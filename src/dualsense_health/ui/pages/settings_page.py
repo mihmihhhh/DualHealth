@@ -20,10 +20,11 @@ from ...storage.paths import data_dir
 from .. import theme
 from ..design import Pill, ask, eased, focus_ring, mix, note_focus, run
 from ..keys import key_text
+from ..view3d import hdmodel
 from .common import actions_bar, hint, label, prose_html
 
-ROW_PAD = 8  # px above and below a row: airy, but 12 rows still fit at 1280 × 820 (UX audit N-10)
-ROW_PAD_WIN = 5  # Windows has one more row (the Xbox translator): tighter keeps 1280 × 820 whole
+ROW_PAD = 6  # px above and below a row: airy, but 13 rows still fit at 1280 × 820 (UX audit N-10; 8 before the HD row)
+ROW_PAD_WIN = 4  # Windows has one more row (the Xbox translator): tighter keeps 1280 × 820 whole
 XBOX_SUB = "For games that only understand Xbox controllers. Only while this app is open."
 
 
@@ -357,6 +358,9 @@ class SettingsPage(QWidget):
         self.music = Switch(cfg["music"])
         self.cues = Switch(False)  # set from the setting and the controller in _update_cues
         self.cues_row = SettingRow("Light cues", "Follow a test by the controller's own light.", self.cues)
+        self.hd = Switch(hdmodel.hd_wanted())  # the optional 4K model, fetched only when this is switched on
+        self.hd_row = SettingRow("High-detail textures", hdmodel.ROW_TEXT, self.hd)
+        self.hd_row.setToolTip(hdmodel.ROW_TIP)
         self.volume = VolumeControl(cfg.get("sound_volume", 0.5), cfg.get("music_volume", 0.5))
 
         left.addWidget(_heading("Tracking"))
@@ -369,6 +373,8 @@ class SettingsPage(QWidget):
                                   "D-pad moves, Cross selects, Circle goes back. Works only in this window.", self.pad))
         left.addWidget(SettingRow("Reduce motion", "Stops the moving background and idle animations.", self.motion))
         left.addWidget(self.cues_row)  # an app preference; its columns stay level (a one-line explanation)
+        if sys.platform != "win32":  # Windows' left column already carries the Xbox row: the HD row ends the right one
+            left.addWidget(self.hd_row)
         self.xbox = None
         if sys.platform == "win32":  # Windows only: Mac games already understand the DualSense (§85). No heading of
             left.addWidget(self._xbox_row())  # its own: Settings must fit 1280 × 820 without scrolling (N-10)
@@ -389,6 +395,8 @@ class SettingsPage(QWidget):
         right.addWidget(_heading("You"))
         right.addWidget(self._controller_row())
         right.addWidget(self._data_row())
+        if sys.platform == "win32":
+            right.addWidget(self.hd_row)
         right.addStretch(1)
 
         self.rows = [w for lay in (left, right) for i in range(lay.count())
@@ -401,6 +409,8 @@ class SettingsPage(QWidget):
         self.intro.toggled.connect(lambda on: settings.save("intro", on))
         self.music.toggled.connect(self._on_music)
         self.cues.toggled.connect(lambda on: settings.save(light_cues.SETTING, on))
+        self.hd.toggled.connect(self._on_hd)
+        hdmodel.HdTextures.instance().stateChanged.connect(self._sync_hd)
         for sig in ("connected", "disconnected"):  # a bare test hub may have neither: the switch then stays as built
             if hasattr(hub, sig):
                 getattr(hub, sig).connect(lambda *_: self._update_cues())
@@ -471,6 +481,24 @@ class SettingsPage(QWidget):
         self.xbox.setToolTip(PS_HINT)
         self.xbox.toggled.connect(self._on_xbox)
         return self.xbox_row  # follows the translator from the first showEvent (the window isn't there yet)
+
+    def _on_hd(self, on: bool) -> None:
+        """High-detail textures: on downloads the file (progress in the row's line), checks it, then the 3D view reloads
+        with it; off removes it and the view goes back to the bundled model (hdmodel.py)."""
+        hd = hdmodel.HdTextures.instance()
+        hd.enable() if on else hd.disable()
+        self._sync_hd()
+
+    def _sync_hd(self) -> None:
+        hd = hdmodel.HdTextures.instance()
+        state = hd.state()
+        want = state in ("downloading", "on")
+        if self.hd.on != want:
+            self.hd.set_on(want)  # a failed download puts the switch back off
+        line = hd.message() or hdmodel.ROW_TEXT
+        self.hd_row.sub.setAccessibleDescription(line)
+        self.hd_row.sub.set_html(self._xbox_html(line, "bad" if state == "error" else ""))
+        self._fit_rows((self.wrap.width() - 64) // 2)
 
     def _translator(self):
         return getattr(self.window(), "translator", None)
@@ -648,6 +676,8 @@ class SettingsPage(QWidget):
         player().set_volume(cfg["sound_volume"], cfg["music_volume"])
         self._update_cues()
         self._update_controller_row()
+        hdmodel.HdTextures.instance().refresh()  # the wipe took the downloaded file with it
+        self._sync_hd()
 
     def _note(self, text: str) -> None:
         """A one-off message under Your data; it clears itself after a few seconds (brief rule 4)."""

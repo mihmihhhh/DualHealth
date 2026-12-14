@@ -108,10 +108,18 @@ def register_scheme() -> bool:
 register_scheme()
 
 
+def model_file() -> Path:
+    """The model the viewer serves: the verified high-detail download when the user switched it on (hdmodel), else the
+    one in the bundle (2K textures)."""
+    from . import hdmodel
+
+    return hdmodel.hd_path() if hdmodel.hd_wanted() else MODEL_PATH
+
+
 def resolve(path: str) -> Path | None:
     """URL path → file, confined to web/ (plus the model). None for anything else (no traversal)."""
     if path == "/model/dualsense.glb":
-        p = MODEL_PATH.with_name(path.rsplit("/", 1)[1])
+        p = model_file()
         # dev/evidence only (demo.py before/after shots): serve another GLB from the model folder instead
         alt = os.environ.get("DUALSENSE3D_MODEL", "")
         if alt and path == "/model/dualsense.glb":
@@ -119,7 +127,7 @@ def resolve(path: str) -> Path | None:
             # fail CLOSED: an override that is not a .glb inside the model folder must never fall back to the
             # installed model (that silently rendered the wrong model as evidence, s29)
             return q if q.is_file() and q.suffix == ".glb" else None
-        return p if p.is_file() else None
+        return p if p.is_file() else (MODEL_PATH if MODEL_PATH.is_file() else None)
     try:
         p = (WEB_DIR / path.lstrip("/")).resolve()
     except (OSError, ValueError):
@@ -228,6 +236,8 @@ class DualSenseView3D(QWebEngineView):
     zoomChanged = Signal(float)  # noqa: N815
     # a drag / fly-to / glide is running (the page's wave lines pause)
     movingChanged = Signal(bool)  # noqa: N815
+    # the page came back after reload_model() (a different model file): `ready` is NOT emitted again for it
+    reloaded = Signal(dict)
 
     def __init__(
         self,
@@ -286,9 +296,23 @@ class DualSenseView3D(QWebEngineView):
         q = (f"theme={theme}&rm={int(bool(reduced_motion))}&idle={int(idle)}&tilt={int(tilt)}"
              f"&autorotate={int(auto_rotate)}&reveal={int(bool(reveal))}&t0={clock_offset:.2f}&wt0={wave_epoch:.3f}"
              + ("" if antialias is None else f"&aa={_aa_param(antialias)}"))
+        self._query = q
+        self._reloading = False
         self.load(QUrl(f"dsh3d://{HOST}/viewer.html?{q}"))
         self._watched = None
         self.unstack()
+        from .hdmodel import HdTextures
+
+        HdTextures.instance().changed.connect(self.reload_model)  # the High-detail textures row (Settings)
+
+    def reload_model(self) -> None:
+        """Load the page again so it fetches the model that resolve() serves now (the high-detail textures were
+        switched on or off). The camera, colourway, light and the rest come back by themselves (_settings)."""
+        if not self.is_ready or self._reloading:
+            return
+        self._reloading = True
+        self.is_ready = False
+        self.load(QUrl(f"dsh3d://{HOST}/viewer.html?{self._query.replace('&reveal=1', '&reveal=0')}"))
 
     # ------------------------------------------------------------------------------------------- state
     def push(self, payload: dict[str, Any] | None) -> None:
@@ -510,7 +534,11 @@ class DualSenseView3D(QWebEngineView):
             self._log(f"3D ready: {ev.get('triangles')} tris, three r{ev.get('three')}, {ev.get('gpu')}, "
                       f"load {ev.get('loadMs')} ms")
             self.unstack()
-            self.ready.emit(ev)
+            if self._reloading:
+                self._reloading = False
+                self.reloaded.emit(ev)
+            else:
+                self.ready.emit(ev)
         elif kind == "view":
             self.viewChanged.emit(str(ev.get("name", "free")))
         elif kind == "zoom":
