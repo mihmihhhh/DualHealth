@@ -443,6 +443,7 @@ def app_tr(tmp_path):
     yield types.SimpleNamespace(hub=hub, tr=tr, pads=pads, hid=hid_state, fail=fail, usb=USB)
     tr.shutdown()
     settings.save(notice.HIDE_SETTING, False)
+    settings.save(notice.KIND_SETTING, notice.XBOX)  # the scratch folder is shared with the next test file
 
 
 def _open(pads):
