@@ -4189,3 +4189,38 @@ folder. The "outside program" was a separate PowerShell process opening the Dual
 - So HidHide is **optional but recommended**, and the notice can say exactly that. Real games (Forza Horizon 6
   from the Xbox app, Street Fighter 6 with Steam Input off) are still to confirm it.
 - **Mac: none of this applies.** There's no translator there; Mac games read the DualSense natively.
+
+## 90. "Does this game need the translator, or HidHide?" in the Games check (owner, 2026-12-14)
+
+The owner's framing: DualHealth's tracker, history and calibrations never need HidHide. HidHide is only about the
+Xbox translator, and the translator is only for games that don't understand a PlayStation controller. Steam Input
+games, SDL games and native PlayStation games don't need it at all.
+
+- **What the Games check now adds** (Windows only, a third paragraph under the verdict; `Report.translator`,
+  `.hidhide`, `.advice`):
+  - **Xbox-only (XInput) games**, the "pirated copy" case: translator needed, HidHide not needed. The game can't
+    see the DualSense (measured in §89).
+    - If it also uses DirectInput or an old SDL: HidHide "maybe".
+    - If it's a Steam game: "use Steam Input or the translator, not both".
+  - **Native, SDL and Steam Input games:** translator not needed. HidHide only matters if someone turns the
+    translator on anyway (for Xbox prompts, say).
+  - **DirectInput-only games:** translator optional, and HidHide needed with it.
+  - **Can't tell:** try the translator if the DualSense is ignored; use HidHide only if presses count twice.
+- **Traps found on the owner's real games** (the scanner was wrong before this; fixed, tests in
+  `tests/test_game_translator_advice.py`, 30 of which fail on the old scanner):
+  - The Steamworks SDK (`steam_api*.dll`, Steamworks.NET, Facepunch, GameMaker's `Steamworks_x64.dll`) names the
+    DualSense and Steam Input in every Steam game. eFootball and Gekishin Squadra read "native" because of it. These
+    files are now only used to tell that it's a Steam game.
+  - Built-in browsers (libcef, Awesomium in Garry's Mod) use controller APIs for web pages. Anti-cheat,
+    redistributable and crash-reporter files aren't the game either. All are skipped.
+  - Forza Horizon 6 (Xbox app): `forzahorizon6.exe` is encrypted, so the old verdict came from a small helper DLL
+    using DirectInput: "HidHide needed", which was wrong. An unreadable main program over 8 MB now gives "Can't read
+    the game's program" (with an Xbox-app tip), unless there's strong evidence such as a bundled SDL3.
+- **The owner's games now:**
+  - eFootball: Xbox-only, so translator needed (HidHide maybe: it also imports DirectInput).
+  - Castle Crashers, Gekishin Squadra, Garry's Mod: Steam Input.
+  - Stardew Valley, Electoral Carnage, How Many Dudes?: native.
+  - Elden Ring: native (`eldenring.exe` calls PlayStation's pad library).
+  - Street Fighter 6: native (`StreetFighter6.exe` names the DualSense).
+  - Forza Horizon 6: can't tell. A real test will settle it.
+- So HidHide is a niche extra: its honest use is "the translator is on for a game that can also see the DualSense".

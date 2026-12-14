@@ -1,0 +1,157 @@
+"""Does this game need the Xbox translator, and HidHide? (§89–90) The game scanner's answer, with traps for what
+fooled it on the owner's real games: the Steamworks SDK naming the DualSense in every Steam game, built-in browsers,
+anti-cheat folders, and an encrypted store program judged from a helper file."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+from dualsense_health.diagnostics import game_support as gs
+from tests.pe_builder import build_pe
+
+K32 = {"kernel32.dll": ["ExitProcess"]}
+XI = {"xinput1_4.dll": ["XInputGetState"], **K32}
+DI = {"dinput8.dll": ["DirectInput8Create"], **K32}
+TRANSLATOR = {"needed", "not_needed", "optional", "unknown"}
+HIDHIDE = {"not_needed", "if_translator_on", "maybe", "needed", "unknown"}
+
+
+@pytest.fixture
+def windows(monkeypatch):
+    monkeypatch.setattr(gs.sys, "platform", "win32")
+
+
+def game(tmp_path: Path, files: dict[str, bytes], name: str = "Game") -> Path:
+    root = tmp_path / name
+    for rel, data in files.items():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+    return root
+
+
+def sealed_exe() -> bytes:
+    """A big main program pefile can't read: what an encrypted store copy looks like."""
+    return b"MZ" + os.urandom(64) + b"\0" * (gs.SEALED_MIN_BYTES + 1024)
+
+
+CASES = [  # (files, verdict, translator, hidhide)
+    ({"game.exe": build_pe(XI)}, "xinput", "needed", "not_needed"),  # the pirated-copy case: Xbox only
+    ({"game.exe": build_pe({**XI, **DI})}, "xinput", "needed", "maybe"),
+    ({"game.exe": build_pe(XI), "SDL2.dll": build_pe(K32, b"SDL version 2.0.10", dll=True)}, "xinput", "needed",
+     "maybe"),
+    ({"game.exe": build_pe(K32, b"Windows.Gaming.Input")}, "xinput", "needed", "not_needed"),
+    ({"game.exe": build_pe(DI)}, "dinput", "optional", "needed"),
+    ({"game.exe": build_pe(K32), "SDL2.dll": build_pe(K32, b"SDL version 2.30.1", dll=True)}, "native",
+     "not_needed", "if_translator_on"),
+    ({"game.exe": build_pe(XI, b"DualSense")}, "native", "not_needed", "if_translator_on"),
+    ({"game.exe": build_pe(XI, b"ISteamInput")}, "steam", "not_needed", "if_translator_on"),
+    ({"game.exe": build_pe({"gameinput.dll": ["GameInputCreate"]})}, "native", "not_needed", "if_translator_on"),
+    ({"game.exe": build_pe(K32)}, "unknown", "unknown", "unknown"),
+]
+
+
+@pytest.mark.parametrize("files, verdict, translator, hidhide", CASES)
+def test_each_kind_of_game_gets_both_answers(tmp_path, windows, files, verdict, translator, hidhide):
+    rep = gs.scan(game(tmp_path, files))
+    assert (rep.verdict, rep.translator, rep.hidhide) == (verdict, translator, hidhide), rep.evidence
+    assert rep.advice.startswith("Xbox translator:") and "HidHide" in rep.advice
+
+
+@pytest.mark.parametrize("files, verdict, translator, hidhide", CASES)
+def test_the_answers_never_contradict_each_other(tmp_path, windows, files, verdict, translator, hidhide):
+    rep = gs.scan(game(tmp_path, files))
+    assert rep.translator in TRANSLATOR and rep.hidhide in HIDHIDE
+    if rep.translator == "not_needed":  # HidHide can only matter if you turn the translator on anyway
+        assert rep.hidhide == "if_translator_on"
+    if rep.verdict == "xinput":  # an Xbox-only game never sees the DualSense: HidHide is never *needed* (§89)
+        assert rep.translator == "needed" and rep.hidhide in ("not_needed", "maybe")
+
+
+def test_xbox_only_steam_game_says_not_both(tmp_path, windows):
+    rep = gs.scan(game(tmp_path, {"game.exe": build_pe(XI), "steam_api64.dll": build_pe(K32, dll=True)}))
+    assert rep.translator == "needed" and "not both" in rep.advice and "Steam Input off" in rep.advice
+
+
+# ------------------------------------------------------------------------------------------ traps from real games
+def test_the_steamworks_sdk_naming_the_dualsense_doesnt_make_a_game_native(tmp_path, windows):
+    """eFootball and Gekishin Squadra read 'native' only because steam_api.dll names the DualSense (2026-12-14)."""
+    sdk = build_pe(K32, b"DualSense PS5 Controller ISteamInput SteamInput006 libScePad", dll=True)
+    for sdk_name in ("steam_api64.dll", "steam_api.dll", "com.rlabrecque.steamworks.net.dll", "Steamworks_x64.dll",
+                     "Facepunch.Steamworks.Win64.dll"):
+        root = game(tmp_path, {"game.exe": build_pe(XI), sdk_name: sdk}, name=sdk_name)
+        rep = gs.scan(root)
+        assert rep.verdict == "xinput" and rep.translator == "needed", (sdk_name, rep.evidence)
+        assert "steam_game" in rep.found or sdk_name not in ("steam_api64.dll", "steam_api.dll")
+
+
+def test_a_built_in_browser_is_not_the_games_controller_code(tmp_path, windows):
+    """Garry's Mod: libcef (Chromium) and Awesomium use Windows.Gaming.Input / XInput for web pages."""
+    rep = gs.scan(game(tmp_path, {"game.exe": build_pe(DI), "bin/libcef.dll": build_pe(XI, b"Windows.Gaming.Input",
+                                                                                           dll=True),
+                                  "bin/Awesomium.dll": build_pe(XI, dll=True)}))
+    assert rep.verdict == "dinput", rep.evidence
+    assert not any("libcef" in e or "Awesomium" in e for e in rep.evidence)
+
+
+def test_anti_cheat_and_redistributable_folders_are_skipped(tmp_path, windows):
+    rep = gs.scan(game(tmp_path, {"game.exe": build_pe(XI),
+                                  "EasyAntiCheat/eac.dll": build_pe(K32, b"DualSense", dll=True),
+                                  "_CommonRedist/DirectX/dxsetup.exe": build_pe(DI)}))
+    assert (rep.verdict, rep.hidhide) == ("xinput", "not_needed"), rep.evidence
+
+
+def test_an_encrypted_store_program_is_not_judged_from_a_helper(tmp_path, windows):
+    """Forza Horizon 6 (Xbox app): the main program can't be read, a small helper uses DirectInput. That said
+    'HidHide needed'; the honest answer is 'can't tell'."""
+    root = game(tmp_path, {"ForzaHorizon6.exe": sealed_exe(), "tm_api_lib_x64.dll": build_pe(DI, dll=True),
+                           "MicrosoftGame.Config": b"<Game/>"})
+    rep = gs.scan(root)
+    assert rep.verdict == "unknown" and rep.title == "Can't read the game's program"
+    assert (rep.translator, rep.hidhide) == ("unknown", "unknown")
+    assert "Xbox app" in rep.tip and any("encrypted" in e for e in rep.evidence)
+
+
+def test_an_encrypted_program_doesnt_hide_strong_evidence(tmp_path, windows):
+    rep = gs.scan(game(tmp_path, {"game.exe": sealed_exe(), "SDL3.dll": build_pe(K32, dll=True)}))
+    assert rep.verdict == "native" and rep.translator == "not_needed"
+
+
+def test_a_small_unreadable_file_is_just_skipped(tmp_path, windows):
+    rep = gs.scan(game(tmp_path, {"game.exe": build_pe(XI), "tool.exe": b"MZ garbage"}))
+    assert "sealed" not in rep.found and rep.verdict == "xinput"
+
+
+# ------------------------------------------------------------------------------------------ platform, shape, UI
+def test_no_advice_on_a_mac(tmp_path, monkeypatch):
+    monkeypatch.setattr(gs.sys, "platform", "darwin")
+    for files, *_ in CASES:
+        rep = gs.scan(game(tmp_path, files, name=f"g{abs(hash(str(sorted(files))))}"))
+        assert (rep.translator, rep.hidhide, rep.advice) == ("", "", "")
+
+
+def test_nothing_scanned_means_no_advice(tmp_path, windows):
+    rep = gs.scan(tmp_path / "missing")
+    assert rep.advice == "" and rep.translator == ""
+
+
+def test_the_report_carries_the_answers(tmp_path, windows):
+    d = gs.scan(game(tmp_path, {"game.exe": build_pe(XI)})).to_dict()
+    assert d["translator"] == "needed" and d["hidhide"] == "not_needed" and d["advice"]
+
+
+def test_the_page_shows_the_advice(tmp_path, windows):
+    pytest.importorskip("PySide6")
+    from PySide6.QtCore import QObject
+    from PySide6.QtWidgets import QApplication, QLabel
+
+    from dualsense_health.ui.pages.games_check import GamesCheck
+
+    _app = QApplication.instance() or QApplication([])
+    page = GamesCheck(QObject())
+    page._show_game(gs.scan(game(tmp_path, {"game.exe": build_pe(XI)})))
+    words = " ".join(lab.text() for lab in page.findChildren(QLabel))
+    assert "Xbox translator: needed. HidHide: not needed." in words

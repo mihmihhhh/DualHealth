@@ -275,6 +275,8 @@ class GamesCheck(QWidget):
 
         name = Path(rep.path).name
         detail = rep.detail + (f"\n\n{rep.tip}" if rep.tip else "")
+        if getattr(rep, "advice", ""):  # Windows: the Xbox translator and HidHide for this game (§90)
+            detail += f"\n\n{rep.advice}"
         row = StateRow(VERDICT_LEVEL.get(rep.verdict, "info"), f"{name}: {rep.title}", detail,
                        "\n".join(rep.evidence) or "No controller libraries found.")
         self.game_rows.addWidget(row)
