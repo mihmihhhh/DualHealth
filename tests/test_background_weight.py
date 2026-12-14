@@ -124,3 +124,21 @@ def test_the_ui_clock_rests_while_nobody_is_looking(app):
     h._retime()
     assert h._timer.timerType() == Qt.TimerType.PreciseTimer and h._timer.interval() == 1000 // UI_HZ
     h._timer.stop()
+
+
+def test_nothing_fades_in_while_nobody_is_looking(app):
+    """powercfg /energy caught it: the Overview's signal chip re-faded every few seconds while minimised, and each
+    animation made Windows hold a 1 ms clock. Away: no animation, the widget is simply fully shown."""
+    from dualsense_health.ui.design import fade_in
+
+    w = QWidget()
+    a = act.activity()
+    try:
+        a.force(act.AWAY)
+        fade_in(w)
+        assert w.graphicsEffect() is None
+        a.force(act.FRONT)
+        fade_in(w)
+        assert w.graphicsEffect() is not None  # in front: the fade still plays
+    finally:
+        a.force(act.FRONT)

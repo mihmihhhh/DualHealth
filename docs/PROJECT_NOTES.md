@@ -4334,8 +4334,20 @@ report. The background levels (§44, §93) only change the UI timer.
   path and coarse timers on ordinary, coalescable ones ([QTBUG-98316](https://bugreports.qt.io/browse/QTBUG-98316)).
   - The hub's UI timer was precise even at 4 Hz while minimised. Now it's CoarseTimer below 30 Hz, and precise
     again in front or while recording.
-  - CPU % is unchanged (1 %): the gain is deeper CPU sleep, which can't be measured without admin tools
-    (powercfg /energy).
+  - CPU % is unchanged (1 %); the gain is deeper CPU sleep. **Measured with `powercfg /energy` (admin, 30 s, the
+    app minimised and run as the normal user):**
+    - Old code: python.exe asked for a **1.0 ms** system clock (stack: winmm ← Qt6Core).
+    - With only the coarse UI timer: still 1.0 ms.
+  - A probe with tiny Qt programs showed Qt asks for it only while a precise timer is *running*. No timers, coarse
+    timers only, a precise timer that was stopped, or a finished animation: no request.
+  - A trace of everything started while AWAY found the culprit: the Overview's "Signal 250 Hz" chip re-runs
+    `fade_in` whenever the number changes (every 2–3 s), and every QPropertyAnimation runs Qt's precise animation
+    clock.
+    - Fix: `design.fade_in` shows the widget as it ends up, without animating, while AWAY.
+    - **After: no timer request at all; Windows keeps its default 15.6 ms.**
+  - The background tracker makes no request either (checked in the same report).
+  - Note: Qt makes any `QTimer.singleShot` under 2 s precise. One-shots are harmless, but a repeating chain of them
+    would bring the 1 ms clock back.
   - The other precise timers (button glow, trigger fill, haptics, ambient, OrbitView) run only while animating,
     and are stopped or never started while AWAY.
 - **EcoQoS / Efficiency mode** ([Microsoft devblog](https://devblogs.microsoft.com/performance-diagnostics/introducing-ecoqos/)):
