@@ -433,77 +433,93 @@ def test_the_internal_check_and_light_tests_never_get_a_cue():
     assert set(light_cues.NEVER).isdisjoint(light_cues.TESTS)
 
 
-# ---------------------------------------------------------------------------------- the line at a test's start
-def _hint(d):
-    return d.window.cue_hint
+# ---------------------------------------------------------------------------------- the choice at a test's start
+# (owner, 2026-12-14: not a line in the bottom corner: "in a hover on the Fix button")
+PAGE_MENUS = {"Sticks": "fix_btn", "Triggers": "more", "Haptics": "feel_btn", "Buttons": "more",
+              "Touch & motion": "more"}
 
 
-def test_the_cue_line_is_on_the_test_pages_only_and_says_why_cues_are_off(driver):
-    from dualsense_health.diagnostics import light_cues
-    from dualsense_health.ui.cue_hint import PAGES as CUE_PAGES
+def _cue(d, page):
+    p = d.page(page)
+    return p.cue_menu, getattr(p, PAGE_MENUS[page])
+
+
+def test_the_cue_choice_ends_the_menu_button_of_every_cue_page_and_the_corner_line_is_gone(driver):
+    from dualsense_health.ui import cue_menu
 
     d = driver()
-    hint = _hint(d)
-    d.page("Overview")
-    assert not hint.isVisibleTo(d.window)  # not a test page
-    for name in CUE_PAGES:
-        d.page(name)
-        assert hint.isVisibleTo(d.window), name
-        assert hint.state == "locked" and hint.line() == "Light cues off · Set up lights"  # lights never confirmed
-        assert hint.toolTip() == light_cues.available(d.hub, "")[1] and "Sound & light" in hint.toolTip()
-    d.page("Sound & light")  # the page whose own light tests never use cues
-    assert not hint.isVisibleTo(d.window)
-    d.page("Settings")
-    assert not hint.isVisibleTo(d.window)
+    assert not hasattr(d.window, "cue_hint")
+    assert set(cue_menu.PAGES) == set(PAGE_MENUS)
+    for page in cue_menu.PAGES:
+        cue, pill = _cue(d, page)
+        acts = pill.menu_.actions()
+        assert acts[-1] is cue.action, page  # the last row of the list
+        assert cue.line().startswith("Light-cue help"), page
+        assert pill.menu_.toolTipsVisible()
+    sound = d.page("Sound & light")
+    assert not hasattr(sound, "cue_menu")  # the page whose own light tests never use cues
 
 
-def test_clicking_the_locked_line_goes_to_sound_and_light(driver):
+def test_hovering_the_button_names_the_state_and_the_locked_row_says_how_to_unlock(driver):
+    from PySide6.QtCore import QPoint
+
+    from dualsense_health.diagnostics import light_cues
+
+    d = driver()
+    for page in PAGE_MENUS:
+        cue, pill = _cue(d, page)
+        cue.refresh()
+        assert cue.state == "locked" and cue.line() == "Light-cue help: needs setup", page  # never confirmed
+        assert cue.action.toolTip() == light_cues.available(d.hub, "")[1]
+        assert "Sound & light" in cue.action.toolTip()
+        assert "Light-cue help: needs setup" in pill.tip_at(QPoint(1, 1))  # the button's hover text
+
+
+def test_the_locked_row_goes_to_sound_and_light(driver):
     from dualsense_health.ui.main_window import PAGES
 
     d = driver()
-    d.page("Sticks")
-    QTest.mouseClick(_hint(d), Qt.MouseButton.LeftButton)
+    cue, _pill = _cue(d, "Sticks")
+    cue.action.trigger()
     d.pump(0.3)
     assert d.window.stack.currentIndex() == PAGES.index("Sound & light")
 
 
-def test_the_line_turns_the_cues_on_and_off_in_place_and_settings_agrees(driver):
+def test_the_row_turns_the_cues_on_and_off_in_place_and_settings_agrees(driver):
     from dualsense_health.diagnostics import light_cues
     from dualsense_health.monitor import settings
 
     d = driver()
     light_cues.confirm(d.hub, True)  # a person answered Yes in Sound & light
-    d.page("Buttons")
-    hint = _hint(d)
-    hint.refresh()
-    assert hint.state == "off" and hint.line() == "Light cues off · Turn on" and "light" in hint.toolTip().lower()
-    QTest.mouseClick(hint, Qt.MouseButton.LeftButton)  # on, without leaving the test page
-    assert hint.state == "on" and hint.line() == "Light cues on · Turn off"
-    assert settings.load()[light_cues.SETTING] is True and "Blue: do it" in hint.toolTip()
+    cue, pill = _cue(d, "Buttons")
+    pill.menu_.aboutToShow.emit()  # the list opens: the row reads the setting again
+    assert cue.state == "off" and cue.line() == "Light-cue help: off" and "light" in cue.action.toolTip().lower()
+    cue.action.trigger()  # on, without leaving the test page
+    assert cue.state == "on" and cue.line() == "Light-cue help: on"
+    assert settings.load()[light_cues.SETTING] is True and "Blue: do it" in cue.action.toolTip()
     assert d.window.stack.currentIndex() == 2  # still on Buttons
     settings_page = d.page("Settings")  # the switch there shows the same choice
     assert settings_page.cues.on
     d.page("Buttons")
-    QTest.keyClick(hint, Qt.Key.Key_Space)  # the keyboard works too
-    assert hint.state == "off" and settings.load()[light_cues.SETTING] is False
+    cue.action.trigger()
+    assert cue.state == "off" and settings.load()[light_cues.SETTING] is False
     d.page("Settings")
     assert not settings_page.cues.on
 
 
-def test_the_line_follows_the_switch_in_settings_and_hides_without_a_controller(driver):
+def test_every_cue_page_follows_the_switch_in_settings(driver):
     from dualsense_health.diagnostics import light_cues
     from dualsense_health.monitor import settings
 
     d = driver()
     light_cues.confirm(d.hub, True)
     settings.save(light_cues.SETTING, True)  # switched on in Settings
-    d.page("Triggers")
-    assert _hint(d).state == "on"
-    pad, d.hub.ds = d.hub.ds, None
-    try:
-        _hint(d).refresh()
-        assert not _hint(d).isVisibleTo(d.window)  # no controller: the page is veiled, there is nothing to guide
-    finally:
-        d.hub.ds = pad
-    _hint(d).refresh()
-    assert _hint(d).isVisibleTo(d.window)
+    for page in PAGE_MENUS:
+        cue, pill = _cue(d, page)
+        pill.menu_.aboutToShow.emit()
+        assert cue.state == "on" and cue.line() == "Light-cue help: on", page
+    settings.save(light_cues.SETTING, False)
+    cue, pill = _cue(d, "Triggers")
+    from PySide6.QtCore import QPoint
+
+    assert "Light-cue help: off" in pill.tip_at(QPoint(1, 1))  # even the hover text is read fresh

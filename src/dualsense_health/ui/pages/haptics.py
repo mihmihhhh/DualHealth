@@ -19,6 +19,7 @@ from ...protocol.constants import Transport
 from ...protocol.output_report import OutputState
 from .. import theme
 from ..cue_flow import CueFlow
+from ..cue_menu import CueMenu
 from ..design import Chip, Pill, StepDots, glow
 from ..hub import ControllerHub
 from .common import actions_bar, menu_pill, prose, set_prose, status_slot, verdict_badge, why
@@ -269,6 +270,7 @@ class HapticsPage(QWidget):
         self._hd_labels = {lab for lab, _fn in feel[4:]}  # the HD entries, found by label (not by English text)
         self.feel_btn = menu_pill(tr("Feel"), feel)
         self.feel_btn.menu_.setToolTipsVisible(True)
+        self.cue_menu = CueMenu(hub, self.feel_btn.menu_, self.feel_btn)  # the light-cue choice ends the Feel list
         self.actions = actions_bar(self.feel_btn, self.check_btn)
 
         self.check_btn.clicked.connect(self.start_check)

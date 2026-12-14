@@ -15,10 +15,11 @@ from ...i18n import mark, store, tr, trn
 from ...protocol.input_report import ControllerState
 from .. import theme
 from ..cue_flow import CueFlow
+from ..cue_menu import CueMenu
 from ..design import Pill
 from ..hub import ControllerHub
 from ..widgets.glyphs import DPAD, FACE, H, InputConstellation, W
-from .common import actions_bar, clear_badge, label, prose, set_prose, status_slot, verdict_badge
+from .common import actions_bar, clear_badge, label, menu_pill, prose, set_prose, status_slot, verdict_badge
 from .haptics import StatusFlash, centred
 
 # the names are shown through button_name() (= tr(NAMES[key])); the controller's own labels (L1, Create, PS…) are brand
@@ -206,7 +207,9 @@ class ButtonsPage(QWidget):
         reset = Pill(tr("Reset"))
         reset.setObjectName("secondary")
         reset.clicked.connect(self.reset_all)
-        self.actions = actions_bar(reset, self.bounce_btn)
+        self.more = menu_pill(tr("More"), [], kind="ghost")  # holds the light-cue choice, as the other pages' lists do
+        self.cue_menu = CueMenu(hub, self.more.menu_, self.more)
+        self.actions = actions_bar(self.more, reset, self.bounce_btn)
 
         self.bounce_btn.clicked.connect(self.toggle_bounce)
         self._bounce: ButtonTracker | None = None

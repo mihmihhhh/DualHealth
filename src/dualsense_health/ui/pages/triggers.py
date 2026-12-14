@@ -25,6 +25,7 @@ from ...i18n import mark, store, tr
 from ...protocol import trigger_effects as te
 from ...protocol.input_report import ControllerState
 from ..cue_flow import CueFlow
+from ..cue_menu import CueMenu
 from ..design import Pill, fade_in
 from ..hub import ControllerHub
 from ..widgets.glyphs import TriggerGlyph
@@ -238,6 +239,7 @@ class TriggersPage(QWidget):
         self.range_btn.setObjectName("secondary")
         self.more = menu_pill(tr("More"), [(tr("Custom effect…"), self.toggle_custom),
                                            (tr("Turn effects off"), lambda: self._set_preset("Off"))], kind="ghost")
+        self.cue_menu = CueMenu(hub, self.more.menu_, self.more)  # the light-cue choice ends the More list
         self.actions = actions_bar(self.more, self.range_btn, self.motor_btn)
 
         self.range_btn.clicked.connect(self.toggle_range)

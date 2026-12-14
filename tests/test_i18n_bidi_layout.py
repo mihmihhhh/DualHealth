@@ -186,20 +186,6 @@ def test_the_switch_knob_mirrors(lang):
 
 
 # ---------------------------------------------------------------------------------------- layout follows the language
-def test_the_light_cue_line_has_room_for_its_longest_text_in_every_language(lang):
-    from PySide6.QtGui import QFontMetrics
-
-    from dualsense_health.ui import cue_hint, theme
-
-    for code in LANGUAGES:
-        lang(code)
-        w = cue_hint.hint_width()
-        assert cue_hint.WIDTH <= w <= cue_hint.MAX_WIDTH, code
-        fm = QFontMetrics(theme.ui_font(12))
-        longest = max(fm.horizontalAdvance(i18n.tr(t)) for t in cue_hint.LINES)
-        assert longest + 24 <= w, (code, longest, w)  # nothing is cut off, in any of the 12
-
-
 def test_settings_gives_up_its_margins_before_it_scrolls(tmp_path, monkeypatch, lang):
     """A language with taller letters needs a few px more than English: the margins go first, not a scroll bar."""
     from dualsense_health.sim.driver import AppDriver

@@ -17,6 +17,7 @@ from ...protocol.constants import Transport
 from ...protocol.input_report import ControllerState
 from .. import theme
 from ..cue_flow import CueFlow
+from ..cue_menu import CueMenu
 from ..design import Pill, eased, fade_in, run
 from ..hub import ControllerHub
 from ..widgets.stick_plot import StickPlot
@@ -193,6 +194,7 @@ class SticksPage(QWidget):
         menu.aboutToShow.connect(self._refresh_transport)
         self._restore_menu = flat_menu(menu.addMenu(tr("Restore an earlier calibration")))
         self._restore_menu.aboutToShow.connect(self._fill_restore_menu)
+        self.cue_menu = CueMenu(hub, self.fix_btn.menu_, self.fix_btn)  # the light-cue choice ends the Fix list
         self.actions = actions_bar(self.fix_btn, self.circ_btn, self.rest_btn)
         self._hint_usb = tr("Thumbs off for the drift check.\nA ±1 flicker at rest is normal.")
         self.hint = hint(self._hint_usb)
