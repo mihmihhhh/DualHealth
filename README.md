@@ -38,7 +38,7 @@ Test every part, fix stick drift, and keep a record of how your controller is do
 | **Stick drift, fixed** | Recalibrate the sticks. It's temporary until you choose to keep it, with undo and restore. |
 | **History** | Follows drift, battery life, button bounces, phantom presses and knocks over weeks, and tells you calmly when something is getting worse. Export a report to share. |
 | **Background tracking** | Optional. Keeps the history going while you play, using almost no power. |
-| **Controller translator** | Windows, optional. Games that don't know the DualSense can see it as an **Xbox** or a **PS4** controller. |
+| **Controller translator** | Windows, optional. Games that don't know the DualSense can see it as an **Xbox** or a **PS4** controller, and it keeps working after you close the window, until you turn it off. |
 | **Live 3D view** | A 3D DualSense that mirrors yours: every press, tilt and trigger pull. |
 
 For the **DualSense**, over **USB or Bluetooth**. The DualSense Edge is recognised but not tested yet.
@@ -106,8 +106,9 @@ getting worse.
 <br>
 Usually not. Most PC games and everything started from Steam already understand the DualSense. The translator is
 for the games that don't: it makes them see an Xbox controller, or a PS4 controller if you pick PS4. It needs the
-free ViGEmBus driver, which you install yourself. Anti-cheat games weren't fully tested, so using it with them is
-up to you.
+free ViGEmBus driver, which you install yourself. Once it's on, it keeps working after you close the window, until
+you turn it off on the PS to Xbox page (a small background helper holds the virtual controller). Anti-cheat games
+weren't fully tested, so using it with them is up to you.
 </details>
 
 <details>

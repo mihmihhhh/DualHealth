@@ -83,7 +83,8 @@ QA = (
      by_system(tr("Windows only. Mac games already understand the DualSense, so there is nothing to switch on here."),
                tr("Some games don't understand the DualSense. The translator, on the PS to Xbox page, makes them see "
                   "it as an Xbox controller or, if you pick PS4, as a PS4 controller. It is off until you switch it "
-                  "on, and runs only while DualHealth is open.\n\n"
+                  "on, and then keeps working after you close the window, until you turn it off here. If it ever "
+                  "can't carry on without the window, DualHealth asks before closing.\n\n"
                   "Xbox or PS4: pick Xbox for games made for Xbox controllers, and PS4 for games that know the PS4 "
                   "controller but not the DualSense. In PS4 mode games get your own buttons, the touchpad, motion and "
                   "the light bar. Adaptive triggers stay off in both.\n\n"
