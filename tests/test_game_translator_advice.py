@@ -67,13 +67,20 @@ def test_the_answers_never_contradict_each_other(tmp_path, windows, files, verdi
     assert rep.translator in TRANSLATOR and rep.hidhide in HIDHIDE
     if rep.translator == "not_needed":  # HidHide can only matter if you turn the translator on anyway
         assert rep.hidhide == "if_translator_on"
-    if rep.verdict == "xinput":  # an Xbox-only game never sees the DualSense: HidHide is never *needed* (§89)
+    if rep.verdict == "xinput" and "steam_game" not in rep.found:  # never sees the DualSense: HidHide never *needed*
         assert rep.translator == "needed" and rep.hidhide in ("not_needed", "maybe")
 
 
-def test_xbox_only_steam_game_says_not_both(tmp_path, windows):
+def test_xbox_only_steam_game_needs_no_translator(tmp_path, windows):
+    """eFootball (owner, 2026-12-14): Xbox-only, but started from Steam, Steam Input already translates it."""
     rep = gs.scan(game(tmp_path, {"game.exe": build_pe(XI), "steam_api64.dll": build_pe(K32, dll=True)}))
-    assert rep.translator == "needed" and "not both" in rep.advice and "Steam Input off" in rep.advice
+    assert rep.verdict == "xinput" and rep.translator == "not_needed"
+    assert "Steam Input already" in rep.advice and "outside Steam" in rep.advice and "Don't use both" in rep.advice
+
+
+def test_the_same_xbox_only_game_outside_steam_needs_it(tmp_path, windows):
+    rep = gs.scan(game(tmp_path, {"game.exe": build_pe(XI)}))
+    assert rep.translator == "needed" and rep.hidhide == "not_needed" and "Steam" not in rep.advice
 
 
 # ------------------------------------------------------------------------------------------ traps from real games
@@ -84,8 +91,7 @@ def test_the_steamworks_sdk_naming_the_dualsense_doesnt_make_a_game_native(tmp_p
                      "Facepunch.Steamworks.Win64.dll"):
         root = game(tmp_path, {"game.exe": build_pe(XI), sdk_name: sdk}, name=sdk_name)
         rep = gs.scan(root)
-        assert rep.verdict == "xinput" and rep.translator == "needed", (sdk_name, rep.evidence)
-        assert "steam_game" in rep.found or sdk_name not in ("steam_api64.dll", "steam_api.dll")
+        assert rep.verdict == "xinput", (sdk_name, rep.evidence)  # not "native": the SDK isn't the game
 
 
 def test_a_built_in_browser_is_not_the_games_controller_code(tmp_path, windows):

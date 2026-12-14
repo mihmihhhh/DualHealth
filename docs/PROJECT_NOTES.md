@@ -4201,7 +4201,8 @@ games, SDL games and native PlayStation games don't need it at all.
   - **Xbox-only (XInput) games**, the "pirated copy" case: translator needed, HidHide not needed. The game can't
     see the DualSense (measured in §89).
     - If it also uses DirectInput or an old SDL: HidHide "maybe".
-    - If it's a Steam game: "use Steam Input or the translator, not both".
+    - If it's a Steam game: translator **not needed**, because Steam Input (on by default for PlayStation pads)
+      already translates it. The owner caught this with eFootball. Using both gives two Xbox controllers.
   - **Native, SDL and Steam Input games:** translator not needed. HidHide only matters if someone turns the
     translator on anyway (for Xbox prompts, say).
   - **DirectInput-only games:** translator optional, and HidHide needed with it.
@@ -4217,7 +4218,7 @@ games, SDL games and native PlayStation games don't need it at all.
     using DirectInput: "HidHide needed", which was wrong. An unreadable main program over 8 MB now gives "Can't read
     the game's program" (with an Xbox-app tip), unless there's strong evidence such as a bundled SDL3.
 - **The owner's games now:**
-  - eFootball: Xbox-only, so translator needed (HidHide maybe: it also imports DirectInput).
+  - eFootball: Xbox-only, but from Steam, so translator not needed (Steam Input does it).
   - Castle Crashers, Gekishin Squadra, Garry's Mod: Steam Input.
   - Stardew Valley, Electoral Carnage, How Many Dudes?: native.
   - Elden Ring: native (`eldenring.exe` calls PlayStation's pad library).

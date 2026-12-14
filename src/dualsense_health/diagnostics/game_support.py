@@ -379,9 +379,11 @@ def _advice(rep: Report, old_sdl: bool = False) -> None:
         rep.advice = ("Xbox translator: needed. HidHide: maybe. The game reads Xbox controllers, but it also uses "
                       + ("an old SDL" if old_sdl else "DirectInput")
                       + ", which can see the DualSense: if presses count twice, HidHide fixes that.")
-    if "steam_game" in rep.found:
-        rep.advice += (" From Steam, use Steam Input or the translator, not both: with both on you'd have two Xbox "
-                       "controllers (turn Steam Input off for this game).")
+    if "steam_game" in rep.found:  # Steam Input (on by default for PlayStation pads) already translates it (owner)
+        rep.translator, rep.hidhide = "not_needed", "if_translator_on"
+        rep.advice = ("Xbox translator: not needed when you start it from Steam: Steam Input already turns the "
+                      "DualSense into an Xbox controller for it. Only if you start it outside Steam, or turn Steam "
+                      "Input off, does it need the translator. Don't use both: that gives two Xbox controllers.")
 
 
 def main(argv: list[str] | None = None) -> None:
