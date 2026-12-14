@@ -187,17 +187,40 @@ def test_ribbon_tiles_are_the_apps_tiles(app):
 
 
 def test_a_frame_is_a_handful_of_blits(app):
-    """No path or gradient per frame: a 1280x820 frame paints in a few ms (the art is cached)."""
+    """No gradient per frame: a 1280x820 frame paints in a few ms (the art is cached). Once the lines stop undulating
+    (waves.MORPH_END) it is blits of the cached tiles; while they undulate the lines are redrawn as paths."""
     theme.apply(app, "dark")
     o = _overlay(1280, 820)
     img = QImage(1280, 820, QImage.Format.Format_ARGB32_Premultiplied)
     o.elapsed = lambda: 2.7
+    o._wave_t0 = time.monotonic() - waves.MORPH_END - 1.0  # (settled lines: the tiles)
     o.render(img)  # builds the art
     t0 = time.perf_counter()
     for _ in range(10):
         o.render(img)
     per = (time.perf_counter() - t0) / 10
     assert per < 0.02, f"{per * 1000:.1f} ms per frame"
+    o.deleteLater()
+
+
+def test_the_lines_undulate_then_become_the_apps_tiles(app, monkeypatch):
+    """Before waves.MORPH_END the titles redraw the lines as undulating paths; from then on they are the page's tiles
+    (identical lines), so by the hand-off (HANDOFF_AT > MORPH_END) there is nothing left to hand over but brightness."""
+    theme.apply(app, "dark")
+    o = _overlay(640, 400)
+    img = QImage(640, 400, QImage.Format.Format_ARGB32_Premultiplied)
+    o.elapsed = lambda: 3.0
+    o.render(img)
+    calls = []
+    art = o._art
+    monkeypatch.setattr(art.lines, "paint_morph", lambda *a, **k: calls.append("morph"))
+    monkeypatch.setattr(art.lines, "paint", lambda *a, **k: calls.append("tiles"))
+    for wt, expect in ((0.5, "morph"), (waves.MORPH_END - 0.01, "morph"), (waves.MORPH_END, "tiles"), (6.0, "tiles")):
+        o._wave_t0 = time.monotonic() - wt
+        calls.clear()
+        o.render(img)
+        assert calls == [expect], f"wave time {wt}: {calls}"
+    assert waves.MORPH_END < intro.HANDOFF_AT
     o.deleteLater()
 
 

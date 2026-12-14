@@ -52,7 +52,7 @@ from . import theme, waves
 from .ambient import WaveRenderer
 from .brand import APP_NAME
 
-LINES_AT, LINES_S = 0.0, 1.4  # the lines come up out of the background, quickly at first (ease-out): the whip shows
+LINES_AT, LINES_S = 0.0, 1.0  # the lines come up out of the background, quickly at first (ease-out): the whip shows
 GLOW_AT, GLOW_S = 0.6, 2.4
 NAME_AT, NAME_S = 1.3, 1.8  # the wordmark arrives with the music's chord
 CREDIT_AT = 2.9
@@ -436,7 +436,11 @@ class IntroOverlay(QWidget):
         boost = line_boost(gain, page, dis, fill)
         lines = _rise(t, LINES_AT, LINES_S) * min(1.0, boost / gain)
         if lines > 0.004:
-            art.lines.paint(p, w, h, art.dpr, 0, art.band_top, self.wave_time(), lines)
+            wt = self.wave_time()
+            if wt < waves.MORPH_END:  # the lines undulate (a vector redraw per frame); after it they ARE the tiles
+                art.lines.paint_morph(p, w, h, 0, art.band_top, wt, lines)
+            else:
+                art.lines.paint(p, w, h, art.dpr, 0, art.band_top, wt, lines)
 
         # 4. the wordmark, out of the dark; it dissolves at the hand-off
         mark_y = h * 0.5 + art.name_size * 0.2
