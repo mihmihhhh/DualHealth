@@ -816,3 +816,20 @@ def ask(parent: QWidget, title: str, text: str, yes: str, no: str | None = None)
     box.setEscapeButton(no_b)
     box.exec()
     return box.clickedButton() is yes_b
+
+
+def ask_choice(parent: QWidget, title: str, text: str, choices: list[str], cancel: str) -> int | None:
+    """A calm question with several answers: the index of the one chosen, or None for `cancel` (also Esc and the
+    window's close button). Same look as ask(); the safe answer, `cancel`, is the default."""
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Icon.NoIcon)
+    box.setWindowTitle(title)
+    box.setText(title)
+    box.setInformativeText(text)
+    buttons = [box.addButton(c, QMessageBox.ButtonRole.ActionRole) for c in choices]
+    cancel_b = box.addButton(cancel, QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(cancel_b)
+    box.setEscapeButton(cancel_b)
+    box.exec()
+    clicked = box.clickedButton()
+    return buttons.index(clicked) if clicked in buttons else None

@@ -208,7 +208,7 @@ def test_delete_everything_for_real_on_a_scratch_folder(drive, monkeypatch, tmp_
 
     d = drive()
     assert str(data_dir()).startswith(str(tmp_path)), "never the real data folder"
-    monkeypatch.setattr(control, "stop", lambda: None)  # no real tracker or login entry here
+    monkeypatch.setattr(control, "stop", lambda **_k: None)  # no real tracker or login entry here
     page = d.page("Settings")
     page.sounds.set_on(False, emit=True)
     (data_dir() / "controllers.json").write_text("{}", encoding="utf-8")

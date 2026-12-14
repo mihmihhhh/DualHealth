@@ -4048,7 +4048,8 @@ DualSense's motors. Code is in `translator/`:
   owner's PC), and a trap forbids any driver install.
 - `engine` handles the safety: a disconnect, or 0.25 s without reports, sends a neutral pad (no stick left held in
   the game), and stopping turns the game's rumble off.
-- `app` follows the setting, carries rumble to the window's thread, and runs only while the app is open.
+- `app` follows the setting, carries rumble to the window's thread, and runs only while the app is open (§99: on Windows
+  the background tracker now runs it, window open or closed).
 - `notice` holds the words to accept before first use: the driver, anti-cheat, two controllers, privacy. It is off
   by default and never runs on the simulator.
 
@@ -4064,7 +4065,7 @@ DualSense's motors. Code is in `translator/`:
 Still open:
 - the screens (switch plus notice, Mac UI session);
 - HidHide, to hide the real DualSense from games that would see two controllers (a driver: ask the owner first);
-- running from the background tracker as well (today the app has to be open);
+- running from the background tracker as well (done in §99, awaiting the Windows run);
 - real games (an XInput-only game, plus one with anti-cheat just to see the warning matter);
 - Bluetooth (same code path; only USB tried).
 
@@ -4628,3 +4629,89 @@ adapter.
 - Wording traps:
   - no user-facing text promises a PS3 or PS5 controller;
   - the notice covers both modes.
+
+## 99. The translator keeps working after the window closes (owner, 2026-12-14, item 18)
+
+The owner expected "if they play a game and then close the window, the controller still works". Until now closing the
+window unplugged the virtual pad mid-game, and nothing said so. Built on the Mac with fakes; the first real run is the
+owner's Windows test plan (`docs/notes-incoming/translator_background_test_plan.md`).
+
+**Stage A (first commit).** Closing the window while the translator is on asks first (`ask_choice` in `ui/design.py`,
+the same look as `ask()`): *Your game will lose its controller.* with *Close anyway* and *Keep the window open*
+(Cancel, Esc and the dialog's close button all mean "don't close"). Quitting and Windows signing out never ask
+(nobody could answer): they still go through `shutdown_once`.
+
+**Stage B, the design: one long-lived owner of the virtual pad.** A ViGEm pad belongs to the process that plugged it
+in and dies with it, so no protocol can move a pad between two processes without either a gap (unplug, then plug) or
+two pads for a moment (plug, then unplug), and an XInput game bound to slot 0 notices both. So the pad does not move:
+
+- **The background tracker owns the pad whenever the translator is wanted** (Windows, the switch on, notice accepted:
+  `notice.wanted(cfg)`; the kind, Xbox or PS4, from `notice.kind()`), window open or closed. The window only asks
+  (settings.json) and reads the tracker's words (`translator_state.json`). Opening or closing the window changes
+  nothing a game can see: no second pad, no gap.
+- **The tracker keeps reading the DualSense even while the window holds the lease** (Windows opens it shared), but
+  records nothing then: the window records the history (`Tracker.record`), so history is never written twice.
+- **Local mode, the fallback:** if no tracker can be started, or none answers for 10 s, the window plugs the pad in
+  itself (as before) and claims `translator_local.lock`; the tracker keeps its hands off while that lock is held by a
+  live process. Closing then asks: *Keep it running in the background / Close anyway / Keep the window open*.
+- **Hand-over, only from local mode to the tracker** (the one place two pads can exist, for a moment, and HidHide is
+  consistent): the window ensures a tracker, writes `translator_handover.json`, and keeps its own pad. The tracker
+  sees the request, plugs its pad in (it ignores the window's lock while the request is live) and says
+  `running + handover` in its state file; HidHide hiding waits. Only then the window unplugs its pad, undoes its
+  HidHide entries, releases its lock and clears the request, and the tracker, at its next look (≤1 s), hides. If the
+  tracker doesn't answer in 8 s the window keeps its pad, the request is withdrawn, and the window stays open with
+  a plain message. There is no tracker-to-window hand-over: when the window opens, the tracker keeps the pad.
+- **Stopping:** turn the switch off on the PS to Xbox page (the setting goes off; within ~1 s the tracker unplugs,
+  turns the motors off, gives the light bar back and withdraws its state; the window then re-sends its own output).
+  There is no tray or menu in the tracker. *Track in the background* off in Settings stops recording only; the
+  translator-only tracker carries on and the line says so. `control.stop(everything=True)` (uninstall, delete
+  everything) ends both. *Close anyway* switches the translator off (Windows), so the tracker doesn't bring it back.
+- **Start at login:** `control.start_for_translator()` registers the start-at-login entry without switching
+  background tracking on; `tracker.main` starts if `background_tracking or notice.wanted(cfg)`, and exits when
+  neither is wanted. A translator left on comes back after a sign-in only if the notice is accepted (v5) and the
+  setting is on.
+
+**Files** (data folder, `translator/shared.py`, all written whole and swapped in): `translator_state.json` (the
+tracker, ≥1 per second: running, kind, player, error, hidden, pending, hide_error, handover; fresh = < 4 s old by a live
+process with the same start time, so a reused pid doesn't pass), `translator_local.lock` (the window's own pad),
+`translator_handover.json` (the window asking the tracker to take over).
+
+**Rumble and light from the tracker** (`monitor/translate.py`, `DeviceOutput`): the same engine, so the same
+`RUMBLE_HZ` (30) limit, latest value wins, nothing sent when unchanged. Reports are built by the same planner as the
+window's (`protocol/output_report.plan_reports`: the motor-stop report that releases haptics, the light-bar claim once
+per connection), with `include_triggers=False`, so a rumble or colour report never switches off a trigger effect the
+window is playing. Bluetooth care, the same numbers as `tools/_bt_common.py`: no write when the controller has been
+silent 0.35 s, none for 2 s after a write took ≥ 0.5 s, and a "motors off" that couldn't go out is kept and sent when
+it can (and forced at shutdown). The tracker's read waits at most 15 ms while translating, so a controller gone quiet
+is let go of (neutral pad) within STALE_S and rumble is pumped on time.
+
+**HidHide.** The tracker hides and shows with the same `Cloak` (journalled, the owner's entries only). While it is
+translating it never "recovers" (its own journal is alive); a crash is undone at the next start of the tracker (first
+tick, even with the window open), of the window, or by the uninstaller. The tracker and the window run the same
+executable, so HidHide's allowed list covers both (the window still sees the DualSense): to be confirmed on Windows.
+
+**Traps → tests** (`tests/test_translator_background.py`, `…_background_ui.py`, `test_translator_close.py`): when it
+runs (accepted + on + Windows; an old notice doesn't count); kind and kind swap with never two pads; no driver:
+one log line, retry every 10 s; every report reaches the pad and nothing is recorded by the tracker; the window
+opening and closing around a translating tracker (same pad, `most == 1`); the DualSense dropping (neutral pad,
+reconnect carries on with the same pad, the game's colour comes back but never its old rumble); quiet controller →
+neutral; rumble flood ≤ RUMBLE_HZ + 3 per second; Bluetooth silent/slow-write/broken-write; stop and shutdown
+forced; HidHide on/off, crash recovery, hand-over ordering; state-file freshness, dead process, reused pid; a stale
+lock doesn't block; a Mac tracker is unchanged (no file, no engine); sign-in start only when accepted and on;
+`control.stop` with and without the translator; window modes (asks, hands over, times out, falls back after 10 s).
+
+**Cost.** Translator work per report on the Mac with a fake pad: ~10 µs (parse + build + pad update + pump) =
+0.25 % of a core at 250 Hz, bound in a test at 5 %. A resting controller costs the driver nothing (one update, not
+one per report). On Windows the driver calls add to that: the owner measures it with
+`tools/background_bench.py --tracker` (test plan step 9).
+
+**Words changed** (`NOTICE_VERSION` 4→5, so everyone reads it again): the notice's fourth point is now *After you close the
+window* (it keeps working until you turn it off; a background helper holds the pad; nothing is sent anywhere), replacing
+"Stays on this computer … runs only while DualHealth is open" (a fifth point no longer fits the 900×600 notice); the PS to Xbox page sub-lines
+(`XBOX_SUB`, `PS4_SUB`) and the FAQ entry say it keeps working after the window closes, until you turn it off; README
+and `docs/LIMITATIONS.md` say the same; the close dialog says what happens to the controller at the moment it matters.
+The new strings are not in the catalogs yet (one translation pass later): `tests/test_i18n_catalogs.py` fails until then.
+
+**Only Windows can answer:** that ViGEm removes a pad when its process is killed; the same-exe whitelist for
+HidHide; a real game or the check tool seeing the pad across window open/close; Bluetooth rumble under load from the
+tracker; start-at-login with only the translator on; the tracker's real CPU while a game runs.

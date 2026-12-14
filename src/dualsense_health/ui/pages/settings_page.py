@@ -362,7 +362,7 @@ class SettingsPage(QWidget):
             c.setSpacing(0)
             cols.addLayout(c, 1)
 
-        self.track = Switch(bool(control.running_pid()) or cfg["background_tracking"])
+        self.track = Switch(bool(cfg["background_tracking"]))  # (a tracker kept only for the translator isn't tracking)
         self.track_row = SettingRow(
             tr("Track in the background"),
             tr("Watches stick drift, button wear and battery while you play, even when the app is closed. "
@@ -730,6 +730,9 @@ class SettingsPage(QWidget):
         if not pid:
             # the switch already says "off": no second sentence for it (UX explore #26)
             self._set_track_status("" if not self.track.on else tr("Starting…"))
+            return
+        if not self.track.on:  # a tracker that is only keeping the translator going: say so, show no history figures
+            self._set_track_status(tr("Only the translator is running in the background."))
             return
         try:
             p = psutil.Process(pid)

@@ -42,7 +42,7 @@ def everything(store=None) -> WipeResult:
 
     res = WipeResult()
     try:
-        control.stop()
+        control.stop(everything=True)
         res.removed.append(tr("background tracking (and its start-at-login entry)"))
     except Exception:  # noqa: BLE001
         res.failed.append(tr("background tracking could not be stopped"))

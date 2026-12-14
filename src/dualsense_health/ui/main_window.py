@@ -39,7 +39,7 @@ from .about_sheet import AboutSheet
 from .ambient import AmbientStage
 from .brand import APP_NAME, BrandMark
 from .chrome_fade import ChromeFader
-from .design import FadeStack, RoundButton, fade_in
+from .design import FadeStack, RoundButton, ask_choice, fade_in
 from .hub import OTHER_PAD_TEXT, ControllerHub
 from .notice import NoticeBar, NoticeWatcher
 from .offline import OFFLINE_GRACE_MS, VEIL_WAIT_MS, OfflineVeil
@@ -911,8 +911,33 @@ class MainWindow(QMainWindow):
         theme.save_mode(mode)  # the settings write (fsync) after the visible change, not before it
 
     def closeEvent(self, event) -> None:  # noqa: N802
+        if not self._close_allowed():
+            event.ignore()  # "Keep the window open" (or Esc): nothing is closed, nothing is lost
+            return
         self.shutdown_once()
         super().closeEvent(event)
+
+    def _close_allowed(self) -> bool:
+        """The translator on means a game may be using the virtual controller: closing the window would take it
+        away, so ask first (item 18). Only for a person closing the window: quitting the app, Windows logging off
+        and the like go through shutdown_once() and never ask (nobody could answer)."""
+        from ..translator import notice
+
+        tr_ = getattr(self, "translator", None)
+        if getattr(self, "_shut_down", False) or tr_ is None or not tr_.close_needs_asking():
+            return True
+        choices = [notice.CLOSE_ANYWAY]
+        keep = tr_.can_keep_running()
+        if keep:
+            choices.insert(0, notice.CLOSE_KEEP)
+        answer = ask_choice(self, notice.CLOSE_TITLE, notice.CLOSE_TEXT_BACKGROUND if keep else notice.CLOSE_TEXT,
+                            choices, notice.CLOSE_STAY)
+        if answer is None:
+            return False
+        if keep and answer == 0:
+            return tr_.keep_running_after_close()
+        tr_.close_anyway()
+        return True
 
     def shutdown_once(self) -> None:
         """The app's tidy close, run once by whichever comes first: the window closing, app.quit() (aboutToQuit) or

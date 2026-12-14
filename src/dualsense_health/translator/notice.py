@@ -17,8 +17,9 @@ HIDE_DEFAULT = False  # opt-in (owner, 2026-12-14): HidHide is an extra you inst
 KIND_SETTING = "xbox_translator_kind"  # what games see: XBOX (default) or PLAYSTATION (a PS4 controller, §98)
 XBOX, PLAYSTATION = "xbox", "playstation"
 ACCEPTED = "xbox_translator_accepted"  # the NOTICE_VERSION last agreed to (0 = never)
-NOTICE_VERSION = 4  # 2: Steam games don't need it; HidHide is rarely needed (§90). 3: anti-cheat is your
-# own choice; HidHide is turned on from the PS to Xbox page (owner, 2026-12-14). 4: it can be a PS4 controller (§98)
+NOTICE_VERSION = 5  # 2: Steam games don't need it; HidHide is rarely needed (§90). 3: anti-cheat is your
+# own choice; HidHide is turned on from the PS to Xbox page (owner, 2026-12-14). 4: it can be a PS4 controller (§98).
+# 5: it keeps working after the window closes, until it is turned off (§99, item 18)
 
 TITLE = tr("Controller translator")
 LEAD = tr("Some games don't understand the DualSense. While this is on, they see an Xbox or PS4 controller, and "
@@ -34,8 +35,9 @@ POINTS = (
     (tr("If a game shows two controllers"),
      tr("Most games see only the translated one. If one shows both, install HidHide, then turn on \"Hide the "
         "DualSense from games\" on the PS to Xbox page.")),
-    (tr("Stays on this computer"),
-     tr("Nothing is sent anywhere. It runs only while DualHealth is open.")),
+    (tr("After you close the window"),
+     tr("It keeps working, until you turn it off here. A small background helper holds the virtual controller and "
+        "starts with Windows while this is on. Nothing is sent anywhere.")),
 )
 AGREE = tr("Turn it on")
 CANCEL = tr("Not now")
@@ -56,6 +58,17 @@ HIDE_WAITING = tr("Hides the DualSense from games while the translator is on.")
 HIDE_ON = tr("Games see one controller: the DualSense is hidden from them until you switch off.")
 HIDE_REPLUG = tr("To finish setting up HidHide, unplug and replug the controller (or restart the PC).")
 HIDE_BLOCKED_US = tr("HidHide didn't work with DualHealth here, so nothing is hidden. Most games don't need it.")
+
+
+# Closing the window while the translator is on (owner, 2026-12-14, item 18): ask first, in plain words.
+CLOSE_TITLE = tr("Your game will lose its controller.")
+CLOSE_TEXT = tr("The translator is on. If you close the window now, it stops, and a game that is using it is left "
+                "without a controller.")
+CLOSE_TEXT_BACKGROUND = tr("The translator is on. Keep it running in the background and the game keeps its "
+                           "controller after the window closes, until you turn it off here.")
+CLOSE_KEEP = tr("Keep it running in the background")
+CLOSE_ANYWAY = tr("Close anyway")
+CLOSE_STAY = tr("Keep the window open")
 
 
 # What the translator needs, shown on the notice with what's already on this PC. DualHealth installs neither: the
@@ -100,6 +113,23 @@ def accepted(cfg: dict | None = None) -> bool:
         return False
 
 
+def background_supported() -> bool:
+    """The translator exists on Windows only (ViGEmBus), so the background tracker runs it there and nowhere else."""
+    return sys.platform == "win32"
+
+
+def wanted(cfg: dict | None = None) -> bool:
+    """Should the translator be running right now, whichever process runs it: the switch is on, the notice was
+    accepted, and this is Windows. Everything that runs it after the window closes asks this one question."""
+    if not background_supported():
+        return False
+    if cfg is None:
+        from ..monitor import settings
+
+        cfg = settings.load()
+    return bool(cfg.get(SETTING)) and accepted(cfg)
+
+
 def hide_wanted(cfg: dict | None = None) -> bool:
     """Whether the person turned on hiding the DualSense from games (off until they do)."""
     from ..monitor import settings
@@ -138,5 +168,5 @@ def status(running: bool = False, player: int | None = None, kind_: str = XBOX) 
 
 
 __all__ = ["ACCEPTED", "KIND_SETTING", "NEEDS", "NOTICE_VERSION", "PLAYSTATION", "POINTS", "SETTING", "XBOX",
-           "accept", "accepted", "kind", "ready",
+           "accept", "accepted", "background_supported", "kind", "ready", "wanted",
            "requirements", "status"]
