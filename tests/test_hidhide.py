@@ -310,7 +310,7 @@ def test_without_hidhide_the_line_says_what_is_missing(monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
     tr = AppTranslator(_qt_hub())
     assert tr.hide_status() == ("not_installed", notice.HIDE_NOT_INSTALLED)
-    assert "doesn't install drivers" in notice.HIDE_NOT_INSTALLED
+    assert "optional" in notice.HIDE_NOT_INSTALLED  # calm: most games never need it (§90)
 
 
 # ------------------------------------------------------------------------------------------ tracker and uninstaller
@@ -399,4 +399,4 @@ def test_if_hidhide_hides_it_from_dualhealth_too_everything_is_taken_back(app_tr
     assert ok and tr.engine.running  # the translator itself keeps working
     assert s.black == [] and s.white == [] and s.active_ is False
     st, words = tr.hide_status()
-    assert st == "error" and "Nothing hidden" in words
+    assert st == "error" and "nothing is hidden" in words

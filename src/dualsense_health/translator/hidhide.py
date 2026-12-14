@@ -8,7 +8,7 @@ isn't taken back keeps the controller hidden from games, even after a restart. S
 - only entries DualHealth added are ever removed; the user's own HidHide setup is never touched;
 - before changing anything, what is about to be added is written to a journal (data folder); undoing replays it;
 - `recover()` undoes a journal left by a process that is gone (a crash): the app runs it at start, the background
-  tracker every few seconds, the uninstaller always;
+  tracker every second, the uninstaller always;
 - if the driver has the newer *session* hide list (entries the driver drops itself when the process ends, however it
   ends), that is used instead and nothing persistent is written.
 
@@ -17,6 +17,7 @@ DualHealth's own program is put on HidHide's allowed list first, so the app keep
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import sys
@@ -78,9 +79,9 @@ def dualsense_ids() -> list[str]:
     return ids
 
 
-def nt_path(path: str) -> str | None:
-    """The file's final path as the kernel names it (\\Device\\HarddiskVolume4\\…), with every junction and link
-    resolved. None if Windows can't say."""
+@functools.cache
+def _kernel32():
+    """kernel32 with the signatures used here, set up once."""
     import ctypes
     from ctypes import wintypes
 
@@ -88,9 +89,23 @@ def nt_path(path: str) -> str | None:
     k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
                                 wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
     k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
     k32.GetFinalPathNameByHandleW.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
     k32.GetFinalPathNameByHandleW.restype = wintypes.DWORD
-    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.QueryDosDeviceW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+    k32.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                                    ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+    k32.DeviceIoControl.restype = wintypes.BOOL
+    return k32
+
+
+def nt_path(path: str) -> str | None:
+    """The file's final path as the kernel names it (\\Device\\HarddiskVolume4\\…), with every junction and link
+    resolved. None if Windows can't say."""
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = _kernel32()
     h = k32.CreateFileW(path, 0, 7, None, 3, 0x02000000, None)  # no access, share all, OPEN_EXISTING, BACKUP_SEMANTICS
     if h in (None, wintypes.HANDLE(-1).value):
         return None
@@ -102,6 +117,7 @@ def nt_path(path: str) -> str | None:
         k32.CloseHandle(h)
 
 
+@functools.cache
 def own_image() -> str:
     """This process's program as HidHide matches it: the full image name with the volume's device path
     (\\Device\\HarddiskVolume3\\…\\python.exe), the file the process really runs (not a venv launcher), with
@@ -109,9 +125,8 @@ def own_image() -> str:
     cpython-3.12.16-…), the name the program sees itself by; HidHide checks the real one, so the unresolved name
     hid the controller from DualHealth itself."""
     import ctypes
-    from ctypes import wintypes
 
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32 = _kernel32()
     buf = ctypes.create_unicode_buffer(32768)
     n = k32.GetModuleFileNameW(None, buf, len(buf))
     path = buf.value[:n] if n else sys.executable
@@ -121,7 +136,6 @@ def own_image() -> str:
     drive, rest = os.path.splitdrive(path)
     if drive and len(drive) == 2:
         target = ctypes.create_unicode_buffer(1024)
-        k32.QueryDosDeviceW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
         if k32.QueryDosDeviceW(drive, target, len(target)):
             return target.value + rest
     return path
@@ -211,16 +225,7 @@ class Driver:
         from ctypes import wintypes
 
         self._ct, self._wt = ctypes, wintypes
-        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
-                                    wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
-        k32.CreateFileW.restype = wintypes.HANDLE
-        k32.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
-                                        ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
-                                        ctypes.c_void_p]
-        k32.DeviceIoControl.restype = wintypes.BOOL
-        k32.CloseHandle.argtypes = [wintypes.HANDLE]
-        self._k32 = k32
+        self._k32 = _kernel32()
         self._h = None
 
     def __enter__(self) -> Driver:
@@ -324,9 +329,10 @@ class Cloak:
     # ---- journal
     def _read(self) -> dict | None:
         try:
-            return json.loads(self.journal_path.read_text(encoding="utf-8"))
+            j = json.loads(self.journal_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
+        return j if isinstance(j, dict) else None  # a damaged journal is no journal (audit: it crashed switch-off)
 
     def _write(self, j: dict) -> None:
         self.journal_path.parent.mkdir(parents=True, exist_ok=True)
@@ -353,7 +359,8 @@ class Cloak:
             session = d.add_session(ids) if (self.session or not self.hidden) else False
             add_white = [] if _has(white, image) else [image]
             add_black = [] if session else [i for i in ids if not _has(black, i)]
-            j = self._read() or {**self._me(), "black": [], "white": [], "activated": False}
+            j = self._read() or {"black": [], "white": [], "activated": False}
+            j.update(self._me())  # an old journal kept from a failed recovery is ours now
             j["white"] = sorted(set(j["white"]) | set(add_white))
             j["black"] = sorted(set(j["black"]) | set(add_black))
             j["activated"] = j["activated"] or not active
@@ -417,8 +424,8 @@ def undo(driver, j: dict) -> None:
         keep_w = [w for w in white if not _has(j.get("white", []), w)]
         if len(keep_w) != len(white):
             d.set_whitelist(keep_w)
-        if j.get("activated") and d.active() and not keep:
-            d.set_active(False)
+        if j.get("activated") and d.active():  # it was off before DualHealth: off again, even with the
+            d.set_active(False)  # person's own entries left (they were inactive, so they must stay inactive)
 
 
 def recover_quietly(data: Path | None = None) -> bool:

@@ -30,7 +30,7 @@ def test_steam_library_game_xinput_only_points_to_steam_input(tmp_path):
     root = lay(tmp_path / "steamapps" / "common" / "Some Game", {
         "x64/Game.exe": build_pe(XI), "x64/steam_api64.dll": build_pe(K32, dll=True)})
     rep = gs.scan(root)
-    assert rep.verdict == "xinput" and "Steam Input is the easy route" in rep.tip
+    assert rep.verdict == "xinput" and "Steam Input (on by default)" in rep.tip
 
 
 def test_steam_game_found_by_appid_file_alone(tmp_path):

@@ -16,6 +16,7 @@ several programs, so the verdict is "likely", with the evidence shown. Read-only
 
 from __future__ import annotations
 
+import importlib.util
 import mmap
 import re
 import subprocess
@@ -39,6 +40,20 @@ MARKERS = {  # text inside binaries
     b"Windows.Gaming.Input": "wgi", b"GameInputCreate": "gameinput",
     b"GCExtendedGamepad": "gcframework", b"GCController": "gcframework",
 }
+# Files that ship inside games but aren't the game's controller code (found on the owner's real games, §90): the
+# Steamworks SDK names the DualSense and Steam Input in *every* Steam game; built-in browsers use controller APIs for
+# web pages; anti-cheat, crash reporters and online SDKs aren't the game. Only "is it a Steam game" is taken from them.
+NOT_THE_GAME = {
+    "steam_api.dll", "steam_api64.dll", "libsteam_api.dylib", "libsteam_api.so", "steamworks.net.dll",
+    "steamworks_x64.dll", "steamworks.dll",
+    "com.rlabrecque.steamworks.net.dll", "facepunch.steamworks.win64.dll", "facepunch.steamworks.win32.dll",
+    "libcef.dll", "awesomium.dll", "cefsharp.dll", "cefsharp.core.dll", "cefsharp.core.runtime.dll",
+    "eossdk-win64-shipping.dll", "eossdk-win32-shipping.dll", "unitycrashhandler64.exe", "unitycrashhandler32.exe",
+    "crashreportclient.exe", "crashpad_handler.exe", "start_protected_game.exe", "easyanticheat_eos_setup.exe",
+    "easyanticheat_setup.exe",
+}
+NOT_THE_GAME_DIRS = {"easyanticheat", "battleye", "_commonredist", "redist", "redistributables", "directx"}
+SEALED_MIN_BYTES = 8 * 1024 * 1024  # a main program this big that can't be read is encrypted (store copy protection)
 _SDL_VERSION = re.compile(rb"SDL[_ ]?(?:version|Version)?[^0-9]{0,8}(2\.\d{1,2}\.\d{1,2}|3\.\d{1,2}\.\d{1,2})")
 
 
@@ -53,10 +68,14 @@ class Report:
     files_scanned: int = 0
     found: set[str] = field(default_factory=set)
     sdl_version: tuple[int, ...] | None = None
+    translator: str = ""  # Windows: needed | not_needed | optional | unknown (see _advice)
+    hidhide: str = ""  # Windows: not_needed | if_translator_on | maybe | needed | unknown
+    advice: str = ""  # Windows: the two answers in words
 
     def to_dict(self) -> dict:
         return {"path": self.path, "verdict": self.verdict, "title": self.title, "detail": self.detail,
-                "tip": self.tip, "evidence": self.evidence, "files_scanned": self.files_scanned}
+                "tip": self.tip, "evidence": self.evidence, "files_scanned": self.files_scanned,
+                "translator": self.translator, "hidhide": self.hidhide, "advice": self.advice}
 
 
 # ------------------------------------------------------------------------------------------------ collect
@@ -78,6 +97,16 @@ def _binaries(root: Path) -> list[Path]:
                 continue  # a framework's headers and resources aren't programs
             out.append(p)
     return out
+
+
+def _size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
+_HAVE_PEFILE = importlib.util.find_spec("pefile") is not None  # without importing it
 
 
 def _pe_imports(path: Path) -> set[str] | None:
@@ -175,6 +204,8 @@ def scan(path: str | Path) -> Report:
     parts = [x.lower() for x in root.parts]
     if "steamapps" in parts or (root.is_dir() and (root / "steam_appid.txt").exists()):
         rep.found.add("steam_game")
+    if "xboxgames" in parts or "windowsapps" in parts or (root.is_dir() and (root / "MicrosoftGame.Config").exists()):
+        rep.found.add("xbox_app")
     if not root.exists():
         rep.title, rep.detail = "Not found", "That file or folder doesn't exist."
         return rep
@@ -194,6 +225,9 @@ def scan(path: str | Path) -> Report:
             rep.evidence.append(f"bundles {f.name} (PlayStation's own controller library)")
         if name in ("steam_api.dll", "steam_api64.dll", "libsteam_api.dylib", "libsteam_api.so"):
             rep.found.add("steam_game")
+        inside = f.parent.relative_to(root).parts if root.is_dir() else ()  # folders above the game don't count
+        if name in NOT_THE_GAME or NOT_THE_GAME_DIRS & {x.lower() for x in inside}:
+            continue
         if name == "unity.inputsystem.dll":  # Unity's newer Input System has a DualSense layout
             rep.found.add("unity_input")
             rep.evidence.append("uses Unity's Input System (knows the DualSense)")
@@ -201,6 +235,10 @@ def scan(path: str | Path) -> Report:
             rep.found.add("rewired")
             rep.evidence.append("uses Rewired (supports PlayStation controllers)")
         imports = _pe_imports(f)
+        if (imports is None and f.suffix.lower() == ".exe" and _HAVE_PEFILE and _size(f) >= SEALED_MIN_BYTES
+                and not major):
+            rep.found.add("sealed")
+            rep.evidence.append(f"{f.name} is encrypted (store copy protection): its controller code can't be read")
         if imports:
             if imports & XINPUT_DLLS:
                 rep.found.add("xinput")
@@ -272,9 +310,10 @@ def _verdict(rep: Report) -> None:
         rep.verdict, rep.title = "xinput", "Xbox controllers only"
         rep.detail = ("It speaks the Xbox controller language (XInput), which a DualSense doesn't speak by itself"
                       + (" (it ships an SDL too old to know the DualSense)." if old_sdl else "."))
-        rep.tip = ("On Windows, turn on DualHealth's Xbox translator (Settings): it works for any game, from Steam "
-                   "or not. Or launch it from Steam with Steam Input on for PlayStation controllers, or run "
-                   "DSX/DS4Windows. Expect Xbox button prompts.")
+        rep.tip = ("Start it from Steam: Steam Input (on by default) turns the DualSense into an Xbox controller "
+                   "for it. Expect Xbox button prompts." if "steam_game" in f else
+                   "On Windows, turn on DualHealth's Xbox translator (Settings), or use DSX or DS4Windows. Expect "
+                   "Xbox button prompts.")
     elif old_sdl:
         v = ".".join(map(str, rep.sdl_version))
         rep.verdict, rep.title = "dinput", "Generic controllers: buttons may be mixed up"
@@ -290,8 +329,65 @@ def _verdict(rep: Report) -> None:
         rep.detail = ("Nothing in these files reads a controller. It may load it at runtime, live in another "
                       "folder, or be keyboard-and-mouse only.")
         rep.tip = "Check the game's store page for 'Controller support', or try it through Steam Input."
-    if "steam_game" in f and rep.verdict in ("xinput", "dinput", "unknown"):
+    if "sealed" in f and rep.verdict in ("xinput", "dinput", "unknown"):  # judged from helper files only
+        rep.verdict, rep.title = "unknown", "Can't read the game's program"
+        rep.detail = ("Its main program is encrypted (store copy protection), so its files can't say how it reads "
+                      "controllers.")
+        rep.tip = ("Xbox app games are made for Xbox controllers; many also accept a DualSense (through Microsoft "
+                   "GameInput). Try it without the translator first." if "xbox_app" in f else
+                   "Try it with the controller connected; if the DualSense is ignored, Steam Input or a translator "
+                   "will help.")
+    if "steam_game" in f and rep.verdict in ("dinput", "unknown"):
         rep.tip += " It's a Steam game, so Steam Input is the easy route."
+    _advice(rep, old_sdl)
+
+
+# The Xbox translator and HidHide, per game (§89, measured). The translator is for games that only read Xbox
+# controllers. HidHide only matters when something reads the DualSense *as well* as the translator's Xbox pad: the
+# game itself (native, SDL, DirectInput) or Steam Input. An Xbox-only game can't see the DualSense, so it never
+# needs HidHide. Windows only: the Mac has no translator.
+ADVICE = {
+    "xinput": ("needed", "not_needed",
+               "Xbox translator: needed, because this game only understands Xbox controllers. HidHide: not needed."),
+    "native": ("not_needed", "if_translator_on",
+               "Xbox translator: not needed, this game already understands the DualSense. HidHide: not needed."),
+    "steam": ("not_needed", "if_translator_on",
+              "Xbox translator: not needed, Steam Input already handles the DualSense. HidHide: not needed."),
+    "dinput": ("optional", "maybe",
+               "Xbox translator: optional, it fixes mixed-up buttons. HidHide: only if the game then shows two "
+               "controllers."),
+    "unknown": ("unknown", "unknown",
+                "Xbox translator: maybe. The files can't tell: if the game ignores the DualSense, try it. HidHide: "
+                "only if the game then shows two controllers."),
+}
+
+
+# Said whenever HidHide might matter: reading files can't prove a game sees two controllers (owner, 2026-12-14), so
+# the scan never claims HidHide is *needed*; "maybe" at most, with this caveat.
+HIDHIDE_CAVEAT = "That's rare, and this check can't be sure."
+
+
+def _advice(rep: Report, old_sdl: bool = False) -> None:
+    if sys.platform != "win32" or not rep.files_scanned:
+        return
+    rep.translator, rep.hidhide, rep.advice = ADVICE.get(rep.verdict, ADVICE["unknown"])
+    _xinput_details(rep, old_sdl)
+    if rep.hidhide in ("maybe", "unknown"):
+        rep.advice += " " + HIDHIDE_CAVEAT
+
+
+def _xinput_details(rep: Report, old_sdl: bool) -> None:
+    if rep.verdict != "xinput":
+        return
+    if "dinput" in rep.found or old_sdl:  # it may also see the DualSense as a generic controller
+        rep.hidhide = "maybe"
+        rep.advice = ("Xbox translator: needed, because this game only understands Xbox controllers. HidHide: "
+                      "only if the game shows two controllers.")
+    if "steam_game" in rep.found:  # Steam Input (on by default for PlayStation pads) already translates it (owner)
+        rep.translator, rep.hidhide = "not_needed", "if_translator_on"
+        rep.advice = ("Xbox translator: not needed from Steam, Steam Input already does it. Only outside Steam (or "
+                      "with Steam Input off) does it need the translator. Don't use both: that gives two "
+                      "controllers. HidHide: not needed.")
 
 
 def main(argv: list[str] | None = None) -> None:

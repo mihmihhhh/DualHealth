@@ -4189,3 +4189,100 @@ folder. The "outside program" was a separate PowerShell process opening the Dual
 - So HidHide is **optional but recommended**, and the notice can say exactly that. Real games (Forza Horizon 6
   from the Xbox app, Street Fighter 6 with Steam Input off) are still to confirm it.
 - **Mac: none of this applies.** There's no translator there; Mac games read the DualSense natively.
+
+## 90. "Does this game need the translator, or HidHide?" in the Games check (owner, 2026-12-14)
+
+The owner's framing: DualHealth's tracker, history and calibrations never need HidHide. HidHide is only about the
+Xbox translator, and the translator is only for games that don't understand a PlayStation controller. Steam Input
+games, SDL games and native PlayStation games don't need it at all.
+
+- **What the Games check now adds** (Windows only, a third paragraph under the verdict; `Report.translator`,
+  `.hidhide`, `.advice`):
+  - **Xbox-only (XInput) games**, the "pirated copy" case: translator needed, HidHide not needed. The game can't
+    see the DualSense (measured in §89).
+    - If it also uses DirectInput or an old SDL: HidHide "maybe".
+    - If it's a Steam game: translator **not needed**, because Steam Input (on by default for PlayStation pads)
+      already translates it. The owner caught this with eFootball. Using both gives two Xbox controllers.
+  - **Native, SDL and Steam Input games:** translator not needed. HidHide only matters if someone turns the
+    translator on anyway (for Xbox prompts, say).
+  - **DirectInput-only games:** translator optional, and HidHide needed with it.
+  - **Can't tell:** try the translator if the DualSense is ignored; use HidHide only if presses count twice.
+- **Traps found on the owner's real games** (the scanner was wrong before this; fixed, tests in
+  `tests/test_game_translator_advice.py`, 30 of which fail on the old scanner):
+  - The Steamworks SDK (`steam_api*.dll`, Steamworks.NET, Facepunch, GameMaker's `Steamworks_x64.dll`) names the
+    DualSense and Steam Input in every Steam game. eFootball and Gekishin Squadra read "native" because of it. These
+    files are now only used to tell that it's a Steam game.
+  - Built-in browsers (libcef, Awesomium in Garry's Mod) use controller APIs for web pages. Anti-cheat,
+    redistributable and crash-reporter files aren't the game either. All are skipped.
+  - Forza Horizon 6 (Xbox app): `forzahorizon6.exe` is encrypted, so the old verdict came from a small helper DLL
+    using DirectInput: "HidHide needed", which was wrong. An unreadable main program over 8 MB now gives "Can't read
+    the game's program" (with an Xbox-app tip), unless there's strong evidence such as a bundled SDL3.
+- **The owner's games now:**
+  - eFootball: Xbox-only, but from Steam, so translator not needed (Steam Input does it).
+  - Castle Crashers, Gekishin Squadra, Garry's Mod: Steam Input.
+  - Stardew Valley, Electoral Carnage, How Many Dudes?: native.
+  - Elden Ring: native (`eldenring.exe` calls PlayStation's pad library).
+  - Street Fighter 6: native (`StreetFighter6.exe` names the DualSense).
+  - Forza Horizon 6: can't tell. A real test will settle it.
+- So HidHide is a niche extra: its honest use is "the translator is on for a game that can also see the DualSense".
+
+## 91. Audit: wording made plain and consistent with what we measured (2026-12-14)
+
+The owner's conclusion: HidHide is for very specific cases. Most games work with the translator alone, or don't need
+a translator at all (Steam Input, native PlayStation support). Wording is UI, so it must be simple.
+- **Notice (NOTICE_VERSION 2, so it's shown again once):**
+  - The lead now says Steam games don't need the translator.
+  - The point "One controller, not two" became **"If a game shows two controllers"**: most games see only the Xbox
+    one, and the optional HidHide is for the few that also see the DualSense.
+  - The HidHide needs line now reads "Optional, rarely needed".
+  - The anti-cheat point is unchanged here; the Mac branch has the owner's "not tested yet" version.
+- **Status lines are calm** (no "may see two controllers" alarm when HidHide is missing), the replug line is plain,
+  and the jargon is gone ("would have hidden the DualSense from DualHealth too").
+- **Games check:** the xinput tip and the advice contradicted each other. The tip said "turn on the translator, from
+  Steam or not" while the advice said Steam doesn't need it. Now a Steam game's tip says Steam Input (on by default),
+  and a non-Steam game's tip names the translator. The advice is one short line per game.
+- **New traps** (all fail on the old wording):
+  - the tip and the advice never contradict;
+  - no jargon (XInput, DirectInput, SDL, DLL, driver…) in anything a person reads about the translator;
+  - every line stays short; HidHide is never presented as needed;
+  - **no notice text is cut off** at 1280 × 820 or 1280 × 720.
+- **Found by a screenshot, not a test:** the longer HidHide point was clipped at 1280 × 720. It's shortened now, and
+  the clipping test proves it catches the long version.
+
+## 92. Final audit of the translator work (2026-12-14)
+
+An independent read of all ~1,600 lines found real bugs; each is fixed with a trap in `tests/test_audit_fixes.py`
+(11 fail on the old code):
+1. **The person's own HidHide setup:** if they had entries with hiding *off*, switching on turned hiding on, and
+   switching off left it on, so their devices stayed hidden from every program. Now hiding goes back off if
+   DualHealth turned it on.
+2. **The game's "stop rumbling" could be lost:** it arrived between pump reading and clearing the request, so the
+   DualSense kept rumbling. The read and clear now happen under one lock.
+3. **A held button could stay released after a freeze:** the "last sent" state was updated outside the pad's lock
+   while two threads updated the pad. Compare, send and remember now happen under one lock.
+4. **A damaged journal crashed the window,** at start and at switch-off. A journal that isn't a proper record now
+   counts as no journal, and recovery at start catches everything.
+5. **An old journal kept a dead app's pid;** the running app now takes it over.
+6. **Removing a listener mutated the list the reader thread was walking.** The hub now has copy-on-write
+   `add_listener`/`remove_listener` (the Buttons page's bounce check used the same pattern). The first version of
+   the fix compared with `is`, which never matches a bound method; a test caught it, and it now compares with `==`.
+7. **The Games check skipped folders above the game:** a library under `…\Redist\…` scanned as empty. Only folders
+   inside the game count now.
+- **Polish:**
+  - one cached kernel32 set-up instead of three;
+  - `own_image()` cached;
+  - `pefile` presence checked without importing it;
+  - outdated comments fixed (timer 15 ms, Settings ▸ This app, the wrong settings comment).
+- **Weight:**
+  - With the translator off, the ViGEm library isn't loaded, its timer is off, and pefile isn't loaded.
+  - With it on: +0.6 % of one core and 5 µs per update (i5-12600K).
+  - The app is about 110 MB and starts in 2.4 s.
+  - The tracker is 17 MB and about 1 % of one core.
+- **Real driver rechecked after the refactor:** hide, show and recovery all behave as in §88, and the need check
+  as in §89.
+- **Windows support:**
+  - Windows 10 1809+ and Windows 11, 64-bit Intel/AMD: Qt 6 needs Windows 10 1809+, and ViGEmBus and HidHide need
+    10 or 11.
+  - Not Windows 7, 8 or 8.1: Python 3.12 and Qt 6 don't run there.
+  - Not 32-bit, and not ARM: the vendored ViGEmClient.dll is x64.
+  - Windows 11 isn't tested yet.

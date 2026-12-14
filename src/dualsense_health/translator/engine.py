@@ -6,12 +6,12 @@ Qt-free so it can be tested anywhere and run in the app or, later, the backgroun
     t.start()                                               # raises VigemError (plain words) if it can't
     hub.add_listener(t.feed)                                # every report, on the reader thread
     t.neutral()                                             # controller gone: let go of everything
-    t.pump()                                                # on a ~30 ms timer: stale check + the game's rumble
+    t.pump()                                                # on a 15 ms timer: stale check + the game's rumble
     t.stop()                                                # unplug the virtual pad, stop the rumble
 
 Safety rules:
 - A DualSense that disconnects must not leave a stick held or a button pressed in the game: `neutral()` (the app
-  calls it on disconnect) and a staleness check in `feed` callers' watchdog (`stale(now)`).
+  calls it on disconnect) and a staleness check on every `pump()` (`stale(now)`).
 - The game's rumble never outlives the translator: `stop()` sends motors off.
 - A game may ask for rumble hundreds of times a second; over Bluetooth that many output reports could jam the link
   (§§ on the 2026-12-12 freeze). The driver's thread only records the latest request; `pump()` sends it, at most
@@ -42,6 +42,7 @@ class Translator:
         self.rumble_sent = 0  # updates actually sent to the DualSense
         self.last_rumble = (0, 0)  # last value sent
         self._pending: tuple[int, int] | None = None
+        self._rumble_lock = threading.Lock()  # the driver's thread writes _pending, pump() takes it
         self._last_rumble_t = -1.0
         self._last_feed = 0.0
         self._neutral = True
@@ -97,21 +98,23 @@ class Translator:
     def _on_rumble(self, large: int, small: int) -> None:  # the driver's thread: record only, never send from here
         self.rumble_events += 1
         if self._pad is not None:
-            self._pending = xusb.rumble(large, small)
+            with self._rumble_lock:
+                self._pending = xusb.rumble(large, small)
 
     def pump(self, now: float | None = None) -> None:
         """Timer tick on the caller's thread: let go if stale, send the game's latest rumble (rate-limited)."""
         now = now if now is not None else time.monotonic()
         self.stale(now)
-        want = self._pending
-        if want is None or self._pad is None:
-            return
-        if want == self.last_rumble:
+        with self._rumble_lock:  # take it and clear it as one step: a newer request (often the game's "stop")
+            want = self._pending  # written between the two would otherwise be wiped (audit, 2026-12-14)
+            if want is None or self._pad is None:
+                return
+            if want == self.last_rumble:
+                self._pending = None
+                return
+            if now - self._last_rumble_t < 1.0 / RUMBLE_HZ:
+                return
             self._pending = None
-            return
-        if now - self._last_rumble_t < 1.0 / RUMBLE_HZ:
-            return
-        self._pending = None
         self._last_rumble_t = now
         self.last_rumble = want
         self.rumble_sent += 1

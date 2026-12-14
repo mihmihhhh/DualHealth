@@ -202,6 +202,9 @@ def app_translator():
         def add_listener(self, fn):
             self._listeners.append(fn)
 
+        def remove_listener(self, fn):
+            self._listeners = [f for f in self._listeners if f != fn]  # ==: a bound method is a new object each time
+
         def send(self, s):
             self.sent.append(s)
             self.output = s

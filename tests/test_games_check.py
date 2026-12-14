@@ -57,7 +57,7 @@ def test_verdicts(tmp_path, files, verdict):
 def test_xinput_game_on_steam_points_to_steam_input(tmp_path):
     rep = gs.scan(game(tmp_path, {"game.exe": build_pe({"xinput1_4.dll": ["XInputGetState"]}),
                                   "steam_api64.dll": build_pe(K32, dll=True)}))
-    assert rep.verdict == "xinput" and "Steam Input is the easy route" in rep.tip
+    assert rep.verdict == "xinput" and "Steam Input (on by default)" in rep.tip
 
 
 def test_sdl_own_strings_dont_count_as_the_game_naming_the_dualsense(tmp_path):
