@@ -77,20 +77,31 @@ def test_the_mac_bundle_carries_the_same_licences_as_windows():
 
 
 def test_the_spec_never_excludes_a_qt_module_the_app_imports():
-    excluded = set(re.findall(r'"(Qt\w+)"', SPEC[SPEC.index("UNUSED_QT"):SPEC.index("WEB_QT")]))
+    excluded = set(re.findall(r'"(Qt\w+)"', SPEC[SPEC.index("UNUSED_QT"):SPEC.index("EXCLUDES = ")]))
     used = set()
+    lite_used = set()  # what the files DualHealth Lite ships import (all but the two it leaves out)
+    bd = _bundle_data()
+    left_out = {m.replace("dualsense_health.", "").replace(".", "/") + ".py" for m in bd.LITE_PY_EXCLUDED}
     for f in PKG.rglob("*.py"):
-        used |= set(re.findall(r"PySide6\.(Qt\w+)", f.read_text(encoding="utf-8")))
+        found = set(re.findall(r"PySide6\.(Qt\w+)", f.read_text(encoding="utf-8")))
+        used |= found
+        if f.relative_to(PKG).as_posix() not in left_out:
+            lite_used |= found
     assert used and not (used & excluded), used & excluded
     assert {"QtWebEngineCore", "QtWebEngineWidgets", "QtWebChannel"} <= used  # the full version needs the viewer's Qt
-    web = set(re.findall(r'"(Qt\w+)"', SPEC[SPEC.index("WEB_QT"):SPEC.index("EXCLUDES = ")]))
+    web = set(bd.WEB_QT)
     assert {"QtWebEngineCore", "QtWebEngineWidgets", "QtWebChannel"} <= web  # what Lite drops
+    assert not (lite_used & web), lite_used & web  # Lite never imports a module its build leaves out
 
 
-def test_the_spec_has_a_lite_hook_that_the_full_build_does_not_trip():
-    assert 'os.environ.get("DSH_BUNDLE", "full")' in SPEC and "LITE_SKIPPED_DIRS" in SPEC
-    assert '("ui", "view3d", "web")' in SPEC and '("ui", "assets", "model")' in SPEC  # lite drops the viewer + model
-    assert "EXCLUDES += " in SPEC and "if LITE:" in SPEC
+def test_the_spec_has_a_lite_flavour_that_the_full_build_does_not_trip():
+    assert 'os.environ.get("DSH_BUNDLE", "full")' in SPEC and "LITE = FLAVOUR" in SPEC
+    assert "package_files(PKG, skip_suffixes=NATIVE_SKIP, lite=LITE)" in SPEC  # the viewer's files and the model: out
+    assert "EXCLUDES += qt_excludes(LITE)" in SPEC and "hidden_import_ok(n, LITE)" in SPEC
+    assert "edition_marker(" in SPEC  # the app learns its edition from the file the build wrote
+    bd = _bundle_data()
+    assert ("ui", "view3d", "web") in bd.LITE_SKIPPED_DIRS and ("ui", "assets", "model") in bd.LITE_SKIPPED_DIRS
+    assert 'BUNDLE_ID = "app.dualhealth.DualHealthLite" if LITE' in SPEC and 'APP_NAME = "DualHealth Lite" if LITE' in SPEC
 
 
 def test_pyobjc_is_bundled_on_the_mac_because_the_app_uses_it():
