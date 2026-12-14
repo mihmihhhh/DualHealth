@@ -9,7 +9,7 @@ import sys
 import time
 
 import psutil
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
@@ -23,6 +23,24 @@ from ..keys import key_text
 from .common import actions_bar, hint, label, prose_html
 
 ROW_PAD = 8  # px above and below a row: airy, but 12 rows still fit at 1280 × 820 (UX audit N-10)
+ROW_PAD_WIN = 5  # Windows has one more row (the Xbox translator): tighter keeps 1280 × 820 whole
+XBOX_SUB = "For games that only understand Xbox controllers. Only while this app is open."
+
+
+def _row_pad() -> int:
+    """The padding of a row. The Mac's Settings is as it was; on Windows the extra translator row (and its live line
+    when it is on) is paid for by rows 6 px tighter, group gaps of 16 and page margins of 8, so the page still fits
+    1280 × 820 without scrolling (N-10)."""
+    return ROW_PAD_WIN if sys.platform == "win32" else ROW_PAD
+
+
+def _gap() -> int:
+    """The space between two groups of a column, and above and below the page."""
+    return 16 if sys.platform == "win32" else 20
+
+
+def _margin() -> int:
+    return 8 if sys.platform == "win32" else 12
 CUE_LEGEND = "White: get ready  ·  Blue: do it  ·  Red: stop, hands off  ·  Green: done"
 STATUS_CLEAR_MS = 6000  # a one-off message fades away on its own (brief rule 4)
 
@@ -33,12 +51,12 @@ def _title(text: str) -> QLabel:
     return t
 
 
-def _html(text: str) -> str:
+def _html(text: str, line: int = 120) -> str:
     """Row text with a loose but not airy line height and no trailing paragraph gap. Qt measures the percentage
     against the font's full line box (about 1.45 × the size), so 150 % came out near double spacing at 12 px."""
     # font-size spelled out: the layout measures with the label's own font (13 px), not the 12 px the #faint style
     # paints, so every row came out about a line too tall
-    return prose_html(text, line=120, gap_px=0).replace('<p style="', '<p style="font-size:12px; ')
+    return prose_html(text, line=line, gap_px=0).replace('<p style="', '<p style="font-size:12px; ')
 
 
 class WrapLabel(QLabel):
@@ -149,7 +167,7 @@ class SettingRow(QWidget):
     def __init__(self, title: str, subtitle: str, switch: Switch) -> None:
         super().__init__()
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, ROW_PAD, 0, ROW_PAD)
+        lay.setContentsMargins(0, _row_pad(), 0, _row_pad())
         lay.setSpacing(16)
         self.text = QVBoxLayout()
         self.text.setSpacing(2)
@@ -193,7 +211,7 @@ class PlainRow(QWidget):
     def __init__(self, title: str, subtitle: str = "") -> None:
         super().__init__()
         self.outer = QVBoxLayout(self)
-        self.outer.setContentsMargins(0, ROW_PAD, 0, ROW_PAD)
+        self.outer.setContentsMargins(0, _row_pad(), 0, _row_pad())
         self.outer.setSpacing(6)
         self.top = QHBoxLayout()
         self.top.setSpacing(16)
@@ -314,7 +332,7 @@ class SettingsPage(QWidget):
         outer.addStretch(1)
         # two groups side by side: the single list of 12 rows scrolled at every size (UX audit N-10)
         cols = QHBoxLayout(wrap)
-        cols.setContentsMargins(0, 12, 0, 12)
+        cols.setContentsMargins(0, _margin(), 0, _margin())
         cols.setSpacing(64)
         left, right = QVBoxLayout(), QVBoxLayout()
         for c in (left, right):
@@ -344,7 +362,7 @@ class SettingsPage(QWidget):
         left.addWidget(_heading("Tracking"))
         left.addWidget(self.track_row)
         left.addWidget(self.notes_row)
-        left.addSpacing(20)
+        left.addSpacing(_gap())
         left.addWidget(_heading("This app"))
         left.addWidget(SettingRow("Intro", "The short opening titles and music when the app starts.", self.intro))
         left.addWidget(SettingRow("Use the controller here", "L1 / R1 change page, Options opens the page list, "
@@ -367,7 +385,7 @@ class SettingsPage(QWidget):
             self.volume.dim_with(key, switch)
         right.addWidget(self.sounds_row)
         right.addWidget(self.music_row)
-        right.addSpacing(20)
+        right.addSpacing(_gap())
         right.addWidget(_heading("You"))
         right.addWidget(self._controller_row())
         right.addWidget(self._data_row())
@@ -439,14 +457,17 @@ class SettingsPage(QWidget):
 
     # ------------------------------------------------------------------------------------------ Xbox translator
     def _xbox_row(self) -> QWidget:
-        """Xbox translator (§85). Its live line says what's on and what's missing in plain words, including whether
-        the DualSense is hidden from games (HidHide, §87: automatic when installed, so games see one controller)."""
+        """Xbox translator (§85). One row, one text line: the explanation while it is off, the live line (what is on,
+        what is missing, whether the DualSense is hidden from games: HidHide, §87) in its place when there is one, so
+        the row never grows a line of its own and Settings stays whole at 1280 × 820. Hovering the row says what PS
+        does on the virtual pad."""
+        from ..translator_sheet import PS_HINT
+
         self.xbox = Switch(False)
-        self.xbox_row = SettingRow("Xbox translator", "For games that only understand Xbox controllers. Only while "
-                                   "this app is open.", self.xbox)
-        self.xbox_status = _sub("")  # no reserved line: it only takes room when it has something to say
-        self.xbox_row.text.addWidget(self.xbox_status)
-        self.xbox_row.extra.append(self.xbox_status)
+        self.xbox_row = SettingRow("Xbox translator", XBOX_SUB, self.xbox)
+        self.xbox_sub = self.xbox_row.sub
+        self.xbox_row.setToolTip(PS_HINT)
+        self.xbox.setToolTip(PS_HINT)
         self.xbox.toggled.connect(self._on_xbox)
         return self.xbox_row  # follows the translator from the first showEvent (the window isn't there yet)
 
@@ -469,6 +490,15 @@ class SettingsPage(QWidget):
         tr.set_enabled(on)
         self._refresh_xbox()
 
+    @staticmethod
+    def _xbox_html(text: str, tone: str) -> str:
+        """The row's live line in a tone that reads on both themes: calm amber for a missing driver, a softened red
+        for an error (mixed toward the text colour so it keeps its contrast on white), the usual grey otherwise."""
+        body = _html(text, line=105)  # a touch tighter than the other rows: two lines of status stay compact
+        bad = mix(theme.BAD, theme.TEXT, 0.22 if theme.MODE == "light" else 0.0).name()
+        colour = {"watch": theme.WATCH, "bad": bad, "": ""}[tone]
+        return f'<span style="color:{colour};">{body}</span>' if colour else body
+
     def _refresh_xbox(self) -> None:
         tr = self._translator()
         if self.xbox is None or tr is None:
@@ -482,8 +512,17 @@ class SettingsPage(QWidget):
             line = words + (" " + hwords if running and hstate in ("hidden", "not_installed", "error") else "")
         else:
             line = ""
-        self.xbox_status.set_html(_html(line))
+        tone = ("bad" if "error" in (state, hstate) and (running or state == "error") else
+                "watch" if state == "no_driver" or (running and hstate == "not_installed") else "")
+        self.xbox_sub.setAccessibleDescription(line or XBOX_SUB)
+        self.xbox_sub.set_html(self._xbox_html(line or XBOX_SUB, tone if line else ""))
         self._fit_rows((self.wrap.width() - 64) // 2)
+
+    def changeEvent(self, e) -> None:  # noqa: N802
+        super().changeEvent(e)
+        if self.xbox is not None and e.type() in (QEvent.Type.StyleChange, QEvent.Type.PaletteChange,
+                                                  QEvent.Type.ApplicationPaletteChange):
+            QTimer.singleShot(0, self._refresh_xbox)  # the line's colours follow a light/dark switch
 
     def _controller_row(self) -> QWidget:
         """The registered controller (§23): model, name, purchase month; Edit reopens the registration sheet."""
