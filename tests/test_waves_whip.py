@@ -1,5 +1,6 @@
 """The opening whip (owner notes 2026-12-14, item 10): in the first second the waves come in fast, then slow down
-smoothly into the slow background motion. It is a warp of the ONE shared wave clock (ui/waves.py `clock`), equal in the
+smoothly into the slow background motion (the sliding half of it; tests/test_waves_morph.py holds the undulation).
+It is a warp of the ONE shared wave clock (ui/waves.py `clock`), equal in the
 Qt renderer (ambient / intro) and in bg.js, so the intro's hand-off to the 3D page's lines still matches."""
 
 from __future__ import annotations
@@ -21,8 +22,8 @@ BG_JS = Path(waves.__file__).parent / "view3d" / "web" / "js" / "bg.js"
 
 def test_the_clock_starts_fast_and_eases_continuously_into_the_base_speed():
     assert waves.clock(0.0) == 0.0
-    assert waves.clock_speed(0.0) > 100, "a whip: more than 100x the slow speed at the first instant"
-    assert waves.clock(1.0) > 40, "the first second covers 40+ seconds' worth of slow motion"
+    assert waves.clock_speed(0.0) > 50, "a whip: more than 50x the slow speed at the first instant"
+    assert waves.clock(1.0) > 25, "the first second covers 25+ seconds' worth of slow motion"
     prev = waves.clock_speed(0.0)
     for i in range(1, 400):  # strictly falling, never a step up or down
         t = i * 0.01

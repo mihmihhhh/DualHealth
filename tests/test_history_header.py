@@ -34,25 +34,23 @@ def plug_in(page):
 
 
 @pytest.mark.parametrize("size", [(1280, 820), (900, 600)])
-def test_export_is_top_right_above_the_scrolling_page_and_never_scrolls_away(app, page_for, store, size):
+def test_export_sits_on_the_chips_row_at_the_right(app, page_for, store, size):
+    """Owner, 2026-12-14: Export is level with 7 days / 30 days / All time, at the right end of that row, lined up
+    with the charts' right edge."""
     seeded(store)
     page = loaded(app, page_for, store, size)
-    btn = page.export_btn
+    btn, chips = page.export_btn, page.switch
     assert btn.isVisible() and btn.isEnabled()
-    assert not page.content.isAncestorOf(btn)  # not inside the scroll area: it cannot scroll out of reach
-    at = btn.mapTo(page, QPoint(0, 0))
-    assert at.y() < 70  # the top of the page
-    right_edge = at.x() + btn.width()
+    b_mid = btn.mapTo(page, QPoint(0, btn.height() // 2)).y()
+    c_mid = chips.mapTo(page, QPoint(0, chips.height() // 2)).y()
+    assert abs(b_mid - c_mid) <= 2  # the same level as the chips
+    right_edge = btn.mapTo(page, QPoint(0, 0)).x() + btn.width()
     col = page.usage  # the right-hand column's charts: Export lines up with their right edge
     assert right_edge == pytest.approx(col.mapTo(page, QPoint(0, 0)).x() + col.width(), abs=2)
-    assert at.x() > page.width() / 2  # on the right-hand half
-    bar = page.content.verticalScrollBar()
-    bar.setValue(bar.maximum())  # scrolled all the way down: it has not moved
-    app.processEvents()
-    assert btn.mapTo(page, QPoint(0, 0)) == at and btn.isVisible()
+    assert btn.mapTo(page, QPoint(0, 0)).x() > chips.mapTo(page, QPoint(0, 0)).x() + chips.width()
 
 
-def test_export_still_works_from_the_header(app, page_for, store, monkeypatch, tmp_path):
+def test_export_still_works_from_the_chips_row(app, page_for, store, monkeypatch, tmp_path):
     seeded(store)
     page = loaded(app, page_for, store)
     target = tmp_path / "out.html"
@@ -94,14 +92,15 @@ def test_plugged_in_with_a_mild_finding_it_says_playable_and_with_a_bad_one_it_d
     assert "may affect play" in page.conclusion.text.text()
 
 
-def test_the_line_wraps_inside_the_header_and_leaves_room_for_export(app, page_for, store):
+def test_the_line_wraps_inside_the_header_and_never_overlaps_export(app, page_for, store):
     seeded(store)
     page = loaded(app, page_for, store, (900, 600))
     plug_in(page)
     c, btn = page.conclusion, page.export_btn
     assert c.isVisible()
     left = c.mapTo(page, QPoint(0, 0)).x()
-    assert left + c.text.width() <= btn.mapTo(page, QPoint(0, 0)).x()  # never under the Export button
+    assert left + c.text.width() <= page.width()  # inside the page
+    assert c.mapTo(page, QPoint(0, c.height())).y() <= btn.mapTo(page, QPoint(0, 0)).y()  # above the chips' row
     assert c.text.height() >= c.text.fontMetrics().height()
 
 

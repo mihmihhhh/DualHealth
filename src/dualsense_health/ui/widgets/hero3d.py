@@ -37,6 +37,10 @@ from .glyphs import OrbitView
 from .lightbar_row import LightBarRow
 from .lightbar_row import bus as lightbar_bus
 
+# the five player lights as the PlayStation shows them per player (bit 0 = the leftmost light)
+PLAYER_PATTERNS = ((mark("Off"), 0b00000), (mark("Player 1"), 0b00100), (mark("Player 2"), 0b01010),
+                   (mark("Player 3"), 0b10101), (mark("Player 4"), 0b11011), (mark("All five"), 0b11111))
+
 COLOURWAY_DIR = Path(__file__).resolve().parents[1] / "view3d" / "web" / "colourways"
 DEFAULT_COLOURWAY = "white"
 CREATE_DELAY_MS = 450  # after the Overview first shows: the window has painted and the opening bloom has started
@@ -284,6 +288,8 @@ class ViewControls(QWidget):
     light_opened = Signal()  # the light list opened (the first-use hint has done its job)
     tilt_toggled = Signal(bool)  # the tilt switch: the 3D controller leans with the real one (off by default)
     bar_picked = Signal(str)  # a light-bar choice (lights.palette key)
+    leds_picked = Signal(int)  # the five player lights (a 5-bit mask, Sony's player patterns)
+    mute_picked = Signal(int)  # the mute light: 0 off, 1 on
     HEIGHT = 36
     GAP = 8
     CHEVRON_W = 30
@@ -500,6 +506,21 @@ class ViewControls(QWidget):
         action = QWidgetAction(menu)
         action.setDefaultWidget(row)
         menu.addAction(action)
+        # the controller's other lights, in the same menu (owner, 2026-12-14): the player lights and the mute light
+        menu.addSeparator()
+        leds_now, mute_now = self.led_state() if callable(getattr(self, "led_state", None)) else (None, None)
+        players = flat_menu(menu.addMenu(tr("Player lights")))
+        for text, mask in PLAYER_PATTERNS:
+            act = players.addAction(tr(text))
+            act.setCheckable(True)
+            act.setChecked(leds_now == mask)
+            act.triggered.connect(lambda _=False, m=mask: (self.leds_picked.emit(m), menu.close()))
+        mute = flat_menu(menu.addMenu(tr("Mute light")))
+        for text, value in ((mark("Off"), 0), (mark("On"), 1)):
+            act = mute.addAction(tr(text))
+            act.setCheckable(True)
+            act.setChecked(mute_now == value)
+            act.triggered.connect(lambda _=False, v=value: (self.mute_picked.emit(v), menu.close()))
 
         def chosen(key: str) -> None:
             self.bar = key
@@ -917,6 +938,9 @@ class ControllerHero(QWidget):
             self.controls.light_opened.connect(self._hint.hide)
             self.controls.tilt_toggled.connect(self._on_tilt)
             self.controls.bar_picked.connect(self._on_bar)
+            self.controls.leds_picked.connect(self._on_leds)
+            self.controls.mute_picked.connect(self._on_mute)
+            self.controls.led_state = self._led_state
             self.controls.set_tilt(self._tilt)
             self.controls.set_bar(palette.current(self.hub))
             self.controls.set_light(light_name(self._studio))
@@ -1080,6 +1104,22 @@ class ControllerHero(QWidget):
         palette.remember(key)
         palette.apply(self.hub, key)
         lightbar_bus().changed.emit(key)
+
+    def _led_state(self) -> tuple[int | None, int | None]:
+        out = getattr(self.hub, "output", None)
+        return (getattr(out, "player_leds", None), getattr(out, "mute_led", None)) if out is not None else (None, None)
+
+    def _on_leds(self, mask: int) -> None:
+        """Player lights picked on the Overview: sent to the controller now (not remembered: nothing is written to the
+        controller on connect but the light bar's own pick)."""
+        out = getattr(self.hub, "output", None)
+        if out is not None:
+            self.hub.send(out.with_(player_leds=mask & 0x1F))
+
+    def _on_mute(self, value: int) -> None:
+        out = getattr(self.hub, "output", None)
+        if out is not None:
+            self.hub.send(out.with_(mute_led=1 if value else 0))
 
     def _on_bar_changed(self, key: str) -> None:
         if self.controls is not None:

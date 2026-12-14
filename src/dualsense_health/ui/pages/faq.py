@@ -23,7 +23,9 @@ def by_system(mac: str, windows: str) -> str:
 
 QA = (
     (tr("What is the Overview showing?"),
-     tr("The rings tilt with your controller in real time.\n\n"
+     tr("A 3D model of your controller that shows what yours does: buttons, sticks, triggers and lights. Drag to "
+        "turn it and scroll to zoom. The buttons at the bottom right change the view, the lighting and the light "
+        "bar, and Tilt lets the model lean with your real controller.\n\n"
         "Underneath you see three things: whether the sticks rest at the centre, whether a calibration is saved, and "
         "how well the connection is doing.\n\n"
         "Checkup runs the full one-minute test. Internals only is the quick 4-second health check.")),
@@ -44,11 +46,13 @@ QA = (
         "If it lands somewhere different every time, the spring inside is worn. Calibration aims at the average, and "
         "a small deadzone in your games hides the rest. The lasting fix is a new stick module.")),
     (tr("Which calibration should I use?"),
-     tr("Pick by what the stick does:\n\n"
-        "1. Quick fine-tune (hands off, 10 seconds): it rests slightly off.\n"
-        "2. Centre from flicks: it wanders after you use it.\n"
-        "3. Recalibrate range: it can't reach its edges.\n\n"
-        "Each one is temporary until you press Keep. Undo puts the old one back.")),
+     tr("Pick by what the stick does (Sticks ▸ Fix):\n\n"
+        "1. Recalibrate centre: it rests off-centre. Start here; it needs the USB cable.\n"
+        "2. Quick fine-tune (hands off, 10 seconds): it rests only slightly off.\n"
+        "3. Centre from flicks: it wanders after you use it.\n"
+        "4. Recalibrate range: it can't reach its edges.\n\n"
+        "Each one is temporary until you press Keep. Undo puts the old one back, and Restore an earlier calibration "
+        "brings back any one the app has seen.")),
     (tr("Is calibrating safe?"),
      tr("Yes. Every change is temporary until you choose Keep, and restarting the controller drops it.\n\n"
         "Keep asks you to confirm and wants the USB cable, because a Bluetooth dropout in the middle of a save is "
@@ -75,15 +79,16 @@ QA = (
         "Check a game… reads a game's files and tells you whether it supports the DualSense as it is, or needs "
         "Steam Input.")),
     (tr("Does it work with Steam Input, DSX or DS4Windows?"),
-     tr("Yes. They translate the controller for your games; DualHealth checks its health. They run side by side, and "
-        "DualHealth never takes the controller away from your games.\n\n"
+     tr("Yes. They translate the controller for your games; DualHealth checks its health. They run side by side: "
+        "DualHealth only reads your controller and never takes it away from your games, unless you turn on "
+        "Hide the DualSense from games on the Compatibility page (Windows, needs HidHide).\n\n"
         "If a test looks wrong while one of them runs (Steam Input can take over rumble, triggers or the light), close "
         "it and test again.")),
-    (tr("Using the translator (Xbox or PS4)"),
+    (tr("Compatibility: playing as Xbox or PS4"),
      by_system(tr("Windows only. Mac games already understand the DualSense, so there is nothing to switch on here."),
                tr("Some games don't understand the DualSense. The translator, on the Compatibility page, makes "
                   "them see it as an Xbox controller or, if you pick PS4, as a PS4 controller. It is off until you "
-                  "switch it on, and then keeps working after you close the window, until you turn it off here. If "
+                  "switch it on, and then keeps working after you close the window, until you turn it off there. If "
                   "it ever can't carry on without the window, DualHealth asks before closing.\n\n"
                   "Xbox or PS4: pick Xbox for games made for Xbox controllers, and PS4 for games that know "
                   "the PS4 controller but not the DualSense. In PS4 mode games get your own buttons, the touchpad, "
@@ -101,6 +106,11 @@ QA = (
      tr("While DualHealth is open, or with background tracking on, it quietly records drift, stuck or phantom "
         "buttons, knocks and battery health.\n\n"
         "A single line appears at the top only when something gets worse.")),
+    (tr("What are light cues?"),
+     tr("An optional help during tests: the controller's light bar tells you what to do. White means get ready, blue "
+        "means go, red means hands off, green means done.\n\n"
+        "Turn it on from a test page's menu (Fix, More or Feel) or in Settings. It unlocks once you have confirmed in "
+        "Sound & light that the side lights show their colours.")),
     (tr("Can I use the app with the controller?"),
      tr("Yes. Here is how:\n\n"
         "1. L1 and R1 change page. On the Buttons page, hold them for a second.\n"
@@ -113,7 +123,8 @@ QA = (
         "1. Ctrl+1 to Ctrl+9 open the pages, Overview to Help (Cmd instead of Ctrl on a Mac).\n"
         "2. Ctrl+, opens Settings.\n"
         "3. Ctrl+M turns all sound off or on.\n"
-        "4. Esc closes the page list or a note, and cancels a running calibration.")),
+        "4. Esc closes the page list or a note, cancels a running calibration, and ends Move light.\n"
+        "5. L opens the lighting presets on the Overview.")),
     (tr("Does the controller's speaker work over Bluetooth?"),
      tr("Over USB, fully.\n\n"
         "Over Bluetooth the controller can play sound sent in its own format. On a Mac it came through clearly "
@@ -123,7 +134,7 @@ QA = (
                  tr("The app's speaker, headphone and microphone tests still use the cable. On Windows the Bluetooth "
                     "speaker came through clearly too (tested once)."))),
     (tr("The sounds are too loud or too quiet."),
-     tr("Settings ▸ Volume has separate sliders for sounds and music (50 % is the designed level).")
+     tr("Settings ▸ Sound has separate sliders for sounds and music (50 % is the designed level).")
      + "\n\n"
      + key_text(tr("Ctrl+M turns all sound off or on."))),
 )

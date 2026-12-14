@@ -607,8 +607,8 @@ class HistoryPage(QWidget):
         self.empty_range.setContentsMargins(0, 0, 0, 0)
         self._switch_on_empty = False
 
-        # the header: the conclusion on the left, Export on the right. It stays put above the scrolling page, so Export
-        # is always reachable without scrolling (owner, 2026-12-14); both are hidden on the empty page.
+        # the header: the conclusion, above the scrolling page. Export sits at the right end of the chips' row, on the
+        # same line as 7 days / 30 days / All time (owner, 2026-12-14); both are hidden on the empty page.
         self.conclusion = _Conclusion()
         self.export_btn = Pill(tr("Export report…"))
         self.export_btn.setEnabled(False)
@@ -626,7 +626,6 @@ class HistoryPage(QWidget):
         hi.setContentsMargins(0, 0, 0, 0)
         hi.setSpacing(16)
         hi.addWidget(self.conclusion, 1, Qt.AlignmentFlag.AlignVCenter)
-        hi.addWidget(self.export_btn, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
         head_row.addWidget(self.head_inner)  # (its margins follow the page's content box: _fit_head)
         self.head.setVisible(False)
         outer.addWidget(self.head)
@@ -700,6 +699,8 @@ class HistoryPage(QWidget):
         right = QVBoxLayout()
         right.setSpacing(14)
         self.range_row.addWidget(self.switch)
+        self.range_row.addStretch(1)
+        self.range_row.addWidget(self.export_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         right.addLayout(self.range_row)
         right.addSpacing(6)  # room between the chips and the first chart (14 + 6)
         self.drift = TrendChart(tr("Stick drift"))
@@ -716,7 +717,7 @@ class HistoryPage(QWidget):
         self.content = scroll
         self._body = body
 
-        self.actions = actions_bar()  # nothing in the corner: Export lives in the page's header, top right
+        self.actions = actions_bar()  # nothing in the corner: Export sits at the end of the chips' row
         self.hint = hint("")
         self.hint.setText(self._default_hint())
 
@@ -764,14 +765,14 @@ class HistoryPage(QWidget):
 
     def _fit_head(self, inner_w: int) -> None:
         """The header lines up with the page under it: the scroll bar's width comes off its right side. The conclusion
-        takes the header's width minus Export's (a wrapping label needs its real width)."""
+        takes the header's full width (a wrapping label needs its real width)."""
         left, right = MARGIN, MARGIN
         if self.stack.currentIndex() == 1 and self.inner.width() > 100:  # the page's own content box, exactly
             left = max(0, self.inner.mapTo(self, QPoint(0, 0)).x())
             right = max(0, self.width() - left - self.inner.width())
             inner_w = self.inner.width()
         self.head.layout().setContentsMargins(left, 0, right, 0)
-        self.conclusion.fit(inner_w - self.export_btn.sizeHint().width() - 16)
+        self.conclusion.fit(min(inner_w, self.width() - left - right))
 
     # ------------------------------------------------------------------------------------- visibility
     def showEvent(self, e) -> None:  # noqa: N802
@@ -974,8 +975,10 @@ class HistoryPage(QWidget):
             return
         self._switch_on_empty = empty
         (self.range_row if not empty else self.empty_range).removeWidget(self.switch)
-        target = self.empty_range if empty else self.range_row
-        target.addWidget(self.switch)
+        if empty:
+            self.empty_range.addWidget(self.switch)
+        else:
+            self.range_row.insertWidget(0, self.switch)  # the chips first, Export stays at the row's right end
         self.switch.set_centred(empty)
 
     @staticmethod
