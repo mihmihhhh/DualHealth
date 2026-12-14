@@ -353,3 +353,16 @@ def test_the_welcome_with_its_new_line_fits_the_smallest_window(monkeypatch, tmp
         assert w.isVisible() and _fits(w), w.size()
     finally:
         d.close()
+
+
+def test_the_3d_corner_controls_leave_under_the_notice(drv):
+    """The Overview's light/camera controls must not sit on top of an opaque sheet."""
+    d, _ = drv
+    hero = d.window.hero
+    d.window.ask_translator()
+    d.pump(0.6)
+    assert hero._covered and (hero.controls is None or not hero.controls.isVisible())
+    d.window.translator_sheet.close_sheet(False)
+    _wait_closed(d, d.window.translator_sheet)
+    d.pump(0.2)
+    assert not hero._covered

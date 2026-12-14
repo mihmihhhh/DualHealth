@@ -538,6 +538,7 @@ class ControllerHero(QWidget):
         self._compact = False
         self._chrome = False  # the corner pill (camera presets) has been asked for
         self.controls: ViewControls | None = None
+        self._covered = False  # an opaque sheet (welcome, About, registration, translator notice) covers the page
         self._hide_timer = QTimer(self)  # hides the view once its fade-away is done (see _sync_view)
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self._hide_view_now)
@@ -657,13 +658,21 @@ class ControllerHero(QWidget):
     def _sync_controls(self) -> None:
         c = self.controls
         if c is not None:
-            c.setVisible(self.is_3d and self.isVisible() and self._chrome and not self._compact)
+            c.setVisible(self.is_3d and self.isVisible() and self._chrome and not self._compact and not self._covered)
             self._place_controls()
             if not c.isVisible():
                 self._hint.hide()
             elif self._hint_armed:
                 self._hint_armed = False  # once per run; remembered below once it has really been shown
                 QTimer.singleShot(HINT_DELAY_MS, self._show_light_hint)
+
+    def set_covered(self, covered: bool) -> None:
+        """A sheet covers the page: the corner controls (light, camera) leave with the rest of the page's actions."""
+        if covered != self._covered:
+            self._covered = covered
+            if covered and self._editing:
+                self.stop_light_edit()
+            self._sync_controls()
 
     def _light_anchor(self) -> QRect:
         c = self.controls

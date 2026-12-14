@@ -634,6 +634,8 @@ class MainWindow(QMainWindow):
         self.actions.setVisible(not owners)
         if hasattr(self, "nav"):
             self.nav.setEnabled(not owners & {"sheet", "translator"})  # the menu pill can't be reached under a sheet
+        if hasattr(self, "hero"):
+            self.hero.set_covered(bool(owners & {"sheet", "translator"}))  # the 3D corner controls leave too
 
     def _veil_rect(self):
         top = self.notice_slot.geometry().bottom() + 1
