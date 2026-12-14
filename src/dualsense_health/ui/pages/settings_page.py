@@ -483,8 +483,8 @@ class SettingsPage(QWidget):
             if row.layout() is not None:
                 row.layout().invalidate()  # rows were just resized: read fresh hints, not the ones from before
         if getattr(self, "_gaps_squeezed", False):
-            # the gaps are given up from an earlier pass: measure with them whole again (this is the tight case only, and
-            # the squeeze below lands on the same sizes, so nothing moves)
+            # the gaps were given up in an earlier pass: measure with them whole again (the tight case only; the
+            # squeeze below lands on the same sizes, so nothing moves)
             for gap in self.gaps:
                 gap.changeSize(0, _gap(), QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
             self._gaps_squeezed = False
@@ -496,7 +496,7 @@ class SettingsPage(QWidget):
         m = full if over <= 0 else max(0, full - (over + 1) // 2)
         if m != now or lay.contentsMargins().bottom() != m:
             lay.setContentsMargins(0, m, 0, m)
-            over -= 2 * (_margin() - m)
+        over -= 2 * (full - m)  # what is still missing once the margins have given up what they can
         if 0 < over <= _gap() - 8:  # margins gone: the gaps give up the rest, only when that is enough (not below 8 px)
             for gap in self.gaps:
                 gap.changeSize(0, max(8, _gap() - over), QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)

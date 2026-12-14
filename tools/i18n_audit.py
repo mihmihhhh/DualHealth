@@ -205,6 +205,17 @@ def in_scroll(w: QWidget, root: QWidget) -> bool:
     return False
 
 
+def scroll_clip(w: QWidget, window: QWidget) -> QRect | None:
+    """The part of the window a widget inside a scroll area can actually show (its viewport), None outside any."""
+    p = w.parentWidget()
+    while p is not None:
+        if isinstance(p, QScrollArea):
+            vp = p.viewport()
+            return QRect(vp.mapTo(window, QPoint(0, 0)), vp.size())
+        p = p.parentWidget()
+    return None
+
+
 def descendants(root: QWidget):
     for w in root.findChildren(QWidget):
         if w.isVisibleTo(root) and w.isVisible() and w.width() > 0 and w.height() > 0:
@@ -303,13 +314,18 @@ def audit_root(view: str, root: QWidget, window: QWidget, issues: list, texts: l
                 "painted",
             )
         )
-    # overlaps between the ink of different widgets
+    # overlaps between the ink of different widgets (text scrolled out of its viewport is not on screen: clipped to it)
+    clips = [scroll_clip(it[0], window) for it in items]
     for i in range(len(items)):
         wi, ri, ti, _ = items[i]
+        if clips[i] is not None:
+            ri = ri.intersected(clips[i])
         for j in range(i + 1, len(items)):
             wj, rj, tj, _ = items[j]
             if wi is wj:
                 continue
+            if clips[j] is not None:
+                rj = rj.intersected(clips[j])
             x = ri.intersected(rj)
             if x.width() >= 3 and x.height() >= 3:
                 issues.append(
