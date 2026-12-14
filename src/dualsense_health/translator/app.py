@@ -1,7 +1,7 @@
 """The Xbox translator inside the app (§85): starts and stops with the setting, follows the controller, and sends a
 game's rumble to the DualSense from the window's thread (engine.pump, rate-limited). While it runs, the real
 DualSense is hidden from games through HidHide when that's installed (§87–90; rarely needed: only a game that also
-reads the DualSense would see two controllers). The screens (ui/translator_sheet.py, Settings ▸ This app) call:
+reads the DualSense would see two controllers). The screens (ui/translator_sheet.py, the PS to Xbox page) call:
 
     win.translator.set_enabled(True)    # after notice.accept(); returns (ok, plain words)
     win.translator.set_enabled(False)
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from ..i18n import tr
 from . import hidhide, notice
 from .engine import Translator
 from .vigem import VigemError
@@ -62,9 +63,9 @@ class AppTranslator(QObject):
 
         if on:
             if getattr(self.hub, "simulate", None) is not None:
-                return self._fail("Not on a simulated controller.")
+                return self._fail(tr("Not on a simulated controller."))
             if not notice.accepted():
-                return self._fail("Read and accept the notice first.")
+                return self._fail(tr("Read and accept the notice first."))
             try:
                 self.engine.start()
             except VigemError as exc:
@@ -94,11 +95,10 @@ class AppTranslator(QObject):
 
     def hide_status(self) -> tuple[str, str]:
         """(state, words): unsupported | not_installed | off | waiting | hidden | replug | error."""
-        from ..monitor import settings
 
         if not self._hide_possible():
             return ("not_installed", notice.HIDE_NOT_INSTALLED) if self._windows() else ("unsupported", "")
-        if not settings.load().get(notice.HIDE_SETTING, True):
+        if not notice.hide_wanted():
             return "off", notice.HIDE_OFF
         if self.hide_error:
             return "error", self.hide_error
@@ -149,10 +149,9 @@ class AppTranslator(QObject):
         return isinstance(getattr(self.hub, "ds", None), DualSense)
 
     def _apply_hide(self) -> None:
-        from ..monitor import settings
 
         if not (self.engine.running and self._hide_possible() and self._real_controller()
-                and settings.load().get(notice.HIDE_SETTING, True)):
+                and notice.hide_wanted()):
             return
         try:
             ids = list(self._device_ids())
@@ -176,7 +175,7 @@ class AppTranslator(QObject):
             self.hide_pending = []
             self.hide_error = ""
         except (hidhide.HidHideError, OSError) as exc:
-            self.hide_error = f"Couldn't show the DualSense to games again: {exc}"
+            self.hide_error = tr("Couldn't show the DualSense to games again: {reason}", reason=str(exc))
 
     def _recover(self) -> None:
         if not self._hide_possible():

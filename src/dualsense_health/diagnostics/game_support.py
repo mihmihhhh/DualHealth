@@ -24,6 +24,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..i18n import mark, tr
+
 MAX_FILES = 400  # a big game folder: enough to find the input libraries, never a multi-minute scan
 MAX_DEPTH = 5
 SCAN_BYTES = 256 * 1024 * 1024  # per file, for the text search (a 2 GB pack file is data, not code)
@@ -207,7 +209,7 @@ def scan(path: str | Path) -> Report:
     if "xboxgames" in parts or "windowsapps" in parts or (root.is_dir() and (root / "MicrosoftGame.Config").exists()):
         rep.found.add("xbox_app")
     if not root.exists():
-        rep.title, rep.detail = "Not found", "That file or folder doesn't exist."
+        rep.title, rep.detail = tr("Not found"), tr("That file or folder doesn't exist.")
         return rep
     files = _binaries(root)
     rep.files_scanned = len(files)
@@ -219,10 +221,11 @@ def scan(path: str | Path) -> Report:
             v = _sdl_version(f)
             if v:
                 rep.sdl_version = v
-            rep.evidence.append(f"bundles {f.name}" + (f" {'.'.join(map(str, v))}" if v else ""))
+            rep.evidence.append(tr("bundles {name} {version}", name=f.name, version=".".join(map(str, v))) if v
+                                else tr("bundles {name}", name=f.name))
         if name.startswith("libscepad") or name == "scepad.dll":
             rep.found.add("scepad")
-            rep.evidence.append(f"bundles {f.name} (PlayStation's own controller library)")
+            rep.evidence.append(tr("bundles {name} (PlayStation's own controller library)", name=f.name))
         if name in ("steam_api.dll", "steam_api64.dll", "libsteam_api.dylib", "libsteam_api.so"):
             rep.found.add("steam_game")
         inside = f.parent.relative_to(root).parts if root.is_dir() else ()  # folders above the game don't count
@@ -230,22 +233,24 @@ def scan(path: str | Path) -> Report:
             continue
         if name == "unity.inputsystem.dll":  # Unity's newer Input System has a DualSense layout
             rep.found.add("unity_input")
-            rep.evidence.append("uses Unity's Input System (knows the DualSense)")
+            rep.evidence.append(tr("uses Unity's Input System (knows the DualSense)"))
         if name.startswith("rewired_core") or name == "rewired_windows.dll":
             rep.found.add("rewired")
-            rep.evidence.append("uses Rewired (supports PlayStation controllers)")
+            rep.evidence.append(tr("uses Rewired (supports PlayStation controllers)"))
         imports = _pe_imports(f)
         if (imports is None and f.suffix.lower() == ".exe" and _HAVE_PEFILE and _size(f) >= SEALED_MIN_BYTES
                 and not major):
             rep.found.add("sealed")
-            rep.evidence.append(f"{f.name} is encrypted (store copy protection): its controller code can't be read")
+            rep.evidence.append(tr("{name} is encrypted (store copy protection): its controller code can't be read",
+                                   name=f.name))
         if imports:
             if imports & XINPUT_DLLS:
                 rep.found.add("xinput")
-                rep.evidence.append(f"{f.name} uses XInput ({', '.join(sorted(imports & XINPUT_DLLS))})")
+                rep.evidence.append(tr("{name} uses XInput ({dlls})", name=f.name,
+                                       dlls=", ".join(sorted(imports & XINPUT_DLLS))))
             if imports & DINPUT_DLLS:
                 rep.found.add("dinput")
-                rep.evidence.append(f"{f.name} uses DirectInput")
+                rep.evidence.append(tr("{name} uses DirectInput", name=f.name))
             if "gameinput.dll" in imports:
                 rep.found.add("gameinput")
             if {"sdl2.dll", "sdl3.dll"} & imports:
@@ -254,7 +259,7 @@ def scan(path: str | Path) -> Report:
             links = _macho_links(f)
             if any("gamecontroller.framework" in x for x in links):
                 rep.found.add("gcframework")
-                rep.evidence.append(f"{f.name} links Apple's GameController framework")
+                rep.evidence.append(tr("{name} links Apple's GameController framework", name=f.name))
             if any("sdl3" in x for x in links):
                 rep.found.add("sdl3")
             elif any("sdl2" in x for x in links):
@@ -263,16 +268,18 @@ def scan(path: str | Path) -> Report:
         if major:  # SDL itself names the DualSense and uses Apple's layer: that's SDL's support, not the game's own
             markers -= {"dualsense", "scepad", "gcframework", "wgi", "gameinput"}
         for key in markers - rep.found:
-            label = {"dualsense": f"{f.name} names the DualSense", "scepad": f"{f.name} calls PlayStation's pad "
-                     "library", "steam_input": f"{f.name} uses the Steam Input API", "wgi": f"{f.name} uses "
-                     "Windows.Gaming.Input", "gameinput": f"{f.name} uses Microsoft GameInput",
-                     "gcframework": f"{f.name} uses Apple's GameController"}.get(key)
+            label = {"dualsense": tr("{name} names the DualSense", name=f.name),
+                     "scepad": tr("{name} calls PlayStation's pad library", name=f.name),
+                     "steam_input": tr("{name} uses the Steam Input API", name=f.name),
+                     "wgi": tr("{name} uses Windows.Gaming.Input", name=f.name),
+                     "gameinput": tr("{name} uses Microsoft GameInput", name=f.name),
+                     "gcframework": tr("{name} uses Apple's GameController", name=f.name)}.get(key)
             if label:
                 rep.evidence.append(label)
         rep.found |= markers
         if version and rep.sdl_version is None:
             rep.sdl_version = version
-            rep.evidence.append(f"SDL {'.'.join(map(str, version))}")
+            rep.evidence.append(tr("SDL {version}", version=".".join(map(str, version))))
     _verdict(rep)
     return rep
 
@@ -282,63 +289,66 @@ def _verdict(rep: Report) -> None:
     sdl_ok = "sdl3" in f or ("sdl2" in f and (rep.sdl_version is None or rep.sdl_version >= (2, 0, 14)))
     old_sdl = "sdl2" in f and rep.sdl_version is not None and rep.sdl_version < (2, 0, 14)
     if not rep.files_scanned:
-        rep.verdict, rep.title = "unknown", "No programs found here"
-        rep.detail = ("Point this at the game's install folder (or its .exe)." if sys.platform == "win32" else
-                      "Point this at the game's install folder (or its .exe / .app).")  # Mac wording unchanged
+        rep.verdict, rep.title = "unknown", tr("No programs found here")
+        rep.detail = (tr("Point this at the game's install folder (or its .exe).") if sys.platform == "win32" else
+                      tr("Point this at the game's install folder (or its .exe / .app)."))  # Mac wording unchanged
         return
     if {"scepad", "dualsense"} & f:
-        rep.verdict, rep.title = "native", "Made for PlayStation controllers"
-        rep.detail = "The game talks to the DualSense itself: buttons, prompts and usually its triggers and haptics."
-        rep.tip = "Plug it in before launching. If Steam is running, Steam Input can stay off for this game."
+        rep.verdict, rep.title = "native", tr("Made for PlayStation controllers")
+        rep.detail = tr("The game talks to the DualSense itself: buttons, prompts and usually its triggers and "
+                        "haptics.")
+        rep.tip = tr("Plug it in before launching. If Steam is running, Steam Input can stay off for this game.")
     elif sdl_ok or "gcframework" in f or "unity_input" in f or "rewired" in f:
-        rep.verdict, rep.title = "native", "Works with a DualSense as-is"
-        via = ("SDL" if sdl_ok else "Apple's GameController" if "gcframework" in f
-               else "Unity's Input System" if "unity_input" in f else "Rewired")
-        rep.detail = (f"It reads controllers through {via}, which knows the DualSense: buttons and PlayStation "
-                      "prompts (if the game has them). Adaptive triggers only if the game added them.")
-        rep.tip = "If it isn't picked up, run 'Does this computer see it?' in DualHealth first."
+        rep.verdict, rep.title = "native", tr("Works with a DualSense as-is")
+        via = ("SDL" if sdl_ok else tr("Apple's GameController") if "gcframework" in f
+               else tr("Unity's Input System") if "unity_input" in f else "Rewired")
+        rep.detail = tr("It reads controllers through {via}, which knows the DualSense: buttons and PlayStation "
+                        "prompts (if the game has them). Adaptive triggers only if the game added them.", via=via)
+        rep.tip = tr("If it isn't picked up, run 'Does this computer see it?' in DualHealth first.")
     elif "gameinput" in f:
-        rep.verdict, rep.title = "native", "Works with a DualSense as-is"
-        rep.detail = ("It uses Microsoft GameInput, which knows the DualSense (buttons; haptics and motion when the "
-                      "game uses them). Needs Windows 10 or later.")
-        rep.tip = "If it isn't picked up, update Windows, then run 'Does this computer see it?' in DualHealth."
+        rep.verdict, rep.title = "native", tr("Works with a DualSense as-is")
+        rep.detail = tr("It uses Microsoft GameInput, which knows the DualSense (buttons; haptics and motion when "
+                        "the game uses them). Needs Windows 10 or later.")
+        rep.tip = tr("If it isn't picked up, update Windows, then run 'Does this computer see it?' in DualHealth.")
     elif "steam_input" in f:
-        rep.verdict, rep.title = "steam", "Works through Steam"
-        rep.detail = "It uses Steam Input, which translates any controller, the DualSense included."
-        rep.tip = "Launch it from Steam with the controller connected."
+        rep.verdict, rep.title = "steam", tr("Works through Steam")
+        rep.detail = tr("It uses Steam Input, which translates any controller, the DualSense included.")
+        rep.tip = tr("Launch it from Steam with the controller connected.")
     elif "xinput" in f or "wgi" in f:
-        rep.verdict, rep.title = "xinput", "Xbox controllers only"
-        rep.detail = ("It speaks the Xbox controller language (XInput), which a DualSense doesn't speak by itself"
-                      + (" (it ships an SDL too old to know the DualSense)." if old_sdl else "."))
-        rep.tip = ("Start it from Steam: Steam Input (on by default) turns the DualSense into an Xbox controller "
-                   "for it. Expect Xbox button prompts." if "steam_game" in f else
-                   "On Windows, turn on DualHealth's Xbox translator (Settings), or use DSX or DS4Windows. Expect "
-                   "Xbox button prompts.")
+        rep.verdict, rep.title = "xinput", tr("Xbox controllers only")
+        rep.detail = (tr("It speaks the Xbox controller language (XInput), which a DualSense doesn't speak by "
+                         "itself (it ships an SDL too old to know the DualSense).") if old_sdl else
+                      tr("It speaks the Xbox controller language (XInput), which a DualSense doesn't speak by "
+                         "itself."))
+        rep.tip = (tr("Start it from Steam: Steam Input (on by default) turns the DualSense into an Xbox controller "
+                      "for it. Expect Xbox button prompts.") if "steam_game" in f else
+                   tr("On Windows, turn on DualHealth's Xbox translator (PS to Xbox page), or use DSX or DS4Windows. "
+                      "Expect Xbox button prompts."))
     elif old_sdl:
         v = ".".join(map(str, rep.sdl_version))
-        rep.verdict, rep.title = "dinput", "Generic controllers: buttons may be mixed up"
-        rep.detail = (f"It ships SDL {v}, older than 2.0.14, the first version that knows the DualSense: it's seen as "
-                      "a generic controller.")
-        rep.tip = "Use Steam Input (add it as a non-Steam game if needed) for a correct layout and prompts."
+        rep.verdict, rep.title = "dinput", tr("Generic controllers: buttons may be mixed up")
+        rep.detail = tr("It ships SDL {version}, older than 2.0.14, the first version that knows the DualSense: "
+                        "it's seen as a generic controller.", version=v)
+        rep.tip = tr("Use Steam Input (add it as a non-Steam game if needed) for a correct layout and prompts.")
     elif "dinput" in f:
-        rep.verdict, rep.title = "dinput", "Generic controllers: buttons may be mixed up"
-        rep.detail = "It uses DirectInput: the DualSense is seen, but the button layout is often wrong."
-        rep.tip = "Use Steam Input or DSX for a correct layout, or remap the buttons in the game's settings."
+        rep.verdict, rep.title = "dinput", tr("Generic controllers: buttons may be mixed up")
+        rep.detail = tr("It uses DirectInput: the DualSense is seen, but the button layout is often wrong.")
+        rep.tip = tr("Use Steam Input or DSX for a correct layout, or remap the buttons in the game's settings.")
     else:
-        rep.verdict, rep.title = "unknown", "No controller support found"
-        rep.detail = ("Nothing in these files reads a controller. It may load it at runtime, live in another "
-                      "folder, or be keyboard-and-mouse only.")
-        rep.tip = "Check the game's store page for 'Controller support', or try it through Steam Input."
+        rep.verdict, rep.title = "unknown", tr("No controller support found")
+        rep.detail = tr("Nothing in these files reads a controller. It may load it at runtime, live in another "
+                        "folder, or be keyboard-and-mouse only.")
+        rep.tip = tr("Check the game's store page for 'Controller support', or try it through Steam Input.")
     if "sealed" in f and rep.verdict in ("xinput", "dinput", "unknown"):  # judged from helper files only
-        rep.verdict, rep.title = "unknown", "Can't read the game's program"
-        rep.detail = ("Its main program is encrypted (store copy protection), so its files can't say how it reads "
-                      "controllers.")
-        rep.tip = ("Xbox app games are made for Xbox controllers; many also accept a DualSense (through Microsoft "
-                   "GameInput). Try it without the translator first." if "xbox_app" in f else
-                   "Try it with the controller connected; if the DualSense is ignored, Steam Input or a translator "
-                   "will help.")
+        rep.verdict, rep.title = "unknown", tr("Can't read the game's program")
+        rep.detail = tr("Its main program is encrypted (store copy protection), so its files can't say how it reads "
+                        "controllers.")
+        rep.tip = (tr("Xbox app games are made for Xbox controllers; many also accept a DualSense (through "
+                      "Microsoft GameInput). Try it without the translator first.") if "xbox_app" in f else
+                   tr("Try it with the controller connected; if the DualSense is ignored, Steam Input or a "
+                      "translator will help."))
     if "steam_game" in f and rep.verdict in ("dinput", "unknown"):
-        rep.tip += " It's a Steam game, so Steam Input is the easy route."
+        rep.tip += " " + tr("It's a Steam game, so Steam Input is the easy route.")
     _advice(rep, old_sdl)
 
 
@@ -348,32 +358,35 @@ def _verdict(rep: Report) -> None:
 # needs HidHide. Windows only: the Mac has no translator.
 ADVICE = {
     "xinput": ("needed", "not_needed",
-               "Xbox translator: needed, because this game only understands Xbox controllers. HidHide: not needed."),
+               mark("Xbox translator: needed, because this game only understands Xbox controllers. HidHide: not "
+                    "needed.")),
     "native": ("not_needed", "if_translator_on",
-               "Xbox translator: not needed, this game already understands the DualSense. HidHide: not needed."),
+               mark("Xbox translator: not needed, this game already understands the DualSense. HidHide: not "
+                    "needed.")),
     "steam": ("not_needed", "if_translator_on",
-              "Xbox translator: not needed, Steam Input already handles the DualSense. HidHide: not needed."),
+              mark("Xbox translator: not needed, Steam Input already handles the DualSense. HidHide: not needed.")),
     "dinput": ("optional", "maybe",
-               "Xbox translator: optional, it fixes mixed-up buttons. HidHide: only if the game then shows two "
-               "controllers."),
+               mark("Xbox translator: optional, it fixes mixed-up buttons. HidHide: only if the game then shows two "
+                    "controllers.")),
     "unknown": ("unknown", "unknown",
-                "Xbox translator: maybe. The files can't tell: if the game ignores the DualSense, try it. HidHide: "
-                "only if the game then shows two controllers."),
+                mark("Xbox translator: maybe. The files can't tell: if the game ignores the DualSense, try it. "
+                     "HidHide: only if the game then shows two controllers.")),
 }
 
 
 # Said whenever HidHide might matter: reading files can't prove a game sees two controllers (owner, 2026-12-14), so
 # the scan never claims HidHide is *needed*; "maybe" at most, with this caveat.
-HIDHIDE_CAVEAT = "That's rare, and this check can't be sure."
+HIDHIDE_CAVEAT = mark("That's rare, and this check can't be sure.")
 
 
 def _advice(rep: Report, old_sdl: bool = False) -> None:
     if sys.platform != "win32" or not rep.files_scanned:
         return
     rep.translator, rep.hidhide, rep.advice = ADVICE.get(rep.verdict, ADVICE["unknown"])
+    rep.advice = tr(rep.advice)
     _xinput_details(rep, old_sdl)
     if rep.hidhide in ("maybe", "unknown"):
-        rep.advice += " " + HIDHIDE_CAVEAT
+        rep.advice += " " + tr(HIDHIDE_CAVEAT)
 
 
 def _xinput_details(rep: Report, old_sdl: bool) -> None:
@@ -381,13 +394,13 @@ def _xinput_details(rep: Report, old_sdl: bool) -> None:
         return
     if "dinput" in rep.found or old_sdl:  # it may also see the DualSense as a generic controller
         rep.hidhide = "maybe"
-        rep.advice = ("Xbox translator: needed, because this game only understands Xbox controllers. HidHide: "
-                      "only if the game shows two controllers.")
+        rep.advice = tr("Xbox translator: needed, because this game only understands Xbox controllers. HidHide: "
+                        "only if the game shows two controllers.")
     if "steam_game" in rep.found:  # Steam Input (on by default for PlayStation pads) already translates it (owner)
         rep.translator, rep.hidhide = "not_needed", "if_translator_on"
-        rep.advice = ("Xbox translator: not needed from Steam, Steam Input already does it. Only outside Steam (or "
-                      "with Steam Input off) does it need the translator. Don't use both: that gives two "
-                      "controllers. HidHide: not needed.")
+        rep.advice = tr("Xbox translator: not needed from Steam, Steam Input already does it. Only outside Steam "
+                        "(or with Steam Input off) does it need the translator. Don't use both: that gives two "
+                        "controllers. HidHide: not needed.")
 
 
 def main(argv: list[str] | None = None) -> None:

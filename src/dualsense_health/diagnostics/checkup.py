@@ -13,14 +13,17 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 
+from .. import i18n
+from ..i18n import tr, trn
+
 # (key, title, instruction, hands-on?)
 STEPS = (
-    ("internals", "Internals", "Leave the controller flat on a table. Hands off.", False),
-    ("vibration", "Vibration", "Still hands off: checking both vibration motors.", False),
-    ("motors", "Trigger motors", "Still hands off: checking the trigger motors.", False),
-    ("sticks", "Sticks", "Pick it up. Circle both sticks slowly along the edge.", True),
-    ("buttons", "Buttons", "Press every button once.", True),
-    ("triggers", "Triggers", "Pull both triggers all the way, then let go.", True),
+    ("internals", tr("Internals"), tr("Leave the controller flat on a table. Hands off."), False),
+    ("vibration", tr("Vibration"), tr("Still hands off: checking both vibration motors."), False),
+    ("motors", tr("Trigger motors"), tr("Still hands off: checking the trigger motors."), False),
+    ("sticks", tr("Sticks"), tr("Pick it up. Circle both sticks slowly along the edge."), True),
+    ("buttons", tr("Buttons"), tr("Press every button once."), True),
+    ("triggers", tr("Triggers"), tr("Pull both triggers all the way, then let go."), True),
 )
 SCORE = {"good": 100, "watch": 60, "bad": 0}
 WEIGHT = {"internals": 2.0, "drift": 1.5, "range": 1.0, "vibration": 1.0, "motor": 1.0, "buttons": 1.5,
@@ -30,12 +33,17 @@ FIX_PAGE = {"internals": "Help", "drift": "Sticks", "range": "Sticks", "vibratio
             "buttons": "Buttons", "triggers": "Triggers"}
 REQUIRED_BUTTONS = ("cross", "circle", "square", "triangle", "l1", "r1", "l2", "r2", "l3", "r3", "create", "options",
                     "touchpad", "mute", "dpad_up", "dpad_down", "dpad_left", "dpad_right")
-BUTTON_NAMES = {"cross": "Cross", "circle": "Circle", "square": "Square", "triangle": "Triangle", "l1": "L1",
-                "r1": "R1", "l2": "L2", "r2": "R2", "l3": "L3 (press the left stick)",
-                "r3": "R3 (press the right stick)", "create": "Create", "options": "Options",
-                "touchpad": "Touchpad click",
-                "mute": "Mute", "dpad_up": "D-pad up", "dpad_down": "D-pad down", "dpad_left": "D-pad left",
-                "dpad_right": "D-pad right"}
+BUTTON_NAMES = {"cross": tr("Cross"), "circle": tr("Circle"), "square": tr("Square"), "triangle": tr("Triangle"),
+                "l1": "L1", "r1": "R1", "l2": "L2", "r2": "R2", "l3": tr("L3 (press the left stick)"),
+                "r3": tr("R3 (press the right stick)"), "create": tr("Create"), "options": tr("Options"),
+                "touchpad": tr("Touchpad click"),
+                "mute": tr("Mute"), "dpad_up": tr("D-pad up"), "dpad_down": tr("D-pad down"),
+                "dpad_left": tr("D-pad left"), "dpad_right": tr("D-pad right")}
+SHORT_NAMES = {"l3": "L3", "r3": "R3"}  # BUTTON_NAMES without the hint in brackets
+
+
+def short_name(button: str) -> str:
+    return SHORT_NAMES.get(button) or BUTTON_NAMES[button]
 
 
 @dataclass
@@ -84,16 +92,21 @@ class Result:
 
     @property
     def headline(self) -> str:
-        problems = [i for i in self.items if i.verdict in ("watch", "bad")]
         skipped = [i for i in self.items if i.verdict == "info"]
+        return self.lead + (" " + trn("{n} not checked.", "{n} not checked.", len(skipped)) if skipped else "")
+
+    @property
+    def lead(self) -> str:
+        """The headline without the 'N not checked.' tail (the grade already says what was skipped)."""
+        problems = [i for i in self.items if i.verdict in ("watch", "bad")]
         if self.score is None:
-            return "Checkup couldn't judge anything. Try again with the controller on a table."
+            return tr("Checkup couldn't judge anything. Try again with the controller on a table.")
         if not problems:
-            base = "Everything checked is healthy."
+            base = tr("Everything checked is healthy.")
         else:
-            names = ", ".join(i.name.lower() for i in problems[:2]) + (" …" if len(problems) > 2 else "")
-            base = f"{len(problems)} to look at: {names}."
-        return base + (f" {len(skipped)} not checked." if skipped else "")
+            names = ", ".join(i18n.lower(i.name) for i in problems[:2]) + (" …" if len(problems) > 2 else "")
+            base = trn("{n} to look at: {names}.", "{n} to look at: {names}.", len(problems), names=names)
+        return base
 
     @property
     def hardware_summary(self) -> str:
@@ -120,19 +133,23 @@ def buttons_item(pressed: set[str], skipped: bool) -> Item:
     from .cause import for_missing_buttons
 
     missing = missing_buttons(pressed)
-    names_all = [BUTTON_NAMES[b].split(" (")[0] for b in missing]
+    names_all = [short_name(b) for b in missing]
     return _buttons_item(missing, skipped).with_diagnosis(for_missing_buttons(names_all, skipped))
 
 
 def _buttons_item(missing: list[str], skipped: bool) -> Item:
     n = len(REQUIRED_BUTTONS)
     if not missing:
-        return Item("buttons", "Buttons", "good", f"all {n} respond")
-    names = ", ".join(BUTTON_NAMES[b].split(" (")[0] for b in missing[:4]) + (" …" if len(missing) > 4 else "")
+        return Item("buttons", tr("Buttons"), "good", tr("all {n} respond", n=n))
+    names = ", ".join(short_name(b) for b in missing[:4]) + (" …" if len(missing) > 4 else "")
     if skipped or len(missing) == n:
-        return Item("buttons", "Buttons", "info", f"not finished ({n - len(missing)} of {n})",
-                    f"Not pressed: {names}.")
-    return Item("buttons", "Buttons", "watch" if len(missing) <= 3 else "info",
-                f"{len(missing)} didn't respond" if len(missing) <= 3 else f"{n - len(missing)} of {n} pressed",
-                f"No signal from: {names}. Press firmly; if one never registers, it may be worn."
-                if len(missing) <= 3 else f"Not pressed: {names}.")
+        return Item("buttons", tr("Buttons"), "info", tr("not finished ({done} of {total})",
+                                                         done=n - len(missing), total=n),
+                    tr("Not pressed: {names}.", names=names))
+    if len(missing) <= 3:
+        return Item("buttons", tr("Buttons"), "watch",
+                    trn("{n} didn't respond", "{n} didn't respond", len(missing)),
+                    tr("No signal from: {names}. Press firmly; if one never registers, it may be worn.",
+                       names=names))
+    return Item("buttons", tr("Buttons"), "info", tr("{done} of {total} pressed", done=n - len(missing), total=n),
+                tr("Not pressed: {names}.", names=names))

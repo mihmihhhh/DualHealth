@@ -22,22 +22,24 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ... import i18n
 from ...health import issues as issue_log
+from ...i18n import mark, tr, trn
 from .. import theme
 from ..design import focus_ring, note_focus
 from .common import VerdictDot
 
 # the word next to each level's dot, so the colour is never the only signal (the same words as History's findings)
-LEVEL_WORDS = {"good": "Fixed", "watch": "Worth a look", "bad": "Needs attention"}  # labels: sentence case
+LEVEL_WORDS = {"good": mark("Fixed"), "watch": mark("Worth a look"),  # labels: sentence case
+               "bad": mark("Needs attention")}
 QUIET_OPACITY = 0.55
 
 
 # ---------------------------------------------------------------------------------------------- the words
 def day(ts: float, now: float | None = None) -> str:
     """'13 Dec', with the year once it is more than ten months back. No %-d: not on Windows."""
-    d = datetime.fromtimestamp(ts)
     old = (now or time.time()) - ts > 300 * 86400
-    return f"{d.day} {d:%b} {d.year}" if old else f"{d.day} {d:%b}"
+    return i18n.fmt_datetime(ts, "d MMM yyyy" if old else "d MMM")
 
 
 def ago(ts: float, now: float | None = None) -> str:
@@ -46,54 +48,53 @@ def ago(ts: float, now: float | None = None) -> str:
     today = datetime.fromtimestamp(now).date()
     days = (today - datetime.fromtimestamp(ts).date()).days
     if days <= 0:
-        return "today"
+        return tr("today")
     if days == 1:
-        return "yesterday"
+        return tr("yesterday")
     if days < 14:
-        return f"{days} days ago"
+        return trn("{n} day ago", "{n} days ago", days)
     if days < 60:
-        return f"{days // 7} weeks ago"
+        return trn("{n} week ago", "{n} weeks ago", days // 7)
     return day(ts, now)
 
 
 def _source_words(source: str) -> str:
-    return issue_log.SOURCES.get(source, "")
+    """Where a result came from, in words that go after "by" / "in" ("the bounce test"); shown through tr()."""
+    words = issue_log.SOURCES.get(source, "")
+    return tr(words) if words else ""
 
 
-def _by(source: str) -> str:
-    """'by the bounce test' / 'during play' (where a result came from, after a verb)."""
-    words = _source_words(source)
-    if not words:
-        return ""
-    return words if source == "tracking" else f"by {words}"
-
-
-def _in(source: str) -> str:
-    """'in the bounce test' / 'during play'."""
-    words = _source_words(source)
-    if not words:
-        return ""
-    return words if source == "tracking" else f"in {words}"
+def _say(source: str, play: str, by: str, bare: str) -> str:
+    """One finished sentence, whichever way the source reads: "… during play", "… by the bounce test", or none."""
+    if not _source_words(source):
+        return bare
+    return play if source == "tracking" else by
 
 
 def words(entry: dict) -> str:
     """One log entry in plain words: 'Noticed during play', 'Confirmed by the bounce test', 'Got worse in Checkup'."""
     what, src = entry.get("what", ""), entry.get("source", "")
-    by, where = _by(src), _in(src)
+    where = _source_words(src)
     sentence = {
-        "noticed": f"Noticed {by}",
-        "confirmed": f"Confirmed {by}",
-        "worse": f"Got worse {where}",
-        "better": f"Looked better {where}",
-        "resolved": f"Fixed: a clean result {where}",
-        "returned": f"Came back {where}",
+        "noticed": _say(src, tr("Noticed during play"), tr("Noticed by {source}", source=where), tr("Noticed")),
+        "confirmed": _say(src, tr("Confirmed during play"), tr("Confirmed by {source}", source=where),
+                          tr("Confirmed")),
+        "worse": _say(src, tr("Got worse during play"), tr("Got worse in {source}", source=where), tr("Got worse")),
+        "better": _say(src, tr("Looked better during play"), tr("Looked better in {source}", source=where),
+                       tr("Looked better")),
+        "resolved": _say(src, tr("Fixed: a clean result during play"),
+                         tr("Fixed: a clean result in {source}", source=where), tr("Fixed: a clean result")),
+        "returned": _say(src, tr("Came back during play"), tr("Came back in {source}", source=where),
+                         tr("Came back")),
     }.get(what, what.capitalize())
     return sentence.strip()
 
 
 def first_noticed(issue: issue_log.Issue, now: float | None = None) -> str:
-    where = _by(issue.first_source())
-    return " ".join(p for p in (f"First noticed {day(issue.first_seen, now)}", where) if p)
+    src, when = issue.first_source(), day(issue.first_seen, now)
+    return _say(src, tr("First noticed {day} during play", day=when),
+                tr("First noticed {day} by {source}", day=when, source=_source_words(src)),
+                tr("First noticed {day}", day=when))
 
 
 def latest(issue: issue_log.Issue, now: float | None = None) -> str:
@@ -101,7 +102,7 @@ def latest(issue: issue_log.Issue, now: float | None = None) -> str:
     if not issue.log:
         return ""
     last = issue.log[-1]
-    return f"{words(last)} · {ago(last['ts'], now)}"
+    return tr("{what} · {when}", what=words(last), when=ago(last["ts"], now))
 
 
 def timeline(issue: issue_log.Issue, now: float | None = None) -> list[tuple[str, str]]:
@@ -116,7 +117,7 @@ class _Level(QWidget):
     def __init__(self, level: str) -> None:
         super().__init__()
         self.level = level
-        self.text = LEVEL_WORDS.get(level, level)
+        self.text = tr(LEVEL_WORDS.get(level, level))
         self._font = theme.ui_font(11, QFont.Weight.Medium, 0.4)
         self.setFixedHeight(16)
         self.setFixedWidth(QFontMetrics(self._font).horizontalAdvance(self.text) + 4)
@@ -239,7 +240,7 @@ class _Timeline(QWidget):
         self.lines: list[tuple[QLabel, QLabel]] = []
         self.detail: QLabel | None = None
         if issue.detail:
-            self.detail = QLabel(issue.detail)
+            self.detail = QLabel(i18n.tr_stored(issue.detail))
             self.detail.setObjectName("faint")
             self.detail.setWordWrap(True)
             col.addWidget(self.detail)
@@ -249,7 +250,7 @@ class _Timeline(QWidget):
             d = QLabel(when)
             d.setObjectName("faint")
             d.setFixedWidth(self.DATE_W)
-            t = QLabel(what)
+            t = QLabel(i18n.tr_stored(what))
             t.setObjectName("faint")
             t.setWordWrap(True)
             row.addWidget(d, 0, Qt.AlignmentFlag.AlignTop)
@@ -281,7 +282,7 @@ class IssueRow(QWidget):
         lay.addWidget(VerdictDot("good" if self.resolved else issue.level, top=9), 0, Qt.AlignmentFlag.AlignTop)
         col = QVBoxLayout()
         col.setSpacing(3)
-        self.title = QLabel(issue.title)
+        self.title = QLabel(i18n.tr_stored(issue.title))
         self.title.setWordWrap(True)
         self.title.setFont(theme.ui_font(14))
         if self.resolved:
@@ -293,7 +294,8 @@ class IssueRow(QWidget):
         meta.addWidget(self.level)
         began = first_noticed(issue, now)
         # fixed: the level word already says it, so the date follows it ("Fixed  8 Dec · First noticed …")
-        self.began = QLabel((day(issue.resolved or issue.last_seen, now) + " · " + began) if self.resolved else began)
+        self.began = QLabel(tr("{day} · {began}", day=day(issue.resolved or issue.last_seen, now), began=began)
+                            if self.resolved else began)
         self.began.setObjectName("faint")
         meta.addWidget(self.began)
         meta.addStretch(1)
@@ -305,12 +307,12 @@ class IssueRow(QWidget):
         if not self.latest.text() or self.resolved:  # hide only: showing a not-yet-placed widget opens a window
             self.latest.hide()
         col.addWidget(self.latest, 0, Qt.AlignmentFlag.AlignLeft)
-        self.quiet_note = QLabel(f"Not seen since {day(issue.last_seen, now)}")
+        self.quiet_note = QLabel(tr("Not seen since {day}", day=day(issue.last_seen, now)))
         self.quiet_note.setObjectName("faint")
         if not self.quiet:
             self.quiet_note.hide()
         col.addWidget(self.quiet_note, 0, Qt.AlignmentFlag.AlignLeft)
-        self.toggle = Toggle("Timeline")
+        self.toggle = Toggle(tr("Timeline"))
         if not (issue.log or issue.detail):
             self.toggle.hide()
         col.addWidget(self.toggle, 0, Qt.AlignmentFlag.AlignLeft)
@@ -326,15 +328,16 @@ class IssueRow(QWidget):
             fx = QGraphicsOpacityEffect(self)
             fx.setOpacity(QUIET_OPACITY)
             self.setGraphicsEffect(fx)
-        self.setAccessibleName(f"{issue.title}, {LEVEL_WORDS.get(issue.level, issue.level)}"
-                               if not self.resolved else f"{issue.title}, fixed")
+        self.setAccessibleName(
+            tr("{title}, {level}", title=self.title.text(), level=tr(LEVEL_WORDS.get(issue.level, issue.level)))
+            if not self.resolved else tr("{title}, fixed", title=self.title.text()))
         if open_:
             self.toggle.set_open(True)
             self._show_timeline(True)
 
     def _show_timeline(self, on: bool) -> None:
         self.timeline.setVisible(on)
-        self.toggle.set_text("Hide timeline" if on else "Timeline")
+        self.toggle.set_text(tr("Hide timeline") if on else tr("Timeline"))
         self.toggle.set_open(on)
 
     def fit(self, width: int) -> None:
@@ -366,14 +369,14 @@ class KnownIssues(QWidget):
         col.setSpacing(2)
         head = QHBoxLayout()
         head.setSpacing(10)
-        self.heading = Caption("KNOWN ISSUES")  # the same small caps as the History headings and chart titles
+        self.heading = Caption(tr("Known issues").upper())  # the same small caps as the History headings, chart titles
         self.count = QLabel("")
         self.count.setObjectName("faint")
         head.addWidget(self.heading)
         head.addWidget(self.count)
         head.addStretch(1)
         col.addLayout(head)
-        self.empty = QLabel("Nothing has been noticed on this controller.")
+        self.empty = QLabel(tr("Nothing has been noticed on this controller."))
         self.empty.setObjectName("muted")
         self.empty.setFont(theme.ui_font(13))
         self.empty.setContentsMargins(0, 6, 0, 6)
@@ -381,7 +384,7 @@ class KnownIssues(QWidget):
         self.open_box = QVBoxLayout()
         self.open_box.setSpacing(2)
         col.addLayout(self.open_box)
-        self.fixed_toggle = Toggle("Fixed", 13)
+        self.fixed_toggle = Toggle(tr("Fixed"), 13)
         self.fixed_toggle.toggled.connect(self._show_fixed)
         col.addWidget(self.fixed_toggle, 0, Qt.AlignmentFlag.AlignLeft)
         self.fixed_box = QVBoxLayout()
@@ -416,12 +419,12 @@ class KnownIssues(QWidget):
             self._add(self.open_box, i)
         for i in fixed:
             self._add(self.fixed_box, i)
-        self.count.setText(f"{len(open_)} open" if open_ else "")
+        self.count.setText(tr("{n} open", n=len(open_)) if open_ else "")
         self.empty.setVisible(not open_)
-        self.empty.setText("Nothing has been noticed on this controller." if not items
-                           else "Nothing open right now. Everything noticed so far has been fixed.")
+        self.empty.setText(tr("Nothing has been noticed on this controller.") if not items
+                           else tr("Nothing open right now. Everything noticed so far has been fixed."))
         self.fixed_toggle.setVisible(bool(fixed))
-        self.fixed_toggle.set_text(f"Fixed ({len(fixed)})")
+        self.fixed_toggle.set_text(tr("Fixed ({n})", n=len(fixed)))
         self.fixed_wrap.setVisible(bool(fixed) and self._fixed_open)
         self.fixed_toggle.set_open(bool(fixed) and self._fixed_open)
         self.fit(self._width)

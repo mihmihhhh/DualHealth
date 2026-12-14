@@ -44,6 +44,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import tr
 from . import theme, waves
 from .ambient import WaveRenderer
 from .brand import APP_NAME
@@ -64,7 +65,7 @@ FILL_OUT_S = 0.4  # the plain cover lifts at once (it is the app's own colour): 
 REVEAL_LEAD_S = 0.1  # the controller's entrance is released this long before the last pixel of the intro is gone
 SKIP_S = 0.35
 MAX_SYNC_WAIT_S = 0.8  # the music is rendered on the fly: hold the first (empty) frame until its first note
-CREDIT = "developed by M"
+CREDIT = tr("developed by M")
 FPS = 30  # everything moves slowly (lines ~9 px/s, fades >= 1 s): 30 repaints a second look the same, at half the cost
 
 # (light gain 4.3 = the old 2.2 x 0.075/0.036: the waves' light lines got fainter, the titles' keep their strength)
@@ -110,7 +111,7 @@ class _Art:
         self.name, self.name_size = self._wordmark()
         self.scrim = self._scrim()
         self.credit = self._text(CREDIT, theme.ui_font(13, QFont.Weight.Normal, tracking=1.5), theme.MUTED)
-        self.hint = self._text("Press any key to skip", theme.ui_font(11, tracking=1.0), theme.SUBTLE)
+        self.hint = self._text(tr("Press any key to skip"), theme.ui_font(11, tracking=1.0), theme.SUBTLE)
 
     def band(self, margin: int = 24) -> QRect:
         """Where everything that moves while the titles hold lives: the lines' band (the wordmark sits inside it)."""
@@ -203,7 +204,7 @@ class IntroOverlay(QWidget):
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setAccessibleName(f"{APP_NAME} intro. Press any key to skip.")
+        self.setAccessibleName(tr("{app} intro. Press any key to skip.", app=APP_NAME))
         self._t0 = time.monotonic()
         # the wave clock of the app (AmbientStage._t0): the lines are drawn at THIS phase, so they ARE the app's lines
         self._wave_t0 = float(getattr(parent, "_t0", self._t0))

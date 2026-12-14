@@ -36,6 +36,7 @@ from PySide6.QtWebEngineCore import (
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QWidget
 
+from ...i18n import mark
 from . import MODEL_CREDIT_LINKS
 from .state import StateAdapter, encode, rest_payload, studio_light_settings
 
@@ -72,8 +73,8 @@ PRESETS = ("front", "back", "top", "left_grip", "right_grip", "sticks", "studio"
 # the small set the Overview offers (the pill inside the view, js/camera.js VIEW_SET); "front" is home
 VIEWS = ("front", "back", "top", "left_grip", "right_grip", "sticks")
 HOME_VIEW = "front"
-VIEW_LABELS = {"front": "Front", "back": "Back", "top": "Top", "left_grip": "Left grip", "right_grip": "Right grip",
-               "sticks": "Sticks", "free": "Free view"}
+VIEW_LABELS = {"front": mark("Front"), "back": mark("Back"), "top": mark("Top"), "left_grip": mark("Left grip"),
+               "right_grip": mark("Right grip"), "sticks": mark("Sticks"), "free": mark("Free view")}
 BEHIND_FPS = 20  # frame cap while another app is in front but the window is visible (§95)
 DISCARD_AFTER_MS = 5 * 60 * 1000  # AWAY this long: release the page and its GPU memory
 STAGE_BG = {"dark": "#000000", "light": "#FFFFFF"}  # = ui/theme.py PALETTES[mode]["BG"] (a test holds them equal)

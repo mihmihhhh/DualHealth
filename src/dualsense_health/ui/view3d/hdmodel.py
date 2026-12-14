@@ -25,6 +25,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
+from ...i18n import tr
 from ...monitor import settings
 from ...storage.paths import data_dir
 
@@ -40,9 +41,9 @@ HD_NAME = "dualsense_4k.glb"
 TIMEOUT_MS = 20_000  # no data for this long = stalled
 # The row's numbers (measured 2026-12-14: file 17.2 MB; decoded textures 106 -> 219 MB; the whole process tree +230 MB
 # in the Overview, +300 MB in the bare viewer: tools/presented_bench.py, tools/startup_bench.py)
-ROW_TEXT = "Sharper grip texture up close. A 17 MB download from GitHub."  # one line: Settings must fit 1280 x 820
-ROW_TIP = ("Downloads one 17 MB file from GitHub, once, when you switch this on, and uses about 250 MB more memory. "
-           "Nothing is downloaded unless you switch it on; switching it off removes the file.")
+ROW_TEXT = tr("Sharper grip texture up close. A 17 MB download from GitHub.")  # one line: Settings must fit 1280 x 820
+ROW_TIP = tr("Downloads one 17 MB file from GitHub, once, when you switch this on, and uses about 250 MB more "
+             "memory. Nothing is downloaded unless you switch it on; switching it off removes the file.")
 
 
 def hd_dir() -> Path:
@@ -81,14 +82,14 @@ def _source() -> tuple[str, str, bool]:
 
 # error keys -> what the row says (calm, sentence case, no blame)
 MESSAGES = {
-    "offline": "Couldn't reach GitHub. Check your connection and try again.",
-    "timeout": "The download stalled, so it was stopped. The standard textures stay on.",
-    "missing": "The sharper textures aren't published yet. The standard textures stay on.",
-    "http": "GitHub didn't send the file. The standard textures stay on.",
-    "badcheck": "The download didn't pass its check, so it was thrown away. The standard textures stay on.",
-    "nospace": "Not enough free space for the download. The standard textures stay on.",
-    "write": "Couldn't save the download. The standard textures stay on.",
-    "insecure": "The download address isn't secure, so nothing was fetched.",
+    "offline": tr("Couldn't reach GitHub. Check your connection and try again."),
+    "timeout": tr("The download stalled, so it was stopped. The standard textures stay on."),
+    "missing": tr("The sharper textures aren't published yet. The standard textures stay on."),
+    "http": tr("GitHub didn't send the file. The standard textures stay on."),
+    "badcheck": tr("The download didn't pass its check, so it was thrown away. The standard textures stay on."),
+    "nospace": tr("Not enough free space for the download. The standard textures stay on."),
+    "write": tr("Couldn't save the download. The standard textures stay on."),
+    "insecure": tr("The download address isn't secure, so nothing was fetched."),
 }
 
 
@@ -132,10 +133,10 @@ class HdTextures(QObject):
         """The row's status line for the current state ("" while off: the row shows its explanation)."""
         if self._state == "downloading":
             if self._total > 0:
-                return f"Downloading… {min(100, 100 * self._got // self._total)} %"
-            return "Downloading…" if not self._got else f"Downloading… {self._got / 1e6:.0f} MB"
+                return tr("Downloading… {pct} %", pct=min(100, 100 * self._got // self._total))
+            return tr("Downloading…") if not self._got else tr("Downloading… {mb:.0f} MB", mb=self._got / 1e6)
         if self._state == "on":
-            return "On. Uses about 250 MB more memory."
+            return tr("On. Uses about 250 MB more memory.")
         if self._state == "error":
             return MESSAGES.get(self._error, MESSAGES["http"])
         return ""

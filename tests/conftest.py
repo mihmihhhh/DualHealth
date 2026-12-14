@@ -15,6 +15,8 @@ os.environ.setdefault("DSH_NO_3D", "1")
 os.environ.setdefault("DSH_DATA_DIR", tempfile.mkdtemp(prefix="dsh-tests-"))
 # and never the real HidHide: a test must never hide the owner's controller from their games (translator/hidhide.py)
 os.environ["DSH_NO_HIDHIDE"] = "1"
+# tests read English unless they say otherwise: never the language of the machine they run on
+os.environ.setdefault("DSH_LANGUAGE", "en")
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -110,3 +112,13 @@ def _no_checkup_outlives_its_test():
             except Exception:  # noqa: BLE001 - already deleted with its window, or nothing running
                 pass
     _RUNNERS.clear()
+
+
+@pytest.fixture(autouse=True)
+def _english_by_default():
+    """Every test starts in English (a test that switches language must not leak it into the next one)."""
+    from dualsense_health import i18n
+
+    i18n.set_language(os.environ.get("DSH_LANGUAGE", "en"))
+    yield
+    i18n.set_language(os.environ.get("DSH_LANGUAGE", "en"))
