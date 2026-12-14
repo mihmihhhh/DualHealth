@@ -12,6 +12,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
+from ...diagnostics import light_cues
 from ...monitor import control, settings
 from ...storage.paths import data_dir
 from .. import theme
@@ -124,6 +125,8 @@ class Switch(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if not self.isEnabled():
+            p.setOpacity(0.35)  # greyed out: it can't be used now (its tooltip says why)
         r = QRectF(0, (self.height() - 26) / 2, self.width(), 26).adjusted(1, 1, -1, -1)
         p.setPen(QPen(mix(theme.OUTLINE, theme.INK, self._pos), 1))
         fill = QColor(theme.INK)
@@ -171,6 +174,8 @@ class SettingRow(QWidget):
             lab.fit(col - self.beside)
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
+        if not self.switch.isEnabled():
+            return  # a greyed-out switch is not flipped by clicking its row either
         below = getattr(self, "_below", None)
         if below is not None and below.geometry().contains(e.position().toPoint()):
             return  # a slider click must not flip the switch
@@ -327,6 +332,10 @@ class SettingsPage(QWidget):
         self.motion = Switch(cfg["reduced_motion"])
         self.sounds = Switch(cfg["sounds"])
         self.music = Switch(cfg["music"])
+        self.cues = Switch(False)  # set from the setting and the controller in _update_cues
+        self.cues_row = SettingRow(
+            "Light cues", "Follow a test by the controller's own light: white get ready, blue go, red stop, "
+            "green done. Off unless you turn it on.", self.cues)
         self.volume = VolumeControl(cfg.get("sound_volume", 0.5), cfg.get("music_volume", 0.5))
 
         left.addWidget(_heading("Tracking"))
@@ -352,6 +361,9 @@ class SettingsPage(QWidget):
         right.addWidget(self.sounds_row)
         right.addWidget(self.music_row)
         right.addSpacing(20)
+        right.addWidget(_heading("Tests"))
+        right.addWidget(self.cues_row)
+        right.addSpacing(20)
         right.addWidget(_heading("You"))
         right.addWidget(self._controller_row())
         right.addWidget(self._data_row())
@@ -366,12 +378,16 @@ class SettingsPage(QWidget):
         self.sounds.toggled.connect(self._on_sounds)
         self.intro.toggled.connect(lambda on: settings.save("intro", on))
         self.music.toggled.connect(self._on_music)
+        self.cues.toggled.connect(lambda on: settings.save(light_cues.SETTING, on))
+        hub.connected.connect(lambda _i: self._update_cues())
+        hub.disconnected.connect(lambda _r: self._update_cues())
         self.motion.toggled.connect(lambda on: (settings.save("reduced_motion", on), on_motion(on)))
         self.hint = hint("Changes apply straight away.\n" + key_text("Ctrl+M turns all sound off or on."))
         self.actions = None
         self._note_gen = 0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._refresh)  # the tracker's CPU/memory line: only while this page is shown
+        self._update_cues()
         self._refresh()
 
     def resizeEvent(self, e) -> None:  # noqa: N802
@@ -382,6 +398,20 @@ class SettingsPage(QWidget):
     def _fit_rows(self, col: int) -> None:
         for row in self.rows:
             row.fit(col)
+
+    def _update_cues(self) -> None:
+        """The light-cues switch is usable only when the connected controller's lights were confirmed in Sound & light
+        (diagnostics/light_cues.available); otherwise it is greyed out and its tooltip says what to do first. The
+        saved choice is kept either way: it shows as off while locked and comes back when the lights are confirmed.
+        """
+        ok, why_not = light_cues.available(self.hub, "")  # "" = no particular test: the global switch
+        wanted = bool(settings.load().get(light_cues.SETTING, False))
+        self.cues.setEnabled(ok)
+        self.cues.set_on(wanted and ok)
+        tip = "" if ok else why_not
+        for w in (self.cues_row, self.cues):
+            w.setToolTip(tip)
+            w.setCursor(Qt.CursorShape.PointingHandCursor if ok else Qt.CursorShape.ArrowCursor)
 
     @staticmethod
     def _on_sounds(on: bool) -> None:
@@ -482,6 +512,7 @@ class SettingsPage(QWidget):
         super().showEvent(e)
         self._clear_note()
         self._update_controller_row()
+        self._update_cues()
         self._refresh()
         self._timer.start(2000)
 
