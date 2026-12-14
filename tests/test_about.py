@@ -65,12 +65,19 @@ def test_promise_tracking_and_cues_are_off_until_switched_on():
     from dualsense_health.monitor import settings
 
     assert settings.DEFAULTS["background_tracking"] is False and settings.DEFAULTS["light_cues"] is False
+    assert settings.DEFAULTS["xbox_translator"] is False and settings.DEFAULTS["xbox_translator_accepted"] == 0
 
 
-def test_promise_no_drivers_and_no_windows_settings_changed():
-    """The Xbox translator will install a driver: it must come with its own notice and a new WELCOME_VERSION."""
+def test_promise_no_drivers_installed_and_no_windows_settings_changed():
+    """The Xbox translator USES ViGEmBus if it's already there; nothing in the app may ever INSTALL a driver
+    (vgamepad's install step runs the driver installer by itself: never a dependency) or change Windows settings."""
     code = "\n".join(p.read_text(encoding="utf-8") for p in SRC.rglob("*.py"))
-    assert not re.search(r"vgamepad|ViGEm|pnputil|devcon|IPolicyConfig|SetDefaultAudioEndpoint", code)
+    assert not re.search(r"^\s*(import|from)\s+vgamepad|msiexec|pnputil|devcon|ViGEmBusSetup|DiInstallDriver|"
+                         r"SetupDiCallClassInstaller|UpdateDriverForPlugAndPlayDevices|IPolicyConfig|"
+                         r"SetDefaultAudioEndpoint", code, re.M)
+    assert not list((SRC / "native").glob("*.msi"))  # no driver installer shipped
+    deps = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "vgamepad" not in deps
 
 
 def test_promise_permanent_saves_need_the_cable():

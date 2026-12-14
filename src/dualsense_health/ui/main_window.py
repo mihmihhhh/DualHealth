@@ -192,6 +192,10 @@ class MainWindow(QMainWindow):
             if settings.load()["background_tracking"] and not control.running_pid():
                 control.start()  # waits quietly while this window is open, takes over when it closes
         self.hub = ControllerHub(self, simulate=simulate)
+        from ..translator.app import AppTranslator
+
+        self.translator = AppTranslator(self.hub)  # Xbox translator (§85): off unless switched on and agreed to
+        QTimer.singleShot(0, self.translator.resume)
 
         stage = AmbientStage()
         self.stage = stage
@@ -321,6 +325,10 @@ class MainWindow(QMainWindow):
         self.about_sheet = AboutSheet(stage)  # Settings ▸ About
         self.about_sheet.done.connect(self._update_veil)
         self.about_sheet.welcome_again.connect(self._welcome_again)
+        from .translator_sheet import TranslatorSheet
+
+        self.translator_sheet = TranslatorSheet(stage)  # the Xbox translator's notice, before it's first switched on
+        self.translator_sheet.answered.connect(self._after_translator_sheet)
         self.hub.connected.connect(lambda _i: self._set_offline(False))
         self.hub.disconnected.connect(lambda _r: self._set_offline(True))
         QTimer.singleShot(OFFLINE_GRACE_MS, lambda: self._set_offline(self.hub.ds is None, wait=False))
@@ -437,6 +445,9 @@ class MainWindow(QMainWindow):
     def _escape(self) -> None:
         """Esc: cancel a running calibration on the page in front (UX audit P2-8), otherwise close the health note."""
         page = self.pages[self.stack.currentIndex()] if self.stack.currentIndex() < len(self.pages) else None
+        if self.translator_sheet.isVisible():
+            self.translator_sheet.close_sheet(False)  # Esc declines the Xbox translator's notice
+            return
         if self.nav.is_open():
             self.menu_panel.close_menu()
             return
@@ -458,6 +469,8 @@ class MainWindow(QMainWindow):
             self.about_sheet.close_sheet()
         elif self.register.isVisible() and self.register.isEnabled():
             self.register.skip()
+        elif self.translator_sheet.isVisible():
+            self.translator_sheet.close_sheet(False)  # ○ declines, never agrees
         elif self.notice.isVisible():
             self.notice.close_by_user()
 
@@ -583,7 +596,9 @@ class MainWindow(QMainWindow):
         before veiling, so a quick reconnect (a cable wiggle, the app restarting the controller) never flashes
         "No controller found"; coming back lifts it at once."""
         self._offline = offline
-        self._offline_since = time.monotonic() - (0 if wait else VEIL_WAIT_MS / 1000)
+        # perf_counter: time.monotonic() ticks every ~15.6 ms on Windows (Python < 3.13), so the check below, run by
+        # a timer at VEIL_WAIT_MS + 20, could read "not yet" and never run again: the veil never came (2026-12-14)
+        self._offline_since = time.perf_counter() - (0 if wait else VEIL_WAIT_MS / 1000)
         if offline and wait:
             QTimer.singleShot(VEIL_WAIT_MS + 20, self._update_veil)
         self._update_veil()
@@ -596,16 +611,19 @@ class MainWindow(QMainWindow):
         for sheet in (self.welcome, self.about_sheet) if hasattr(self, "about_sheet") else ():
             if sheet.isVisible():
                 sheet.setGeometry(self._veil_rect())
+        if hasattr(self, "translator_sheet") and self.translator_sheet.isVisible():
+            self.translator_sheet.setGeometry(self._veil_rect())
         live = PAGES[self.stack.currentIndex()] not in ("History", "Help", "Settings")
-        settled = time.monotonic() - getattr(self, "_offline_since", 0.0) >= VEIL_WAIT_MS / 1000
+        settled = time.perf_counter() - getattr(self, "_offline_since", 0.0) >= VEIL_WAIT_MS / 1000
         veiled = getattr(self, "_offline", False) and live and settled
         self.offline.set_shown(veiled, self._veil_rect())
         self._cover_actions(veiled, "veil")
         self._cover_actions(any(s.isVisible() for s in self._sheets()), "sheet")
 
     def _sheets(self) -> list:
-        """The opaque sheets that can cover the page: registration, welcome, About."""
-        return [getattr(self, n) for n in ("register", "welcome", "about_sheet") if hasattr(self, n)]
+        """The opaque sheets that can cover the page: registration, welcome, About, the Xbox translator's notice."""
+        return [getattr(self, n) for n in ("register", "welcome", "about_sheet", "translator_sheet")
+                if hasattr(self, n)]
 
     def _cover_actions(self, covered: bool, who: str) -> None:
         """The page's action pills are hidden (not just dimmed) while a veil or the registration sheet covers the
@@ -615,7 +633,7 @@ class MainWindow(QMainWindow):
         self._covering = owners
         self.actions.setVisible(not owners)
         if hasattr(self, "nav"):
-            self.nav.setEnabled("sheet" not in owners)  # the menu pill can't be reached under the sheet
+            self.nav.setEnabled(not owners & {"sheet", "translator"})  # the menu pill can't be reached under a sheet
 
     def _veil_rect(self):
         top = self.notice_slot.geometry().bottom() + 1
@@ -733,6 +751,26 @@ class MainWindow(QMainWindow):
         self._controller_name = ""
         self.subtitle.setText(self.hub.info.transport_name if self.hub.info is not None else "Not connected")
         self.pages[PAGES.index("History")].refresh(force=True)
+
+    def ask_translator(self) -> None:
+        """Settings ▸ Xbox translator, first time on: the notice. Agreeing accepts it and switches on (§85)."""
+        if any(s.isVisible() for s in self._sheets()):
+            return
+        if self.nav.is_open():
+            self.menu_panel.close_menu(back_to_pill=False)
+        self.translator_sheet.open_at(self._veil_rect())
+        self._cover_actions(True, "translator")
+
+    def _after_translator_sheet(self, agreed: bool) -> None:
+        self._cover_actions(False, "translator")
+        self._update_veil()
+        if agreed:
+            from ..translator import notice
+
+            notice.accept()
+            self.translator.set_enabled(True)
+        else:
+            self.translator.changed.emit()  # the switch goes back to off
 
     def _after_register(self) -> None:
         self._update_veil()  # the sheet is gone: the pills and the menu pill come back
@@ -863,6 +901,7 @@ class MainWindow(QMainWindow):
                     stop()
                 except Exception:  # noqa: BLE001 - closing must never raise
                     pass
+        self.translator.shutdown()  # unplug the virtual Xbox pad, stop a game's rumble
         self.hub.shutdown()
         if self.hub.simulate is None:
             from ..monitor import lease

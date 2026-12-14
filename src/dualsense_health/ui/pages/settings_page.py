@@ -5,6 +5,7 @@ control (UX audit P3-8)."""
 
 from __future__ import annotations
 
+import sys
 import time
 
 import psutil
@@ -181,6 +182,8 @@ class SettingRow(QWidget):
         below = getattr(self, "_below", None)
         if below is not None and below.geometry().contains(e.position().toPoint()):
             return  # a slider click must not flip the switch
+        if not self.switch.isEnabled():
+            return  # a switch that can't be used (its line says why)
         self.switch.set_on(not self.switch.on, emit=True)
 
 
@@ -348,6 +351,9 @@ class SettingsPage(QWidget):
                                   "D-pad moves, Cross selects, Circle goes back. Works only in this window.", self.pad))
         left.addWidget(SettingRow("Reduce motion", "Stops the moving background and idle animations.", self.motion))
         left.addWidget(self.cues_row)  # an app preference; its columns stay level (a one-line explanation)
+        self.xbox = None
+        if sys.platform == "win32":  # Windows only: Mac games already understand the DualSense (§85). No heading of
+            left.addWidget(self._xbox_row())  # its own: Settings must fit 1280 × 820 without scrolling (N-10)
         left.addStretch(1)
 
         right.addWidget(_heading("Sound"))
@@ -430,6 +436,54 @@ class SettingsPage(QWidget):
 
         settings.save("music", on)
         player().set_music(on)
+
+    # ------------------------------------------------------------------------------------------ Xbox translator
+    def _xbox_row(self) -> QWidget:
+        """Xbox translator (§85). Its live line says what's on and what's missing in plain words, including whether
+        the DualSense is hidden from games (HidHide, §87: automatic when installed, so games see one controller)."""
+        self.xbox = Switch(False)
+        self.xbox_row = SettingRow("Xbox translator", "For games that only understand Xbox controllers. Only while "
+                                   "this app is open.", self.xbox)
+        self.xbox_status = _sub("")  # no reserved line: it only takes room when it has something to say
+        self.xbox_row.text.addWidget(self.xbox_status)
+        self.xbox_row.extra.append(self.xbox_status)
+        self.xbox.toggled.connect(self._on_xbox)
+        return self.xbox_row  # follows the translator from the first showEvent (the window isn't there yet)
+
+    def _translator(self):
+        return getattr(self.window(), "translator", None)
+
+    def _on_xbox(self, on: bool) -> None:
+        from ...translator import notice
+
+        tr = self._translator()
+        if tr is None:
+            self.xbox.set_on(False)
+            return
+        if on and (not notice.accepted() or not notice.ready()):
+            self.xbox.set_on(False)  # stays off until the notice is agreed to and the driver is there (its list)
+            ask = getattr(self.window(), "ask_translator", None)
+            if callable(ask):
+                ask()
+            return
+        tr.set_enabled(on)
+        self._refresh_xbox()
+
+    def _refresh_xbox(self) -> None:
+        tr = self._translator()
+        if self.xbox is None or tr is None:
+            return
+        running = tr.engine.running
+        if self.xbox.on != running:
+            self.xbox.set_on(running)
+        state, words = tr.status()
+        hstate, hwords = tr.hide_status()
+        if running or state in ("no_driver", "error"):
+            line = words + (" " + hwords if running and hstate in ("hidden", "not_installed", "error") else "")
+        else:
+            line = ""
+        self.xbox_status.set_html(_html(line))
+        self._fit_rows((self.wrap.width() - 64) // 2)
 
     def _controller_row(self) -> QWidget:
         """The registered controller (§23): model, name, purchase month; Edit reopens the registration sheet."""
@@ -570,6 +624,12 @@ class SettingsPage(QWidget):
         self._clear_note()
         self._update_controller_row()
         self._update_cues()
+        if self.xbox is not None:
+            tr = self._translator()
+            if tr is not None and not getattr(self, "_xbox_hooked", False):
+                tr.changed.connect(self._refresh_xbox)  # the window wasn't there yet when the page was built
+                self._xbox_hooked = True
+            self._refresh_xbox()
         self._refresh()
         self._timer.start(2000)
 

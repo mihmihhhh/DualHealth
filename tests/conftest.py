@@ -13,6 +13,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("DSH_NO_3D", "1")
 # and never read or write the owner's real data folder (settings, theme, history), even a test that forgets to
 os.environ.setdefault("DSH_DATA_DIR", tempfile.mkdtemp(prefix="dsh-tests-"))
+# and never the real HidHide: a test must never hide the owner's controller from their games (translator/hidhide.py)
+os.environ["DSH_NO_HIDHIDE"] = "1"
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

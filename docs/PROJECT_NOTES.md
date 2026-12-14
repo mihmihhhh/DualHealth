@@ -4034,3 +4034,110 @@ An audit of the whole repo for what a shippable app still lacked, besides the Xb
 Still open: code signing, trying the installer on a real PC, the macOS .app, the icon licence and the "DualSense" in
 the project name, the Mac UI screens, and the Xbox translator, which will need its own notice and a new
 WELCOME_VERSION.
+
+## 85. The Xbox translator (owner: "we are mostly done", 2026-12-14)
+
+The DualSense appears to Xbox-only (XInput) games as a virtual Xbox 360 pad, and the game's rumble comes back to the
+DualSense's motors. Code is in `translator/`:
+- `xusb` maps the controls. Positions, not names: Cross→A, Circle→B, Square→X, Triangle→Y. Options→Start,
+  Create and the touchpad click→Back, PS→Guide, Mute→nothing. The D-pad keeps its diagonals, the sticks are raw with
+  Y flipped and symmetric, and the triggers stay analog.
+- `vigem` is a ctypes binding to `native/ViGEmClient.dll` (MIT, vendored unmodified from vgamepad 0.2.0, SHA256 in
+  `CREDITS.md`). **vgamepad itself is never a dependency:** its sdist runs the ViGEmBus installer during pip install
+  on a PC without the driver. DualHealth only uses ViGEmBus when it is already there (DSX installed 1.17.333 on the
+  owner's PC), and a trap forbids any driver install.
+- `engine` handles the safety: a disconnect, or 0.25 s without reports, sends a neutral pad (no stick left held in
+  the game), and stopping turns the game's rumble off.
+- `app` follows the setting, carries rumble to the window's thread, and runs only while the app is open.
+- `notice` holds the words to accept before first use: the driver, anti-cheat, two controllers, privacy. It is off
+  by default and never runs on the simulator.
+
+**On the owner's controller (USB, normal user, `tools/xbox_translator_check.py 40 --rumble`):** PASS.
+- The pad showed up as player 1 in XInput slot 0. Every button except PS (not pressed, to avoid the Game Bar)
+  arrived, sticks reached ±32767 both ways, and LT/RT reached 255.
+- 9,159 XInput reads, 51 (0.6 %) caught between two updates, 0 failed updates.
+- At rest the pad read ≈ 1 % off centre (games' deadzones cover it).
+- 9 rumble requests reached the translator, ending at (0, 0). The pad was unplugged and the lights restored.
+- The very first plug-in failed once with 0xE0000007 (the device wasn't up in time). Three more tries all worked, so
+  that error is now retried up to three times.
+
+Still open:
+- the screens (switch plus notice, Mac UI session);
+- HidHide, to hide the real DualSense from games that would see two controllers (a driver: ask the owner first);
+- running from the background tracker as well (today the app has to be open);
+- real games (an XInput-only game, plus one with anti-cheat just to see the warning matter);
+- Bluetooth (same code path; only USB tried).
+
+## 86. Xbox translator stress test and traps (owner: "stress test it… so we can develop it quickly on mac", 2026-12-14)
+
+The owner wants Xbox-only games to work too, including ones not run through Steam, where Steam Input can't help (§45).
+
+**Bugs the traps and the stress test found, now fixed:**
+- **The Mac app would crash at start.** `translator/vigem.py` built its rumble callback type with
+  `ctypes.WINFUNCTYPE` at import time, which is Windows-only, and the main window imports the translator on every
+  system. The type is now built on first use. A trap imports the app with `WinDLL`/`WINFUNCTYPE` removed and
+  `sys.platform = darwin`; it fails on the old code. The translator tests now run in CI's macOS job.
+- **Rumble flood.** A game can ask for rumble every frame or faster, and each request went straight to the
+  controller from the driver's thread. Over Bluetooth that many output reports risks the 12-12 jam. Now the
+  driver's thread only records the request. `engine.pump()` sends it from the window's thread, every 15 ms, at most
+  `RUMBLE_HZ` (30) times a second and only on change. Measured: 2,100 requests in 3 s → 22 updates/s, the
+  controller still sending ~650 reports/s, worst write 0.6 ms.
+- **Crash on unplug (access violation, first Bluetooth run, during 25 unplug/replug cycles after a rumble flood).**
+  ViGEmClient's rumble listener is a detached thread that `unregister_notification` doesn't wait for: when the target
+  is removed, the thread reads the target one last time and may call the callback. It wouldn't reproduce in five
+  isolated variants, so it is a rare race. Fix: with a listener, the target and the callback are never freed (a few
+  dozen bytes per switch-off), plus a 50 ms settle before the client goes. A trap checks this. 75 cycles across three
+  Bluetooth runs since, no crash.
+- **The scanner and computer check** now name the Xbox translator for Xbox-only games, on Steam or not.
+
+**Real controller, Bluetooth, `tools/xbox_translator_stress.py 30` (final run 03:20): PASS.**
+- **Seen by:** XInput 1.4, 1.3, 9.1.0, 1.2 and 1.1 (older and DRM-free builds use 1.3 / 9.1.0); the Xbox 360 HID
+  device (DirectInput / Raw Input games); SDL ("Xbox 360 Controller"). Windows.Gaming.Input listed 1 gamepad
+  (information only: from a script it lists nothing reliably).
+- **Play, 30 s:** every control reached XInput. 4,603 changes, **0 states the DualSense never sent**. Report →
+  game latency **0.5 ms median, 1.1 ms p99, 4 ms worst**. SDL saw A and full left stick.
+- **Feed cut 1 s while holding stick + ✕** (a Bluetooth freeze without a disconnect): the game let go after 250 ms
+  and got the held state back after.
+- **Unplug/replug:** 25 cycles, 15 ms median. Nothing left plugged in, lights and rumble restored.
+
+**Measuring lessons:**
+- SDL's default raw-input path gives input only to the window in front. A background tool sees the pad but no input,
+  so the tool uses SDL's XInput path (`SDL_JOYSTICK_RAWINPUT=0`). A real game has its window in front: confirm once
+  in a real SDL game.
+- `time.monotonic()` ticks every 15.6 ms on Windows before Python 3.13: use `perf_counter` for latency.
+- Record a change before handing it to the pad, or a fast reader sees it "before it was sent".
+
+**Still open:** a real Xbox-only game (and one SDL game with its window in front), a USB run of the stress tool, the
+switch/notice screens (Mac UI), HidHide (ask first), running with the app closed.
+
+## 87. One controller, not two (HidHide), the translator's screens, and drivers on request (owner, 2026-12-14)
+
+- **HidHide** (`translator/hidhide.py`): hides the real DualSense from games while the translator runs, so they see
+  one controller.
+  - DualHealth never installs it. Its control device `\\.\HidHide` works without admin rights (README: "the
+    configuration utility runs in the least privileged mode"); the IOCTLs come from `Shared/HidHideIoctlContract.h`.
+  - Released HidHide 1.5.230 (May 2024) has only a *persistent* hide list. The newer per-process "session" list
+    (the driver drops it when the process exits) exists in source but is unreleased; it's used if present.
+  - So the safety is ours:
+    - DualHealth goes on the allowed list first, and hides nothing if refused.
+    - A journal is written before any change; only DualHealth's own entries are removed, and hiding is switched off
+      only if DualHealth switched it on.
+    - A crashed app's hiding is taken back at the next app start, by the background tracker (checked every second),
+      and by the uninstaller.
+  - Re-hidden on reconnect (USB and Bluetooth are different Windows devices). Shown again before the pad is
+    unplugged, on switch-off and at close. Tests never reach the real driver (`DSH_NO_HIDHIDE`).
+  - Installer checked but **not installed** (v1.5.230, signed by Nefarius, SHA256 `f4bbbcb8…7605f6`). The owner:
+    optional, nobody should need a pile of installs.
+- **Drivers only on request** (owner): the notice lists what the translator needs and what's already on the PC:
+  - ViGEmBus is required; without it "Turn it on" is disabled.
+  - HidHide is optional.
+  - Each missing one gets a button that opens the maker's official download page.
+  - A person who never uses the translator never needs either. DualHealth downloads and installs nothing.
+- **Screens:** `ui/translator_sheet.py` (the notice, a full-page sheet like the registration one; "Not now" is the
+  default, Enter/Esc/○ decline) and a Windows-only "Xbox translator" row in Settings ▸ This app. The Mac agent
+  polishes them (notes-incoming §6).
+- **Xbox One / Series:** no separate translator is needed. XInput exposes the same buttons, sticks and triggers for
+  every Xbox pad since the 360. Trigger rumble and the Share button aren't in XInput, and ViGEmBus only emulates
+  the 360 (and DS4).
+- Quick USB check (hands off): XInput matched the DualSense on 555/555 reads; the pad unplugged cleanly.
+- Fixed on the way: Esc didn't close the notice (the window's Esc shortcut took it first).

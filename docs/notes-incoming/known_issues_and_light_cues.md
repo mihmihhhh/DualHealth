@@ -93,3 +93,57 @@ All the logic is done and tested; only the look is yours.
 - **Settings ▸ Your data ▸ Open logs**: the `applog.log_dir()` folder.
 - `ui/main_window.py` `main()` gained a few logic lines (the log, one window, the login-entry repair, the version).
   Please keep them if you change it.
+
+## 5. Xbox translator screens (added 2026-12-14, §85)
+
+Windows only, and working on the owner's controller. On the Mac, show it as unavailable with `notice.UNSUPPORTED`,
+or hide it.
+- **Settings ▸ Xbox translator:** a switch. Its line comes from `win.translator.status()` → (state, words), with
+  state one of unsupported / no_driver / ready / running / error. Refresh on `win.translator.changed`.
+- **First time on:** show the notice (`translator.notice`: `TITLE`, `LEAD`, `POINTS` (title, text), `AGREE`,
+  `CANCEL`). On agree, call `notice.accept()` then `win.translator.set_enabled(True)`, which returns (ok, words).
+  Off: `set_enabled(False)`. Keep the words as they are (tests check them).
+- Pressing PS on the virtual pad is the Xbox Guide button, which may open the Windows Game Bar. A one-line hint near
+  the switch would help.
+
+## 6. Xbox translator: the notices are a must (owner, 2026-12-14, §87) — overnight task
+
+The owner: *"these notices are important since someone downloading it for the purpose of xbox input translation needs
+to be alerted."* People who install DualHealth to use the translator must see, before it turns on: the risks, what it
+needs on their PC, and that DualHealth installs nothing. The Windows session built working screens; **please review
+and polish them visually** to the app's standard, keeping the behaviour and the words below.
+
+**Already built (Windows, logic plus a first version of the screens):**
+- `ui/translator_sheet.py` `TranslatorSheet`: a full-page sheet like `RegisterSheet`.
+  - Eyebrow "XBOX TRANSLATOR", the lead, then the four `notice.POINTS` in a 2 × 2 grid: you choose what to install,
+    anti-cheat, one controller not two, stays on this computer.
+  - Then **"What it needs on this PC"** (`notice.requirements()`): ViGEmBus (required) and HidHide (optional). Each
+    shows Installed / Not installed, plus a "Download page" pill that only opens the maker's official page in the
+    browser. Without ViGEmBus, "Turn it on" is disabled and `notice.NEED_VIGEM_FIRST` explains why.
+  - Buttons "Not now" (focused, the default) and "Turn it on". **Enter, Esc and ○ all decline**; only a click
+    agrees. Opened by `MainWindow.ask_translator()`; agreeing calls `notice.accept()` then
+    `translator.set_enabled(True)`.
+- **Settings (Windows only, `sys.platform == "win32"`):** an "Xbox translator" row under "This app".
+  - Switching on opens the sheet if the notice isn't accepted yet or ViGEmBus is missing.
+  - The live line under the row comes from `translator.status()` plus `translator.hide_status()`: on / player N /
+    missing driver / hidden from games.
+  - No heading of its own, because Settings must fit 1280 × 820 without scrolling (N-10 test).
+- **The Mac shows nothing new.** A test builds Settings with `sys.platform = darwin` and checks there's no row.
+- Screenshots at 1280 × 820 and 1280 × 720, light and dark, were checked: everything fits, nothing is cut off.
+
+**Please do (visual only; keep the words, they're tested in tests/test_translator_ui.py and test_translator*.py):**
+1. Polish the sheet: spacing, the needs list alignment (name / why / state / pill), a clear but calm warning tone
+   for the anti-cheat point, the disabled "Turn it on" look.
+2. Decide whether the welcome notice (`about.py`, WELCOME_VERSION) should mention the translator ("optional, off
+   until you switch it on, needs drivers you install yourself"). If so, bump `WELCOME_VERSION` so everyone sees it
+   once.
+3. About / the help FAQ: one short entry, "Using the Xbox translator", with the same three facts: risks, what it
+   needs, nothing installed by DualHealth.
+4. Settings row: make sure the status line reads well in both themes when it shows an error.
+5. A hint that PS on the virtual pad is the Xbox Guide button (it may open the Windows Game Bar).
+6. **Find the row a better home in Settings.** Under "This app", the left column ends 48 px below the right (the
+   column-balance test allows 30), so that test currently skips the Windows-only row. A "Games" heading in the
+   right column made Settings scroll at 1280 × 820 instead. Whatever you choose, remove the skip in
+   `tests/test_explore_flows_help_settings.py::test_the_two_columns_end_at_about_the_same_height`.
+You can see the screens on the Mac too: `AppDriver` plus `win.ask_translator()` work there. Settings simply has no
+row on macOS.

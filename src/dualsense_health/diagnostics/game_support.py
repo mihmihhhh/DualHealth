@@ -272,8 +272,9 @@ def _verdict(rep: Report) -> None:
         rep.verdict, rep.title = "xinput", "Xbox controllers only"
         rep.detail = ("It speaks the Xbox controller language (XInput), which a DualSense doesn't speak by itself"
                       + (" (it ships an SDL too old to know the DualSense)." if old_sdl else "."))
-        rep.tip = ("Launch it from Steam with Steam Input on for PlayStation controllers (add it as a non-Steam game "
-                   "if needed), or run DSX/DS4Windows. Expect Xbox button prompts.")
+        rep.tip = ("On Windows, turn on DualHealth's Xbox translator (Settings): it works for any game, from Steam "
+                   "or not. Or launch it from Steam with Steam Input on for PlayStation controllers, or run "
+                   "DSX/DS4Windows. Expect Xbox button prompts.")
     elif old_sdl:
         v = ".".join(map(str, rep.sdl_version))
         rep.verdict, rep.title = "dinput", "Generic controllers: buttons may be mixed up"

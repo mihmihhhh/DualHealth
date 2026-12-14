@@ -1,0 +1,197 @@
+"""The Xbox translator inside the app (§85): starts and stops with the setting, follows the controller, and sends a
+game's rumble to the DualSense from the window's thread (engine.pump, rate-limited). While it runs, the real
+DualSense is hidden from games through HidHide when that's installed and the hide setting is on (§87), so games see
+one controller. The screens (ui/translator_sheet.py, Settings ▸ Games) call:
+
+    win.translator.set_enabled(True)    # after notice.accept(); returns (ok, plain words)
+    win.translator.set_enabled(False)
+    win.translator.set_hide(True)       # hide the DualSense from games while translating
+    win.translator.status()             # (state, words) for the switch's line
+    win.translator.hide_status()        # (state, words) for the hide switch's line
+    win.translator.changed              # Signal: refresh the switches
+
+It runs only while the app is open (the background tracker only reads). Never on the simulator.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QObject, QTimer, Signal
+
+from . import hidhide, notice
+from .engine import Translator
+from .vigem import VigemError
+
+PUMP_MS = 15  # stale check + rumble (the engine limits rumble to RUMBLE_HZ)
+
+
+class AppTranslator(QObject):
+    changed = Signal()
+
+    def __init__(self, hub, pad_factory=None, cloak=None, device_ids=None) -> None:
+        super().__init__(hub)
+        self.hub = hub
+        self.error = ""
+        self.hide_error = ""
+        self._cloak = cloak  # hidhide.Cloak, made on first use (a fake in tests)
+        self._device_ids = device_ids or hidhide.dualsense_ids
+        self.engine = Translator(send_rumble=self._apply_rumble, pad_factory=pad_factory)
+        self._listening = False
+        self._timer = QTimer(self)
+        self._timer.setInterval(PUMP_MS)
+        self._timer.timeout.connect(self.engine.pump)  # window thread: the only place rumble is sent from
+        hub.connected.connect(self._on_connected)
+        hub.disconnected.connect(self._on_disconnected)
+        self._recover()  # a crash last time may have left the DualSense hidden from games: take that back first
+
+    # ------------------------------------------------------------------------------------------ switch
+    def resume(self) -> None:
+        """At app start: on again if it was left on and still agreed to."""
+        from ..monitor import settings
+
+        cfg = settings.load()
+        if cfg.get(notice.SETTING) and notice.accepted(cfg):
+            self.set_enabled(True, save=False)
+
+    def set_enabled(self, on: bool, save: bool = True) -> tuple[bool, str]:
+        from ..monitor import settings
+
+        if on:
+            if getattr(self.hub, "simulate", None) is not None:
+                return self._fail("Not on a simulated controller.")
+            if not notice.accepted():
+                return self._fail("Read and accept the notice first.")
+            try:
+                self.engine.start()
+            except VigemError as exc:
+                return self._fail(str(exc))
+            if not self._listening:
+                self.hub.add_listener(self.engine.feed)
+                self._listening = True
+            self._timer.start()
+            self.error = ""
+            self._apply_hide()
+        else:
+            self._stop()
+        if save:
+            settings.save(notice.SETTING, bool(on))
+        self.changed.emit()
+        return True, notice.status(self.engine.running, self.engine.player())[1]
+
+    def set_hide(self, on: bool) -> None:
+        from ..monitor import settings
+
+        settings.save(notice.HIDE_SETTING, bool(on))
+        if on:
+            self._apply_hide()
+        else:
+            self._show()
+        self.changed.emit()
+
+    def hide_status(self) -> tuple[str, str]:
+        """(state, words): unsupported | not_installed | off | waiting | hidden | error."""
+        from ..monitor import settings
+
+        if not self._hide_possible():
+            return ("not_installed", notice.HIDE_NOT_INSTALLED) if self._windows() else ("unsupported", "")
+        if not settings.load().get(notice.HIDE_SETTING, True):
+            return "off", notice.HIDE_OFF
+        if self.hide_error:
+            return "error", self.hide_error
+        if self._cloak is not None and self._cloak.hidden:
+            return "hidden", notice.HIDE_ON
+        return "waiting", notice.HIDE_WAITING
+
+    def status(self) -> tuple[str, str]:
+        if self.error:
+            return "error", self.error
+        return notice.status(self.engine.running, self.engine.player())
+
+    def shutdown(self) -> None:
+        """App closing: unplug the virtual pad, stop the game's rumble."""
+        self._stop()
+
+    # ------------------------------------------------------------------------------------------ internals
+    def _fail(self, why: str) -> tuple[bool, str]:
+        self.error = why
+        self.changed.emit()
+        return False, why
+
+    # ------------------------------------------------------------------------------------------ hiding (HidHide)
+    @staticmethod
+    def _windows() -> bool:
+        import sys
+
+        return sys.platform == "win32"
+
+    def _hide_possible(self) -> bool:
+        return self._cloak is not None or hidhide.installed()
+
+    def _cloak_obj(self):
+        if self._cloak is None:
+            self._cloak = hidhide.Cloak()
+        return self._cloak
+
+    def _real_controller(self) -> bool:
+        """Only a real DualSense is ever hidden: never on the simulator, never a test's stand-in."""
+        if getattr(self.hub, "simulate", None) is not None:
+            return False
+        if self._cloak is not None:  # injected (tests): trust it
+            return getattr(self.hub, "ds", None) is not None
+        from ..device import DualSense
+
+        return isinstance(getattr(self.hub, "ds", None), DualSense)
+
+    def _apply_hide(self) -> None:
+        from ..monitor import settings
+
+        if not (self.engine.running and self._hide_possible() and self._real_controller()
+                and settings.load().get(notice.HIDE_SETTING, True)):
+            return
+        try:
+            self._cloak_obj().hide(list(self._device_ids()))
+            self.hide_error = ""
+        except (hidhide.HidHideError, OSError) as exc:
+            self.hide_error = str(exc)
+
+    def _show(self) -> None:
+        if self._cloak is None:
+            return
+        try:
+            self._cloak.show()
+            self.hide_error = ""
+        except (hidhide.HidHideError, OSError) as exc:
+            self.hide_error = f"Couldn't show the DualSense to games again: {exc}"
+
+    def _recover(self) -> None:
+        if not self._hide_possible():
+            return
+        try:
+            self._cloak_obj().recover()
+        except (hidhide.HidHideError, OSError):
+            pass
+
+    def _stop(self) -> None:
+        self._show()  # first: games get the DualSense back even if unplugging the virtual pad goes wrong
+        self._timer.stop()
+        if self._listening:
+            try:
+                self.hub._listeners.remove(self.engine.feed)
+            except ValueError:
+                pass
+            self._listening = False
+        self.engine.stop()
+
+    def _on_connected(self, _info) -> None:
+        self._apply_hide()  # a reconnect (USB ↔ Bluetooth) is a new device to Windows: hide that one too
+        self.changed.emit()
+
+    def _on_disconnected(self, _reason: str) -> None:
+        self.engine.neutral()  # nothing held down in the game while the DualSense is gone
+        self.changed.emit()
+
+    def _apply_rumble(self, large: int, small: int) -> None:
+        if getattr(self.hub, "ds", None) is not None:
+            self.hub.send(self.hub.output.with_(rumble_left=large, rumble_right=small))
+
+
+__all__ = ["AppTranslator"]
