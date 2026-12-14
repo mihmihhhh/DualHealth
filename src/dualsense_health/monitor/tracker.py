@@ -227,6 +227,9 @@ def main(argv: list[str] | None = None) -> None:
         return
     if not claim_single_instance():
         return
+    from .. import applog
+
+    applog.setup("tracker")  # tracebacks for the short note below (logs/tracker.log, §84)
     note(f"started (parent {os.getppid()})")
     try:
         power.opt_out_of_throttling()  # Windows: no efficiency-mode throttling of the reads (no-op elsewhere)
