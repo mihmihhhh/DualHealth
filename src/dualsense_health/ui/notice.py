@@ -11,6 +11,7 @@ from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import QWidget
 
 from ..health import notices
+from ..i18n import tr
 from ..sound import play
 from . import theme
 from .design import eased, focus_ring, glass, glow, note_focus, run
@@ -98,7 +99,7 @@ class NoticeBar(QWidget):
         self._font = theme.ui_font(13)
         self._link = theme.ui_font(13, QFont.Weight.Medium)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.setAccessibleName("Health note. Enter opens History, Escape puts it away.")
+        self.setAccessibleName(tr("Health note. Enter opens History, Escape puts it away."))
         self.hide()
 
     def _set_alpha(self, v: float) -> None:
@@ -117,7 +118,7 @@ class NoticeBar(QWidget):
         self.cid, self.shown = cid, list(pending)
         self.level = line[1]
         self.text = pending[0].title
-        self.more = f"{len(pending) - 1} more" if len(pending) > 1 else ""
+        self.more = tr("{n} more", n=len(pending) - 1) if len(pending) > 1 else ""
         self.setFont(self._font)
         fm = self.fontMetrics()
         text_w = fm.horizontalAdvance(self.text) + (fm.horizontalAdvance(self.more) + 22 if self.more else 0)
@@ -224,7 +225,7 @@ class NoticeBar(QWidget):
             p.drawText(QRectF(x + 12, 0, view.left() - x - 12, r.height()), Qt.AlignmentFlag.AlignVCenter, self.more)
         p.setFont(self._link)
         p.setPen(QColor(theme.TEXT if self._hover == "view" else theme.MUTED))
-        p.drawText(view, Qt.AlignmentFlag.AlignCenter, "View")
+        p.drawText(view, Qt.AlignmentFlag.AlignCenter, tr("View"))
         p.setPen(QColor(theme.TEXT if self._hover == "close" else theme.SUBTLE))
         c = close.center()
         for dx, dy in ((-4, -4), (4, -4)):  # a small drawn ×

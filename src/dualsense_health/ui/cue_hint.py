@@ -19,15 +19,16 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from ..diagnostics import light_cues
+from ..i18n import mark, tr
 from ..monitor import settings
 from . import theme
 from .design import focus_ring, note_focus
 
 # the pages that follow a test with the light (diagnostics/light_cues.TESTS), by their menu name; never Sound & light
-PAGES = ("Sticks", "Buttons", "Triggers", "Haptics", "Touch & motion")
+PAGES = ("Sticks", "Buttons", "Triggers", "Haptics", "Touch & motion")  # menu ids, English
 WIDTH = 236  # reserved on both sides of the action pills, so the pills stay centred
 
-LEGEND = "White: get ready · Blue: do it · Red: hands off · Green: done"
+LEGEND = mark("White: get ready · Blue: do it · Red: hands off · Green: done")
 
 
 class CueHint(QWidget):
@@ -72,14 +73,15 @@ class CueHint(QWidget):
         self.refresh()
 
     def line(self) -> str:
-        return {"on": "Light cues on · Turn off", "off": "Light cues off · Turn on",
-                "locked": "Light cues off · Set up lights"}.get(self.state, "")
+        # the " · " between the words and the action is kept in every translation: paintEvent draws the two parts apart
+        return {"on": tr("Light cues on · Turn off"), "off": tr("Light cues off · Turn on"),
+                "locked": tr("Light cues off · Set up lights")}.get(self.state, "")
 
     def _tip(self) -> str:
         if self.state == "on":
-            return f"The controller's light guides each test. {LEGEND}"
+            return tr("The controller's light guides each test. {legend}", legend=tr(LEGEND))
         if self.state == "off":
-            return "Follow a test by the controller's own light instead of the screen."
+            return tr("Follow a test by the controller's own light instead of the screen.")
         if self.state == "locked":
             return self.why
         return ""

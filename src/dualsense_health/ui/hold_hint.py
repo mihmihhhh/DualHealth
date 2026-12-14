@@ -19,6 +19,7 @@ from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import tr
 from . import theme
 from .design import eased, glass, run
 
@@ -52,14 +53,14 @@ class HoldHint(QWidget):
         self._park_toast()
         self._cue = True
         self.progress = max(0.0, min(1.0, progress))
-        self._appear(f"Keep holding {side.upper()} for {target}")
+        self._appear(tr("Keep holding {side} for {target}", side=side.upper(), target=tr(target)))
 
     def remind(self, side: str, target: str) -> None:
         """Released too early (a test tap) or just arrived: say how, then fade."""
         self._park_toast()
         self._cue = True
         self.progress = 0.0
-        self._appear(f"Hold {side.upper()} to go to {target}")
+        self._appear(tr("Hold {side} to go to {target}", side=side.upper(), target=tr(target)))
         self._linger.start(LINGER_MS)
 
     def show_text(self, text: str, linger_ms: int = 4000) -> None:
@@ -129,7 +130,7 @@ class HoldHint(QWidget):
         from PySide6.QtGui import QFontMetrics
 
         fm = QFontMetrics(f)
-        text = self.text or "Keep holding R1 for Sound & light"
+        text = self.text or tr("Keep holding {side} for {target}", side="R1", target=tr("Sound & light"))
         room = max(160, parent.width() - 2 * 24)
         w = min(room, fm.horizontalAdvance(text) + 56)
         win = parent.window()

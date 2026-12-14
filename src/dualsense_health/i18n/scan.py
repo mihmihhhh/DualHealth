@@ -14,47 +14,16 @@ from pathlib import Path
 
 PKG = Path(__file__).resolve().parents[1]
 
-SINKS = {
-    "setText",
-    "setToolTip",
-    "setPlaceholderText",
-    "setWindowTitle",
-    "setAccessibleName",
-    "setAccessibleDescription",
-    "setStatusTip",
-    "setTitle",
-    "setWhatsThis",
-    "QLabel",
-    "label",
-    "hint",
-    "Pill",
-    "Chip",
-    "prose",
-    "set_prose",
-    "help_prose",
-    "toast",
-    "_say",
-    "say",
-    "ask",
-    "addAction",
-    "QAction",
-    "addItem",
-    "addItems",
-    "set_html",
-    "set_plain",
-    "SettingRow",
-    "PlainRow",
-    "_sub",
-    "_title",
-    "_heading",
-    "menu_pill",
-    "verdict_badge",
-    "clear_badge",
-    "drawText",
-    "RoundButton",
-    "QMessageBox",
-    "setInformativeText",
-    "setDetailedText",
+# sink -> the positional arguments that carry text (None = all of them); the others are ids/styles/colours
+SINKS: dict[str, tuple[int, ...] | None] = {
+    "setText": (0,), "setToolTip": (0,), "setPlaceholderText": (0,), "setWindowTitle": (0,),
+    "setAccessibleName": (0,), "setAccessibleDescription": (0,), "setStatusTip": (0,), "setTitle": (0,),
+    "setWhatsThis": (0,), "QLabel": (0,), "label": (0,), "hint": (0,), "Pill": (0,), "Chip": (0,), "prose": (0,),
+    "set_prose": (1,), "help_prose": (0,), "toast": (0,), "_say": (0,), "say": (0,), "ask": None,
+    "addAction": (0,), "QAction": (0,), "addItem": (0,), "addItems": (0,), "set_html": (0,), "set_plain": (0,),
+    "SettingRow": (0, 1), "PlainRow": (0, 1), "_sub": (0,), "_title": (0,), "_heading": (0,), "menu_pill": (0,),
+    "verdict_badge": (2,), "clear_badge": (1,), "drawText": None, "RoundButton": (1,), "setInformativeText": (0,),
+    "setDetailedText": (0,),
 }
 _TAG = re.compile(r"<[^>]*>|&\w+;|\{[^}]*\}")
 _WORD = re.compile(r"[A-Za-z]{2,}")
@@ -108,7 +77,9 @@ def unwrapped(paths: list[Path], allow: list[tuple[str, str]] | None = None, roo
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call) or _name(node) not in SINKS:
                 continue
-            args = [*node.args, *(k.value for k in node.keywords if k.arg in (None, "text", "title", "tip", "message"))]
+            idx = SINKS[_name(node)]
+            args = [a for i, a in enumerate(node.args) if idx is None or i in idx]
+            args += [k.value for k in node.keywords if k.arg in ("text", "title", "tip", "message")]
             for a in args:
                 text = _offending(a)
                 if text and not _allowed(rel, text, allow):

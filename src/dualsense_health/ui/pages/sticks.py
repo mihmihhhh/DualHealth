@@ -8,9 +8,11 @@ import time
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
+from ... import i18n
 from ...device import bt_range_ok
 from ...diagnostics import cause as cz
 from ...diagnostics.sticks import analyse_circularity, analyse_rest
+from ...i18n import mark, store, tr
 from ...protocol.constants import Transport
 from ...protocol.input_report import ControllerState
 from .. import theme
@@ -25,27 +27,38 @@ from .range_card import RangeCard
 
 REST_SECONDS = 10  # PROJECT_NOTES §8
 # the shared result words (UX audit P2-11/12/13); the detail sentence says what exactly (tooltip, status line)
-DRIFT_LABELS = {"good": "Drift · good", "watch": "Drift · worth a look", "bad": "Drift · needs attention"}
+DRIFT_LABELS = {"good": mark("Drift · good"), "watch": mark("Drift · worth a look"),
+                "bad": mark("Drift · needs attention")}  # shown through tr(DRIFT_LABELS[verdict])
 COVER_MIN = 90  # % of the edge a range check must cover to judge the stick (below: "retest", never "weak")
 COVER_DONE = 95  # % at which the live line says both sticks are done
-RANGE_LABELS = {"good": "Range · good", "watch": "Range · worth a look", "bad": "Range · needs attention"}
+RANGE_LABELS = {"good": mark("Range · good"), "watch": mark("Range · worth a look"),
+                "bad": mark("Range · needs attention")}  # shown through tr(RANGE_LABELS[verdict])
 IDLE_SLOT = 56  # the slot under the dials: the instruction line (two lines at most); a card hangs from it
 CARD_W = 700  # a flow card is no wider than a comfortable measure
 CARD_H = 161  # what a flow card needs (step, result, buttons, footnote); the dials leave this much room below them
 OFF_CENTRE_PCT = 2.5  # a stick resting further out than this is "off centre": the same line the Overview chip draws
 CHIP_H = 26  # the two result chips under each dial, reserved for the same reason
-NEEDS_USB = "needs the USB cable"
-FLOW_BUSY = "Finish or cancel the calibration first."
-REST_TIP = ("Measures how far each stick rests from the centre and how much it wobbles, for 10 seconds. Put the "
-            "controller down, thumbs off. A ±1 flicker at rest is normal.")
-RANGE_TIP = "Circle both sticks along their edge to see whether each one reaches the full range."
+FLOW_BUSY = tr("Finish or cancel the calibration first.")
+REST_TIP = tr("Measures how far each stick rests from the centre and how much it wobbles, for 10 seconds. Put the "
+              "controller down, thumbs off. A ±1 flicker at rest is normal.")
+RANGE_TIP = tr("Circle both sticks along their edge to see whether each one reaches the full range.")
+
+
+def side_name(side: str) -> str:
+    """'left' / 'right' (the code's ids) as the word to show."""
+    return tr("Left") if side == "left" else tr("Right")
+
+
+def stick_name(side: str) -> str:
+    return tr("Left stick") if side == "left" else tr("Right stick")
 
 
 def rest_where(r) -> str:
     """Where a stick rests, in words: "5 % low", "3 % high and left" (y grows downwards on the controller)."""
-    words = {"down": "low", "up": "high", "left": "left", "right": "right"}
-    where = " and ".join(words[d] for d in r.direction.split("-") if d in words)
-    return f"{r.offset_pct:.0f} % {where}".strip()
+    words = {"down": tr("low"), "up": tr("high"), "left": tr("left"), "right": tr("right"),
+             "up-left": tr("high and left"), "up-right": tr("high and right"),
+             "down-left": tr("low and left"), "down-right": tr("low and right")}
+    return tr("{pct:.0f} % {where}", pct=r.offset_pct, where=words.get(r.direction, "")).strip()
 
 
 class SticksPage(QWidget):
@@ -88,7 +101,7 @@ class SticksPage(QWidget):
         for side in ("left", "right"):
             col = QVBoxLayout()
             col.setSpacing(8)
-            plot = StickPlot(side.capitalize())
+            plot = StickPlot(side_name(side))
             plot.setMinimumSize(210, 200)  # grows with the window (4K), shrinks on small screens; never clipped
             plot.setMaximumSize(560, 620)
             plot.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -153,35 +166,35 @@ class SticksPage(QWidget):
         lay.addWidget(self.slot)
         lay.addWidget(self._gap_below, 1)
 
-        self.rest_btn = Pill("Check drift")
-        self.circ_btn = Pill("Check range")
+        self.rest_btn = Pill(tr("Check drift"))
+        self.circ_btn = Pill(tr("Check range"))
         self.circ_btn.setObjectName("secondary")
         # each item says when to use it (UX audit P3-11); the two that need the USB cable say so before the click
         # over Bluetooth (P2-21), see _refresh_transport
-        self.fix_btn = menu_pill("Fix", [
+        self.fix_btn = menu_pill(tr("Fix"), [
             (self._fix_text("centre"), lambda: self._open_flow(self.calibrate, self.calibrate.advance)),
             (self._fix_text("range"), lambda: self._open_flow(self.range_fix, self.range_fix.advance)),
             ("-", None),
-            ("Quick fine-tune · small offset, hands off",
+            (tr("Quick fine-tune · small offset, hands off"),
              lambda: self._open_flow(self.calibrate, self.calibrate.start_fine)),
-            ("Centre from flicks · stick wanders after use",
+            (tr("Centre from flicks · stick wanders after use"),
              lambda: self._open_flow(self.calibrate, self.calibrate.start_landing)),
         ])
         menu = self.fix_btn.menu_
         menu.setToolTipsVisible(True)
         items = [a for a in menu.actions() if not a.isSeparator()]
         self._fix_items = {"centre": items[0], "range": items[1]}
-        fine_tip = ("Nudges the stored centre until both sticks rest dead centre. Use it when a stick rests "
-                    "a little off.")
-        flick_tip = ("Teaches the centre from a few flicks. Use it when a stick rests somewhere different after you "
-                     "have used it.")
+        fine_tip = tr("Nudges the stored centre until both sticks rest dead centre. Use it when a stick rests "
+                      "a little off.")
+        flick_tip = tr("Teaches the centre from a few flicks. Use it when a stick rests somewhere different after "
+                       "you have used it.")
         items[2].setToolTip(fine_tip)
         items[3].setToolTip(flick_tip)
         menu.aboutToShow.connect(self._refresh_transport)
-        self._restore_menu = flat_menu(menu.addMenu("Restore an earlier calibration"))
+        self._restore_menu = flat_menu(menu.addMenu(tr("Restore an earlier calibration")))
         self._restore_menu.aboutToShow.connect(self._fill_restore_menu)
         self.actions = actions_bar(self.fix_btn, self.circ_btn, self.rest_btn)
-        self._hint_usb = "Thumbs off for the drift check.\nA ±1 flicker at rest is normal."
+        self._hint_usb = tr("Thumbs off for the drift check.\nA ±1 flicker at rest is normal.")
         self.hint = hint(self._hint_usb)
 
         self.mode: str | None = None
@@ -215,9 +228,11 @@ class SticksPage(QWidget):
     def _fix_text(self, kind: str) -> str:
         usb = self._usb() if hasattr(self, "hub") else True
         if kind == "centre":
-            return "Recalibrate centre · rests off-centre, start here" if usb else f"Recalibrate centre · {NEEDS_USB}"
+            return (tr("Recalibrate centre · rests off-centre, start here") if usb else
+                    tr("Recalibrate centre · needs the USB cable"))
         ok = usb or bt_range_ok()  # range works over Bluetooth where tested (temporary; Keep needs the cable)
-        return "Recalibrate range · stick stops short of the edge" if ok else f"Recalibrate range · {NEEDS_USB}"
+        return (tr("Recalibrate range · stick stops short of the edge") if ok else
+                tr("Recalibrate range · needs the USB cable"))
 
     def _refresh_transport(self) -> None:
         """Over Bluetooth the two calibrations that need the cable say so BEFORE the click: disabled, with the reason as
@@ -227,11 +242,12 @@ class SticksPage(QWidget):
             ok = usb or (kind == "range" and bt_range_ok())
             act.setText(self._fix_text(kind))
             act.setEnabled(ok)
-            act.setToolTip("" if ok else "Needs the USB cable for now. Over Bluetooth use Quick fine-tune or "
-                           "Centre from flicks.")
+            act.setToolTip("" if ok else tr("Needs the USB cable for now. Over Bluetooth use Quick fine-tune or "
+                                            "Centre from flicks."))
         if not usb:
-            needs = "Centre calibration needs" if bt_range_ok() else "Centre and range calibration need"
-            self.hint.setText(f"Thumbs off for the drift check.\n{needs} the USB cable.")
+            needs = (tr("Centre calibration needs the USB cable.") if bt_range_ok() else
+                     tr("Centre and range calibration need the USB cable."))
+            self.hint.setText(tr("Thumbs off for the drift check.") + "\n" + needs)
         else:
             self.hint.setText(self._hint_usb)
 
@@ -252,7 +268,7 @@ class SticksPage(QWidget):
         self.circ_btn.setEnabled(circ_on)
         why_not = FLOW_BUSY if (busy and self.mode is None) else ""
         self.rest_btn.setToolTip(why_not or REST_TIP)
-        self.circ_btn.setToolTip(why_not or (RANGE_TIP if self.mode != "circ" else "Stop and show the result."))
+        self.circ_btn.setToolTip(why_not or (RANGE_TIP if self.mode != "circ" else tr("Stop and show the result.")))
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
@@ -359,7 +375,7 @@ class SticksPage(QWidget):
         self.hub.end_recording()
         self.mode = None
         self._cards_enabled(True)
-        self.circ_btn.setText("Check range")
+        self.circ_btn.setText(tr("Check range"))
         self._unpark()
         self._sync_actions()
         if message:
@@ -368,7 +384,7 @@ class SticksPage(QWidget):
     def _on_disconnected(self, _reason: str) -> None:
         if self.mode is None and not self.countdown.isActive():
             return
-        self._stop_checks("Disconnected during the test, so there's no result. Reconnect and try again.")
+        self._stop_checks(tr("Disconnected during the test, so there's no result. Reconnect and try again."))
 
     def hideEvent(self, e) -> None:  # noqa: N802
         """A drift or range check never finishes unseen: leaving the page stops it (UX audit P1-1)."""
@@ -376,7 +392,7 @@ class SticksPage(QWidget):
         if self.mode is None and not self.countdown.isActive():
             return
         self._stop_checks("")
-        self._stopped_msg = "Stopped because you left Sticks. Run it again when you're ready."
+        self._stopped_msg = tr("Stopped because you left Sticks. Run it again when you're ready.")
         self.say.keep(self._stopped_msg)  # waits, unfaded, for the page to come back
 
     # ------------------------------------------------------------------------------------- flows
@@ -404,7 +420,7 @@ class SticksPage(QWidget):
     def _open_flow(self, flow, start) -> None:
         busy = next((f for f in (self.calibrate, self.range_fix) if f is not flow and f.busy()), None)
         if busy is not None or self.mode is not None:
-            self.say.say("Finish or undo the one that's running first.")
+            self.say.say(tr("Finish or undo the one that's running first."))
             return
         for other in (self.calibrate, self.range_fix):
             if other is not flow:
@@ -431,17 +447,19 @@ class SticksPage(QWidget):
             except (OSError, ValueError, AttributeError):
                 current = None
         if not snaps:
-            menu.addAction("Nothing saved yet").setEnabled(False)
+            menu.addAction(tr("Nothing saved yet")).setEnabled(False)
             return
         for snap in snaps:
             v = snap["values"]
-            when = time.strftime("%d %b  %H:%M", time.localtime(snap["when"]))
-            text = f"{when}   ·   centre L {v['LX']}/{v['LY']}  R {v['RX']}/{v['RY']}"
+            when = i18n.fmt_datetime(snap["when"], "dd MMM  HH:mm")
+            vals = {"when": when, "lx": v["LX"], "ly": v["LY"], "rx": v["RX"], "ry": v["RY"]}
             if v == current:
-                menu.addAction(f"{text}   ·   in use now").setEnabled(False)
+                menu.addAction(tr("{when}   ·   centre L {lx}/{ly}  R {rx}/{ry}   ·   in use now",
+                                  **vals)).setEnabled(False)
             else:
-                menu.addAction(text, lambda snap=snap: self._open_flow(
-                    self.calibrate, lambda: self.calibrate.start_restore(snap)))
+                menu.addAction(tr("{when}   ·   centre L {lx}/{ly}  R {rx}/{ry}", **vals),
+                               lambda snap=snap: self._open_flow(
+                                   self.calibrate, lambda: self.calibrate.start_restore(snap)))
 
     # ------------------------------------------------------------------------------------- live
     def on_state(self, s: ControllerState) -> None:
@@ -459,13 +477,13 @@ class SticksPage(QWidget):
             # (owner, 2026-12-13: tests must tell you when you're not doing it right)
             self._cover_said_at = time.monotonic()
             if all(c >= COVER_DONE for c in cover.values()):
-                self.say.keep("Both sticks went all the way round. Press Done.")
+                self.say.keep(tr("Both sticks went all the way round. Press Done."))
                 self._cue_range.show("done")  # green: enough, you can stop
             else:
                 if any(c > 3 for c in cover.values()):
                     self._cue_range.show("go")  # blue while circling
-                self.say.keep(f"Circle both sticks slowly along the edge.   Left {cover['left']:.0f}%  ·  "
-                              f"Right {cover['right']:.0f}%")
+                self.say.keep(tr("Circle both sticks slowly along the edge.   Left {left:.0f}%  ·  Right {right:.0f}%",
+                                 left=cover["left"], right=cover["right"]))
 
     # ------------------------------------------------------------------------------------- drift
     def start_rest(self) -> None:
@@ -481,7 +499,7 @@ class SticksPage(QWidget):
         self._left = REST_SECONDS
         self._anchor = None
         self._sync_actions()
-        self.say.keep(f"Put it down. Thumbs off.   {self._left}")
+        self.say.keep(tr("Put it down. Thumbs off.   {secs}", secs=self._left))
         self.countdown.start(1000)
 
     def _moved_since_start(self) -> bool:
@@ -500,13 +518,13 @@ class SticksPage(QWidget):
             self.hub.begin_recording()
             self._left = REST_SECONDS
             self._anchor = None
-            self.say.keep(f"Moved. Starting again… thumbs off.   {self._left}")
+            self.say.keep(tr("Moved. Starting again… thumbs off.   {secs}", secs=self._left))
             self._cue_rest.show("ready")  # not still yet: white again
             return
         self._cue_rest.show("stop")  # still: red, hands off, while it measures
         self._left -= 1
         if self._left > 0:
-            self.say.keep(f"Put it down. Thumbs off.   {self._left}")
+            self.say.keep(tr("Put it down. Thumbs off.   {secs}", secs=self._left))
             return
         self.countdown.stop()
         self.mode = None
@@ -527,35 +545,38 @@ class SticksPage(QWidget):
             moved |= r.touched
             off = not r.touched and not r.stuck and r.offset_pct > OFF_CENTRE_PCT
             if r.touched:
-                verdict_badge(c["rest"], "watch", "Drift · retest")
+                verdict_badge(c["rest"], "watch", tr("Drift · retest"))
             elif r.stuck:
-                verdict_badge(c["rest"], "bad", "Sensor fault")
+                verdict_badge(c["rest"], "bad", tr("Sensor fault"))
             elif off and r.verdict.value == "good":
                 # it doesn't wander, but it does not rest at the centre: never "Drift · good" for that (UX explore #2)
-                verdict_badge(c["rest"], "watch", f"Steady · rests {rest_where(r)}")
+                verdict_badge(c["rest"], "watch", tr("Steady · rests {where}", where=rest_where(r)))
             else:
-                verdict_badge(c["rest"], r.verdict.value, DRIFT_LABELS[r.verdict.value])
-            diag = cz.for_rest(side.capitalize(), r)  # hardware or not (§53)
-            detail = (f"{r.summary(side.capitalize() + ' stick')}\nOffset {r.offset_pct:.1f}% · jitter "
-                      f"{r.jitter_pct:.1f}%" + ("" if r.stuck else f" · suggested deadzone {r.suggested_deadzone_pct}%")
+                verdict_badge(c["rest"], r.verdict.value, tr(DRIFT_LABELS[r.verdict.value]))
+            diag = cz.for_rest(side_name(side), r)  # hardware or not (§53)
+            numbers = (tr("Offset {offset:.1f}% · jitter {jitter:.1f}%", offset=r.offset_pct, jitter=r.jitter_pct)
+                       if r.stuck else
+                       tr("Offset {offset:.1f}% · jitter {jitter:.1f}% · suggested deadzone {deadzone}%",
+                          offset=r.offset_pct, jitter=r.jitter_pct, deadzone=r.suggested_deadzone_pct))
+            detail = (f"{r.summary(stick_name(side))}\n{numbers}"
                       + (f"\n{diag.line()}" if diag.cause not in (cz.Cause.NONE, cz.Cause.UNSURE) else ""))
             c["rest"].setToolTip(detail)
             c["rest_d"].setText(detail)
             c["plot"].trail = pts
             self._record_rest(side, r, off, detail)
             if r.verdict.value != "good" and not r.touched:
-                reasons.append(r.summary(side.capitalize() + " stick"))
+                reasons.append(r.summary(stick_name(side)))
             elif off and not r.touched:
-                resting.append(f"{side.capitalize()} stick rests {rest_where(r)}.")
+                resting.append(tr("{stick} rests {where}.", stick=stick_name(side), where=rest_where(r)))
         if moved:
             self._cue_rest.end()  # a moved controller is a retest, not a result
         else:
             self._cue_rest.done()
         if moved:
-            self.say.keep("The controller moved. Try again with it flat on a table.")
+            self.say.keep(tr("The controller moved. Try again with it flat on a table."))
         elif resting:  # steady but off centre: say where it rests, and where to put it right
             self.say.keep(" ".join([*resting, *([why(reasons)] if reasons else []),
-                                    "Fix ▸ Recalibrate centre."]))
+                                    tr("Fix ▸ Recalibrate centre.")]))
         else:
             self.say.keep(why(reasons))
         self._cards_enabled(True)
@@ -571,12 +592,19 @@ class SticksPage(QWidget):
             return
         name = side.capitalize()
         if r.stuck:
-            issues.report_problem(self.hub, f"stick:{side}:sensor", "bad", f"{name} stick sensor not responding",
-                                  detail, "sticks_test")
+            issues.report_problem(
+                self.hub,
+                f"stick:{side}:sensor",
+                "bad",
+                store("{name} stick sensor not responding", name=name),
+                detail,
+                "sticks_test",
+            )
             return
         verdict = "watch" if off and r.verdict.value == "good" else r.verdict.value
-        title = (f"{name} stick rests off centre" if verdict != "good" and off else
-                 f"{name} stick drifts" if verdict != "good" else f"{name} stick centred and steady")
+        title = (store("{name} stick rests off centre", name=name) if verdict != "good" and off else
+                 store("{name} stick drifts", name=name) if verdict != "good"
+                 else store("{name} stick centred and steady", name=name))
         issues.report_result(self.hub, f"stick:{side}:drift", verdict, title, detail, "sticks_test")
 
     # ------------------------------------------------------------------------------------- range
@@ -591,12 +619,12 @@ class SticksPage(QWidget):
             self._cue_range.begin("ready")  # white: get ready; blue once the sticks move
             self._quiet_cards()
             self.points = {"left": [], "right": []}
-            self.circ_btn.setText("Done")
+            self.circ_btn.setText(tr("Done"))
             self._sync_actions()
-            self.say.keep("Circle both sticks slowly along the edge.")
+            self.say.keep(tr("Circle both sticks slowly along the edge."))
             return
         self.mode = None
-        self.circ_btn.setText("Check range")
+        self.circ_btn.setText(tr("Check range"))
         self._cards_enabled(True)
         self._unpark()
         self._sync_actions()
@@ -607,15 +635,18 @@ class SticksPage(QWidget):
             c = self.cards[side]
             c["plot"].sector_radius = r.sector_radius
             if r.coverage_pct < COVER_MIN:  # not a weak stick: the circle wasn't finished
-                verdict_badge(c["circ"], "watch", "Range · retest")
-                short.append(f"{side.capitalize()} {r.coverage_pct:.0f} %")
+                verdict_badge(c["circ"], "watch", tr("Range · retest"))
+                short.append(tr("{side} {pct:.0f} %", side=side_name(side), pct=r.coverage_pct))
             else:
-                verdict_badge(c["circ"], r.verdict.value, RANGE_LABELS[r.verdict.value])
-            weak = f", weakest near {r.weakest_angle_deg}°" if r.weakest_angle_deg is not None else ""
-            diag = cz.for_range(side.capitalize(), r)
-            detail = (f"Circularity error {r.error_pct:.1f}% · coverage {r.coverage_pct:.0f}% · "
-                      f"min reach {r.min_radius:.2f}{weak}"
-                      + (f"\n{diag.line()}" if diag.cause is not cz.Cause.NONE else ""))
+                verdict_badge(c["circ"], r.verdict.value, tr(RANGE_LABELS[r.verdict.value]))
+            diag = cz.for_range(side_name(side), r)
+            numbers = {"error": r.error_pct, "coverage": r.coverage_pct, "reach": r.min_radius,
+                       "angle": r.weakest_angle_deg}
+            circ_line = (tr("Circularity error {error:.1f}% · coverage {coverage:.0f}% · min reach {reach:.2f}, "
+                            "weakest near {angle}°", **numbers) if r.weakest_angle_deg is not None else
+                         tr("Circularity error {error:.1f}% · coverage {coverage:.0f}% · min reach {reach:.2f}",
+                            **numbers))
+            detail = circ_line + (f"\n{diag.line()}" if diag.cause is not cz.Cause.NONE else "")
             c["circ"].setToolTip(detail)
             c["circ_d"].setText(detail)
             if r.coverage_pct >= COVER_MIN:  # a finished circle is a result; an unfinished one only says "retest"
@@ -623,11 +654,12 @@ class SticksPage(QWidget):
 
                 name = side.capitalize()
                 issues.report_result(self.hub, f"stick:{side}:range", r.verdict.value,
-                                     f"{name} stick doesn't reach the edge" if r.verdict.value != "good"
-                                     else f"{name} stick reaches the edge", detail, "sticks_test")
+                                     store("{name} stick doesn't reach the edge", name=name)
+                                     if r.verdict.value != "good"
+                                     else store("{name} stick reaches the edge", name=name), detail, "sticks_test")
         if short:
             self._cue_range.end()  # an unfinished circle is a retest, not a result
-            self.say.say(f"Circle the whole edge, then check again.   {'  ·  '.join(short)}")
+            self.say.say(tr("Circle the whole edge, then check again.   {which}", which="  ·  ".join(short)))
         else:
             self._cue_range.done()
 

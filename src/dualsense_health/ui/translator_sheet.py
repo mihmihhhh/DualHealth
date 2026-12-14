@@ -16,6 +16,7 @@ from PySide6.QtCore import QRect, QRectF, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
+from ..i18n import tr
 from ..translator import notice
 from . import theme
 from .design import Chip, Pill, fade_in, fade_out
@@ -23,12 +24,13 @@ from .pages.common import VerdictDot, label
 
 # Not part of the notice (translator/notice.py is the Windows side's words): a heads-up about the virtual pad's PS
 # button, shown beside the answer buttons and as the Settings row's tooltip.
-PS_HINT = "On the virtual pad, PS is the Xbox Guide button. Windows may open the Game Bar."
+PS_HINT = tr("On the virtual pad, PS is the Xbox Guide button. Windows may open the Game Bar.")
 
 COMPACT_BELOW = 640  # px of sheet height: tighter spacing under this
 MAX_WIDTH = 860
 NAME_W, STATE_W, PILL_W = 92, 132, 136  # the needs list's columns: name · why (the rest) · state · download page
 RADIUS = 14
+ANTI_CHEAT_POINT = 1  # which of translator/notice.POINTS is "Not tested with anti-cheat" (the amber one)
 
 
 class _Panel(QWidget):
@@ -123,7 +125,7 @@ class TranslatorSheet(QWidget):
         self.points = []
         self.panels: list[_Point] = []
         for i, (title, text) in enumerate(notice.POINTS):
-            pt = _Point(title, text, warn="anti-cheat" in title.lower())
+            pt = _Point(title, text, warn=i == ANTI_CHEAT_POINT)  # the title is translated: found by place
             grid.addWidget(pt, i // 2, i % 2)
             self.points.append((pt.title, pt.body))
             self.panels.append(pt)

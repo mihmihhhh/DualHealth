@@ -7,6 +7,9 @@ import statistics
 from dataclasses import dataclass
 from enum import StrEnum
 
+from .. import i18n
+from ..i18n import mark, tr
+
 CENTRE = 127.5  # geometric middle of 0..255 (used for range/circularity)
 REST_CENTRE = 128  # the value a perfectly centred DualSense stick reports at rest (verified after calibration)
 HALF_RANGE = 127.5
@@ -49,25 +52,57 @@ class RestResult:
         """An axis resting more than ~35 % out is a sensor fault, not drift (second controller, 2026-12-12)."""
         return self.offset_pct >= STUCK_PCT
 
+    def _lead(self, name: str, tail: str = "") -> str:
+        """The first sentence of the summary: where the stick rests. tail: "" | "jitters" | "still" | "nobody"."""
+        off, where = self.offset_pct, direction_word(self.direction)
+        if self.direction == "centred":
+            if tail == "jitters":
+                return tr("{name} rests centred, and jitters.", name=name)
+            if tail == "still":
+                return tr("{name} rests centred and holds still.", name=name)
+            return tr("{name} rests centred.", name=name)
+        if tail == "jitters":
+            return tr("{name} rests {pct:.1f}% off centre ({where}), and jitters.", name=name, pct=off, where=where)
+        if tail == "still":
+            return tr("{name} rests {pct:.1f}% off centre ({where}) and holds still.", name=name, pct=off,
+                      where=where)
+        if tail == "nobody":
+            return tr("{name} rests {pct:.1f}% off centre ({where}) with nobody touching it.", name=name, pct=off,
+                      where=where)
+        return tr("{name} rests {pct:.1f}% off centre ({where}).", name=name, pct=off, where=where)
+
     def summary(self, name: str) -> str:
         if self.touched:
-            return (f"The controller moved during the test, so this {name.lower()} result isn't reliable. "
-                    "Put it on a flat surface, don't touch it, and run the test again.")
-        rest = f"rests {self.offset_pct:.1f}% off centre ({self.direction})" if self.direction != "centred" \
-            else "rests centred"
+            return (tr("The controller moved during the test, so this {what} result isn't reliable.",
+                       what=i18n.lower(name))
+                    + " " + tr("Put it on a flat surface, don't touch it, and run the test again."))
+        dz = self.suggested_deadzone_pct
         if self.stuck:
-            return (f"{name} {rest} with nobody touching it. That's too far to be drift: the stick's sensor isn't "
-                    "reporting its position (a broken or dirty sensor track, or its connection). Recalibrating and "
-                    "deadzones can't fix it. Restart the controller and test again; if it stays, the stick module "
-                    "needs repair or replacement.")
+            return (self._lead(name, "nobody") + " "
+                    + tr("That's too far to be drift: the stick's sensor isn't reporting its position (a broken or "
+                         "dirty sensor track, or its connection). Recalibrating and deadzones can't fix it. "
+                         "Restart the controller and test again; if it stays, the stick module needs repair or "
+                         "replacement."))
         if self.verdict is Verdict.GOOD:
-            return (f"{name} {rest} and holds still. No drift. Games hide anything under 5%; "
-                    f"a deadzone of {self.suggested_deadzone_pct}% covers it fully.")
+            return (self._lead(name, "still") + " " + tr("No drift.") + " "
+                    + tr("Games hide anything under 5%; a deadzone of {dz}% covers it fully.", dz=dz))
+        lead = self._lead(name, "jitters" if self.jitter_pct >= JITTER_WARN else "")
         if self.verdict is Verdict.WATCH:
-            return (f"{name} {rest}{', and jitters' if self.jitter_pct >= JITTER_WARN else ''}. Slight drift: "
-                    f"set a deadzone of {self.suggested_deadzone_pct}% in your games and keep an eye on it.")
-        return (f"{name} {rest}{', and jitters' if self.jitter_pct >= JITTER_WARN else ''}. Noticeable drift: "
-                f"use a deadzone of {self.suggested_deadzone_pct}% now; recalibrating or cleaning may help.")
+            return lead + " " + tr("Slight drift: set a deadzone of {dz}% in your games and keep an eye on it.",
+                                   dz=dz)
+        return lead + " " + tr("Noticeable drift: use a deadzone of {dz}% now; recalibrating or cleaning may help.",
+                               dz=dz)
+
+
+DIRECTION_WORDS = {  # the code (what the analysis returns, and the UI compares) → the word to show
+    "down": mark("down"), "up": mark("up"), "left": mark("left"), "right": mark("right"),
+    "up-left": mark("up-left"), "up-right": mark("up-right"), "down-left": mark("down-left"),
+    "down-right": mark("down-right"), "centred": mark("centred"),
+}
+
+
+def direction_word(direction: str) -> str:
+    return tr(DIRECTION_WORDS[direction]) if direction in DIRECTION_WORDS else direction
 
 
 def _direction(dx: float, dy: float, min_pct: float = 1.0) -> str:
@@ -172,21 +207,32 @@ class ReturnResult:
 
     def summary(self, name: str) -> str:
         if self.releases < 3:
-            return f"{name}: push it to the edge and let go at least 3 times to measure how it comes back."
+            return tr("{name}: push it to the edge and let go at least 3 times to measure how it comes back.",
+                      name=name)
+        dz, where = self.suggested_deadzone_pct, direction_word(self.direction)
         if self.spread_pct < RETURN_OK and self.worst_pct >= 2.0:
-            where = ("the same spot every time" if self.spread_pct < 1.5 else
-                     f"nearly the same spot each time (within {self.spread_pct:.1f}%)")
-            return (f"{name} comes back to {where}, up to {self.worst_pct:.1f}% off centre ({self.direction}). "
-                    "That's mostly a steady offset, not wear, so recalibrating the centre fixes most of it; a "
-                    f"{self.suggested_deadzone_pct}% deadzone hides the rest.")
+            if self.spread_pct < 1.5:
+                lead = tr("{name} comes back to the same spot every time, up to {worst:.1f}% off centre ({where}).",
+                          name=name, worst=self.worst_pct, where=where)
+            else:
+                lead = tr("{name} comes back to nearly the same spot each time (within {spread:.1f}%), up to "
+                          "{worst:.1f}% off centre ({where}).", name=name, spread=self.spread_pct,
+                          worst=self.worst_pct, where=where)
+            return lead + " " + tr("That's mostly a steady offset, not wear, so recalibrating the centre fixes most "
+                                   "of it; a {dz}% deadzone hides the rest.", dz=dz)
         if self.verdict is Verdict.GOOD:
-            return (f"{name} comes back to the centre every time (within {self.spread_pct:.1f}%). Healthy spring.")
-        what = "a slack or worn centring spring" if self.spread_pct >= RETURN_OK else "a consistent offset"
-        tail = ("Calibration can only aim at the average; a deadzone of "
-                f"{self.suggested_deadzone_pct}% hides the rest. Lasting fix: replace the stick module or its "
-                "spring." if self.spread_pct >= RETURN_OK else "Recalibrating the centre fixes it.")
-        return (f"{name} lands up to {self.worst_pct:.1f}% off centre after being let go, and in different places "
-                f"each time (spread {self.spread_pct:.1f}%): {what}. {tail}")
+            return (tr("{name} comes back to the centre every time (within {spread:.1f}%).",
+                       name=name, spread=self.spread_pct) + " " + tr("Healthy spring."))
+        if self.spread_pct >= RETURN_OK:
+            return (tr("{name} lands up to {worst:.1f}% off centre after being let go, and in different places "
+                       "each time (spread {spread:.1f}%): a slack or worn centring spring.",
+                       name=name, worst=self.worst_pct, spread=self.spread_pct)
+                    + " " + tr("Calibration can only aim at the average; a deadzone of {dz}% hides the rest. "
+                               "Lasting fix: replace the stick module or its spring.", dz=dz))
+        return (tr("{name} lands up to {worst:.1f}% off centre after being let go, and in different places "
+                   "each time (spread {spread:.1f}%): a consistent offset.",
+                   name=name, worst=self.worst_pct, spread=self.spread_pct)
+                + " " + tr("Recalibrating the centre fixes it."))
 
 
 class ReturnTracker:

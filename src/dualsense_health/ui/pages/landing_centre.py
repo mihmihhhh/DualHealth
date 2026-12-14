@@ -15,6 +15,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from ...device import DeviceError
 from ...diagnostics.fine_centre import AXES, GOOD_ENOUGH, corrected_values, worst_offset
 from ...diagnostics.sticks import ReturnTracker
+from ...i18n import tr, trn
 from ...protocol.constants import Transport
 from ..hub import ControllerHub
 
@@ -58,7 +59,7 @@ class LandingCentreRunner(QObject):
             return
         self.original = ds.read_calibration_values()
         if self.original is None:
-            self.status.emit("This controller didn't return its calibration values.")
+            self.status.emit(tr("This controller didn't return its calibration values."))
             self.finished.emit(False, {}, {}, {})
             return
         self.values = dict(self.original)
@@ -76,7 +77,7 @@ class LandingCentreRunner(QObject):
         self._timer.stop()
         self._active = False
         self._restore()
-        self.status.emit("Stopped. Nothing was changed.")
+        self.status.emit(tr("Stopped. Nothing was changed."))
         self.finished.emit(False, {}, {}, {})
 
     def pause(self) -> None:
@@ -104,8 +105,9 @@ class LandingCentreRunner(QObject):
         self._round_t0 = time.monotonic()
         first = not self.before
         self.status.emit(
-            f"Flick each stick out and let go, {need} times. Any direction."
-            if first else f"Checking: {need} more flicks per stick.")
+            trn("Flick each stick out and let go, {n} time. Any direction.",
+                "Flick each stick out and let go, {n} times. Any direction.", need)
+            if first else trn("Checking: {n} more flick per stick.", "Checking: {n} more flicks per stick.", need))
 
     def _landings(self) -> dict[str, list[tuple[float, float]]]:
         batch, self._buf = self._buf, []
@@ -133,8 +135,11 @@ class LandingCentreRunner(QObject):
                 self._restore()
                 which = "left" if nl < self._need and nr >= self._need else \
                     "right" if nr < self._need and nl >= self._need else "both"
-                self.status.emit(f"Too few flicks on the {which} stick{'s' if which == 'both' else ''}. "
-                                 "Nothing was changed. Let go fully each time.")
+                self.status.emit({
+                    "left": tr("Too few flicks on the left stick. Nothing was changed. Let go fully each time."),
+                    "right": tr("Too few flicks on the right stick. Nothing was changed. Let go fully each time."),
+                    "both": tr("Too few flicks on the both sticks. Nothing was changed. Let go fully each time."),
+                }[which])
                 self.finished.emit(False, {}, {}, {})
             return
         avg = self._check_avg(lands)
@@ -225,7 +230,7 @@ class LandingCentreRunner(QObject):
         if self._active:
             self._timer.stop()
             self._active = False
-            self.status.emit("Stopped: the controller disconnected. Nothing was changed.")
+            self.status.emit(tr("Stopped: the controller disconnected. Nothing was changed."))
             self.finished.emit(False, {}, {}, {})
 
 

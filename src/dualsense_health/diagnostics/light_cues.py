@@ -17,6 +17,8 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
+from ..i18n import tr
+
 SETTING = "light_cues"
 EVENT = "lights_confirmed"  # History event per controller: {"ok": bool, "source": ...}
 
@@ -28,10 +30,10 @@ class Phase:
     meaning: str
 
 
-READY = Phase("ready", (255, 255, 255), "Get ready")
-GO = Phase("go", (0, 70, 255), "Do it now")
-STOP = Phase("stop", (255, 0, 0), "Stop: hands off")
-DONE = Phase("done", (0, 255, 60), "Done")
+READY = Phase("ready", (255, 255, 255), tr("Get ready"))
+GO = Phase("go", (0, 70, 255), tr("Do it now"))
+STOP = Phase("stop", (255, 0, 0), tr("Stop: hands off"))
+DONE = Phase("done", (0, 255, 60), tr("Done"))
 PHASES = {p.name: p for p in (READY, GO, STOP, DONE)}
 
 # Where the cues apply (the Mac UI session decides how each page shows its phases); never "internal", nor the light
@@ -80,12 +82,12 @@ def confirmed(store, cid: str) -> bool:
 def available(hub, test: str = "") -> tuple[bool, str]:
     """(allowed, why not) for the connected controller. The reason is plain words for the setting's tooltip."""
     if test in NEVER:
-        return False, "Not used in this test."
+        return False, tr("Not used in this test.")
     if hub is None or getattr(hub, "ds", None) is None:
-        return False, "Connect the controller first."
+        return False, tr("Connect the controller first.")
     cid = getattr(getattr(hub, "info", None), "mac", None)
     if not cid:
-        return False, "Connect the controller first."
+        return False, tr("Connect the controller first.")
     try:
         from ..storage.history import HistoryStore
 
@@ -97,7 +99,7 @@ def available(hub, test: str = "") -> tuple[bool, str]:
     except Exception:  # noqa: BLE001
         ok = False
     if not ok:
-        return False, "Check the side lights first: Sound & light ▸ Lights ▸ Side light colours, then answer Yes."
+        return False, tr("Check the side lights first: Sound & light ▸ Lights ▸ Side light colours, then answer Yes.")
     return True, ""
 
 

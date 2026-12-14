@@ -18,12 +18,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import __version__
+from .i18n import mark, tr
 
 APP_NAME = "DualHealth"
 COPYRIGHT = "Copyright (c) 2026 M"
 LICENCE = "MIT License"
-NOT_AFFILIATED = ("DualSense and PlayStation are trademarks of Sony Interactive Entertainment. DualHealth is an "
-                  "independent project, not affiliated with or endorsed by Sony.")
+NOT_AFFILIATED = tr("DualSense and PlayStation are trademarks of Sony Interactive Entertainment. DualHealth is an "
+                    "independent project, not affiliated with or endorsed by Sony.")
 
 # Raise when the promises change: everyone sees the notice again once.
 WELCOME_VERSION = 2
@@ -36,21 +37,21 @@ class Point:
     text: str
 
 
-WELCOME_TITLE = "Welcome to DualHealth"
-WELCOME_LEAD = "A health check for your DualSense: it tests, calibrates and keeps a record of how it's doing."
+WELCOME_TITLE = tr("Welcome to DualHealth")
+WELCOME_LEAD = tr("A health check for your DualSense: it tests, calibrates and keeps a record of how it's doing.")
 WELCOME_POINTS = (
-    Point("Stays on this computer",
-          "Your history, calibrations and settings are saved here only. Nothing is sent anywhere: no account, no "
-          "analytics, no ads."),
-    Point("Changes only what you ask for",
-          "Tests and calibrations are temporary until you choose Keep, and a permanent save only happens over the "
-          "USB cable. Background tracking and the Xbox translator are off until you switch them on. The "
-          "translator is optional and needs drivers you install yourself."),
-    Point("Not made by Sony",
-          "An independent app that talks to the controller over the same connection games use."),
+    Point(tr("Stays on this computer"),
+          tr("Your history, calibrations and settings are saved here only. Nothing is sent anywhere: no account, no "
+             "analytics, no ads.")),
+    Point(tr("Changes only what you ask for"),
+          tr("Tests and calibrations are temporary until you choose Keep, and a permanent save only happens over the "
+             "USB cable. Background tracking and the Xbox translator are off until you switch them on. The "
+             "translator is optional and needs drivers you install yourself.")),
+    Point(tr("Not made by Sony"),
+          tr("An independent app that talks to the controller over the same connection games use.")),
 )
-WELCOME_BUTTON = "Got it"
-WELCOME_FOOT = "You can read this again in Settings ▸ About."
+WELCOME_BUTTON = tr("Got it")
+WELCOME_FOOT = tr("You can read this again in Settings ▸ About.")
 
 
 def welcome_due(cfg: dict | None = None) -> bool:
@@ -105,12 +106,12 @@ def facts() -> list[tuple[str, str]]:
     except Exception:  # noqa: BLE001
         qt = "?"
     return [
-        ("Version", __version__),
-        ("System", f"{_os_name()}, Python {sys.version.split()[0]}, Qt {qt}"),
-        ("Data folder", str(data_dir())),
-        ("Logs", str(applog.log_dir())),
-        ("Licence", f"{LICENCE}. {COPYRIGHT}."),
-        ("Trademarks", NOT_AFFILIATED),
+        (mark("Version"), __version__),
+        (mark("System"), f"{_os_name()}, Python {sys.version.split()[0]}, Qt {qt}"),
+        (mark("Data folder"), str(data_dir())),
+        (mark("Logs"), str(applog.log_dir())),
+        (mark("Licence"), f"{LICENCE}. {COPYRIGHT}."),
+        (mark("Trademarks"), NOT_AFFILIATED),
     ]
 
 

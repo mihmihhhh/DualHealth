@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from ..i18n import tr
 from . import hidhide, notice
 from .engine import Translator
 from .vigem import VigemError
@@ -62,9 +63,9 @@ class AppTranslator(QObject):
 
         if on:
             if getattr(self.hub, "simulate", None) is not None:
-                return self._fail("Not on a simulated controller.")
+                return self._fail(tr("Not on a simulated controller."))
             if not notice.accepted():
-                return self._fail("Read and accept the notice first.")
+                return self._fail(tr("Read and accept the notice first."))
             try:
                 self.engine.start()
             except VigemError as exc:
@@ -176,7 +177,7 @@ class AppTranslator(QObject):
             self.hide_pending = []
             self.hide_error = ""
         except (hidhide.HidHideError, OSError) as exc:
-            self.hide_error = f"Couldn't show the DualSense to games again: {exc}"
+            self.hide_error = tr("Couldn't show the DualSense to games again: {reason}", reason=str(exc))
 
     def _recover(self) -> None:
         if not self._hide_possible():

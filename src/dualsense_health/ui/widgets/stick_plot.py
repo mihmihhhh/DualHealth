@@ -9,8 +9,11 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
+from ...i18n import mark, tr
 from .. import theme
 from ..design import glow
+
+TITLES = (mark("Left"), mark("Right"))  # what the Sticks page passes (the side, capitalised); painted through tr()
 
 
 class StickPlot(QWidget):
@@ -95,7 +98,8 @@ class StickPlot(QWidget):
 
         p.setPen(QColor(theme.MUTED))
         p.setFont(theme.label_font(11))
-        p.drawText(QRectF(0, c.y() + rad + 14, self.width(), 16), Qt.AlignmentFlag.AlignHCenter, self.title.upper())
+        p.drawText(QRectF(0, c.y() + rad + 14, self.width(), 16), Qt.AlignmentFlag.AlignHCenter,
+                   tr(self.title).upper())
         p.setPen(QColor(theme.TEXT))
         p.setFont(theme.ui_font(14, QFont.Weight.Light))
         p.drawText(QRectF(0, c.y() + rad + 30, self.width(), 18), Qt.AlignmentFlag.AlignHCenter,

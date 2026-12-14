@@ -10,6 +10,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QPainter
 from PySide6.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from .. import about
+from ..i18n import tr
 from . import theme
 from .design import Pill, fade_in, fade_out
 from .pages.common import label
@@ -52,7 +53,7 @@ class AboutSheet(QWidget):
         col = QVBoxLayout(col_w)
         col.setContentsMargins(24, 0, 24, 0)
         col.setSpacing(10)
-        self.title = label(f"About {about.APP_NAME}", "instruction", Qt.AlignmentFlag.AlignLeft)
+        self.title = label(tr("About {app}", app=about.APP_NAME), "instruction", Qt.AlignmentFlag.AlignLeft)
         col.addWidget(self.title)
         col.addSpacing(14)
 
@@ -66,9 +67,9 @@ class AboutSheet(QWidget):
 
         links = QHBoxLayout()
         links.setSpacing(8)
-        self.welcome_btn = Pill("Read the welcome again")
-        self.licences_btn = Pill("Open licences")
-        self.copy_btn = Pill("Copy for a bug report")
+        self.welcome_btn = Pill(tr("Read the welcome again"))
+        self.licences_btn = Pill(tr("Open licences"))
+        self.copy_btn = Pill(tr("Copy for a bug report"))
         for b, fn in ((self.welcome_btn, self.welcome_again.emit), (self.licences_btn, self.open_licences),
                       (self.copy_btn, self.copy_support)):
             b.setObjectName("secondary")
@@ -84,7 +85,7 @@ class AboutSheet(QWidget):
         self.note.setWordWrap(False)
         self.note.setMinimumHeight(40)
         bottom.addWidget(self.note, 1)
-        self.close_btn = Pill("Done")
+        self.close_btn = Pill(tr("Done"))
         self.close_btn.clicked.connect(self.close_sheet)
         bottom.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         col.addLayout(bottom)
@@ -107,7 +108,7 @@ class AboutSheet(QWidget):
                 item.widget().deleteLater()
         self.rows.clear()
         for r, (k, v) in enumerate(about.facts()):
-            key = label(k, "faint", Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            key = label(tr(k), "faint", Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
             key.setWordWrap(False)
             key.setFixedWidth(84)
             if k in ELIDED:
@@ -116,7 +117,7 @@ class AboutSheet(QWidget):
             else:
                 val = label(v, "", Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
                 val.setStyleSheet("font-size: 13px;")
-            val.setAccessibleName(k)
+            val.setAccessibleName(tr(k))
             self.grid.addWidget(key, r, 0, Qt.AlignmentFlag.AlignTop)
             self.grid.addWidget(val, r, 1)
             self.rows[k] = val
@@ -154,13 +155,13 @@ class AboutSheet(QWidget):
     def open_licences(self) -> None:
         folder = about.licences_dir()
         if folder is None:
-            self.say("The licence texts aren't next to this copy of the app.")
+            self.say(tr("The licence texts aren't next to this copy of the app."))
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def copy_support(self) -> None:
         QApplication.clipboard().setText(about.support_text())
-        self.say("Copied: version and system only.")
+        self.say(tr("Copied: version and system only."))
 
     def say(self, text: str) -> None:
         """A quiet one-line message; it clears itself."""

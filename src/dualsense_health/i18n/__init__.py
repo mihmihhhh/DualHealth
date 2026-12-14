@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import string
 import unicodedata
 from functools import lru_cache
@@ -207,6 +208,106 @@ def trn(one: str, other: str, n, /, **fmt) -> str:
             if isinstance(got, str) and got:
                 return _format(got, fmt)
     return _format(one if category("en", n) == "one" else other, fmt)
+
+
+_SPEC = re.compile(r"\{(\w+)[^}]*\}")
+_INDEX: dict = {}
+
+
+def _compile(template: str):
+    """A message template to a regex that captures its placeholders (None when it has none to capture)."""
+    pattern, pos = "", 0
+    for m in _SPEC.finditer(template):
+        pattern += re.escape(template[pos:m.start()]) + f"(?P<{m.group(1)}>.+?)"
+        pos = m.end()
+    if not pos:
+        return None
+    try:
+        return re.compile(pattern + re.escape(template[pos:]) + r"\Z", re.S)
+    except re.error:
+        return None
+
+
+def _index() -> dict:
+    """What tr_stored needs, built once from every catalog: the English keys, their regexes, and the same for the
+    translated texts (so text stored in German can be shown in Polish, or English)."""
+    if not _INDEX:
+        keys, key_rx, rev_exact, rev_rx = set(), [], {}, []
+        for code in LANGUAGES:
+            if code == DEFAULT:
+                continue
+            for key, val in _load(code).items():
+                if not isinstance(val, str):
+                    continue
+                keys.add(key)
+                if val not in rev_exact:
+                    rev_exact[val] = key
+                if "{" in val and (rx := _compile(val)):
+                    rev_rx.append((rx, key))
+        for key in keys:
+            if "{" in key and (rx := _compile(key)):
+                key_rx.append((rx, key))
+        for lst in (key_rx, rev_rx):
+            lst.sort(key=lambda t: -len(t[0].pattern))  # the most specific template first
+        _INDEX.update(keys=keys, key_rx=key_rx, rev_exact=rev_exact, rev_rx=rev_rx)
+    return _INDEX
+
+
+def _translate_value(value: str) -> str:
+    """A value captured from stored text ('LEFT', 'Left', 'Speaker'): translated when the catalog knows the word."""
+    if current() in (DEFAULT, PSEUDO):
+        return value
+    for cand, shape in ((value, str), (value.capitalize(), str.upper if value.isupper() else str)):
+        got = _catalog.get(cand)
+        if isinstance(got, str) and got:
+            return shape(got)
+    return value
+
+
+def tr_stored(text: str) -> str:
+    """Show text that was stored earlier (a known issue's title, a saved event) in the language now in use.
+    It may be English or the language of the day it was written (the setting can change in between): the English
+    source is found by an exact hit or by a template whose placeholders match the stored values, then translated
+    again. Unknown text comes back unchanged."""
+    if not text:
+        return text
+    lang = current()
+    if lang == PSEUDO:
+        return "⟦" + text + "⟧"
+    idx = _index()
+    key, groups = None, {}
+    if text in idx["keys"]:
+        key = text
+    elif text in idx["rev_exact"]:
+        key = idx["rev_exact"][text]
+    else:
+        for rx, k in (*idx["key_rx"], *idx["rev_rx"]):
+            m = rx.match(text)
+            if m:
+                key, groups = k, m.groupdict()
+                break
+    if key is None:
+        return text
+    groups = {k: _translate_value(v) for k, v in groups.items()}
+    tpl = key if lang == DEFAULT else _catalog.get(key)
+    if not isinstance(tpl, str) or not tpl:
+        tpl = key
+    try:
+        return _SPEC.sub(lambda g: "{" + g.group(1) + "}", tpl).format(**groups) if groups else tpl
+    except (KeyError, IndexError, ValueError):
+        return text
+
+
+def store(text: str, /, **fmt) -> str:
+    """English text for something that is saved and shown later (a known issue's title): always English, so the
+    record does not depend on the language of the day; `tr_stored()` translates it when it is shown."""
+    return _format(text, fmt)
+
+
+def lower(text: str) -> str:
+    """A translated name set inside a sentence: lower-cased where that is right (not German nouns, no case in
+    Arabic/Hindi/Bengali/CJK, where lower() changes nothing anyway)."""
+    return text if current() == "de" else text.lower()
 
 
 def mark(text: str) -> str:

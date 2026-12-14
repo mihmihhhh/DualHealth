@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 PKG = Path(__file__).resolve().parents[1]
-CALLS = {"tr", "trn", "mark"}
+CALLS = {"tr", "trn", "mark", "store"}
 
 
 @dataclass

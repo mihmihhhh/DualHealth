@@ -8,60 +8,63 @@ from __future__ import annotations
 
 import sys
 
+from ..i18n import tr
+
 SETTING = "xbox_translator"  # on/off, off by default
 HIDE_SETTING = "xbox_translator_hide"  # hide the DualSense from games while translating (HidHide), on by default
 ACCEPTED = "xbox_translator_accepted"  # the NOTICE_VERSION last agreed to (0 = never)
 NOTICE_VERSION = 2  # 2: Steam games don't need it; HidHide is rarely needed (§90)
 
-TITLE = "Xbox translator"
-LEAD = ("Some games only understand Xbox controllers. While this is on, they see your DualSense as an Xbox "
-        "controller, and their rumble comes back to the DualSense. Games started from Steam don't need it: Steam "
-        "Input already does this.")
+TITLE = tr("Xbox translator")
+LEAD = tr("Some games only understand Xbox controllers. While this is on, they see your DualSense as an Xbox "
+          "controller, and their rumble comes back to the DualSense. Games started from Steam don't need it: Steam "
+          "Input already does this.")
 POINTS = (
-    ("You choose what to install",
-     "DualHealth never installs drivers. The list below shows what's already on this PC and where to get the "
-     "rest, from the makers' own pages."),
-    ("Not tested with anti-cheat",
-     "Not tested yet. Online games with strict anti-cheat may block a virtual controller or flag your "
-     "account. Switch it off before playing them."),
-    ("If a game shows two controllers",
-     "Most games see only the Xbox one. For the few that also see the DualSense, the optional HidHide hides it. "
-     "No adaptive triggers while it's on."),
-    ("Stays on this computer",
-     "Nothing is sent anywhere. It runs only while DualHealth is open."),
+    (tr("You choose what to install"),
+     tr("DualHealth never installs drivers. The list below shows what's already on this PC and where to get the "
+        "rest, from the makers' own pages.")),
+    (tr("Not tested with anti-cheat"),
+     tr("Not tested yet. Online games with strict anti-cheat may block a virtual controller or flag your "
+        "account. Switch it off before playing them.")),
+    (tr("If a game shows two controllers"),
+     tr("Most games see only the Xbox one. For the few that also see the DualSense, the optional HidHide hides it. "
+        "No adaptive triggers while it's on.")),
+    (tr("Stays on this computer"),
+     tr("Nothing is sent anywhere. It runs only while DualHealth is open.")),
 )
-AGREE = "Turn it on"
-CANCEL = "Not now"
+AGREE = tr("Turn it on")
+CANCEL = tr("Not now")
 
 # Status lines for the switch (plain words; `status()` picks one).
-UNSUPPORTED = "Windows only: Mac games already understand the DualSense."
-NO_DRIVER = ("Needs the ViGEmBus driver, which isn't on this PC. Switch on to see where to get it; DualHealth "
-             "doesn't install drivers.")
-READY = "Off. Games that only understand Xbox controllers won't see the DualSense."
-RUNNING = "On: games see an Xbox controller"  # status() adds " (player N)."
+UNSUPPORTED = tr("Windows only: Mac games already understand the DualSense.")
+NO_DRIVER = tr("Needs the ViGEmBus driver, which isn't on this PC. Switch on to see where to get it; DualHealth "
+               "doesn't install drivers.")
+READY = tr("Off. Games that only understand Xbox controllers won't see the DualSense.")
+RUNNING = tr("On: games see an Xbox controller")  # status() says "(player N)." with a sentence of its own
 
 # HidHide is rarely needed (§89–90): only a game that also reads the DualSense shows two controllers. Calm words.
-HIDE_NOT_INSTALLED = "If a game shows two controllers, the optional HidHide fixes that."
-HIDE_OFF = "Hiding is off: a game that also reads the DualSense may show two controllers."
-HIDE_WAITING = "Hides the DualSense from games while the translator is on."
-HIDE_ON = "Games see one controller: the DualSense is hidden from them until you switch off."
-HIDE_REPLUG = "To finish setting up HidHide, unplug and replug the controller (or restart the PC)."
-HIDE_BLOCKED_US = "HidHide didn't work with DualHealth here, so nothing is hidden. Most games don't need it."
+HIDE_NOT_INSTALLED = tr("If a game shows two controllers, the optional HidHide fixes that.")
+HIDE_OFF = tr("Hiding is off: a game that also reads the DualSense may show two controllers.")
+HIDE_WAITING = tr("Hides the DualSense from games while the translator is on.")
+HIDE_ON = tr("Games see one controller: the DualSense is hidden from them until you switch off.")
+HIDE_REPLUG = tr("To finish setting up HidHide, unplug and replug the controller (or restart the PC).")
+HIDE_BLOCKED_US = tr("HidHide didn't work with DualHealth here, so nothing is hidden. Most games don't need it.")
 
 
 # What the translator needs, shown on the notice with what's already on this PC. DualHealth installs neither: the
 # button only opens the project's official download page in the browser (owner, 2026-12-14: nobody gets drivers they
 # didn't ask for; a person who never uses the translator never needs either).
-NEEDS_TITLE = "What it needs on this PC"
+NEEDS_TITLE = tr("What it needs on this PC")
 NEEDS = (
-    ("vigembus", "ViGEmBus", "Required: makes the Xbox controller.", "https://github.com/nefarius/ViGEmBus/releases"),
-    ("hidhide", "HidHide", "Optional, rarely needed: for games that show two controllers.",
+    ("vigembus", "ViGEmBus", tr("Required: makes the Xbox controller."),
+     "https://github.com/nefarius/ViGEmBus/releases"),
+    ("hidhide", "HidHide", tr("Optional, rarely needed: for games that show two controllers."),
      "https://github.com/nefarius/HidHide/releases"),
 )
-INSTALLED = "Installed"
-MISSING = "Not installed"
-GET = "Download page"
-NEED_VIGEM_FIRST = "Install ViGEmBus first (then restart the PC if its installer asks), and come back."
+INSTALLED = tr("Installed")
+MISSING = tr("Not installed")
+GET = tr("Download page")
+NEED_VIGEM_FIRST = tr("Install ViGEmBus first (then restart the PC if its installer asks), and come back.")
 
 
 def requirements() -> list[dict]:
@@ -105,7 +108,8 @@ def status(running: bool = False, player: int | None = None) -> tuple[str, str]:
     if not driver_installed():
         return "no_driver", NO_DRIVER
     if running:
-        return "running", RUNNING + (f" (player {player})." if player else ".")
+        return "running", (tr("On: games see an Xbox controller (player {n}).", n=player) if player
+                           else tr("On: games see an Xbox controller."))
     return "ready", READY
 
 

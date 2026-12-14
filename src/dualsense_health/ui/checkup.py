@@ -15,6 +15,7 @@ from ..diagnostics.actuators import analyse_actuator
 from ..diagnostics.sticks import analyse_circularity, analyse_rest
 from ..diagnostics.trigger_motor import ZONES, MotorStep, analyse_motor, reached
 from ..diagnostics.triggers import analyse_trigger
+from ..i18n import tr
 from ..protocol import trigger_effects as te
 from .cue_flow import CueFlow
 from .internal_check import InternalCheckRunner
@@ -46,14 +47,15 @@ class CheckupRunner(QObject):
         self._timer.timeout.connect(self._tick)
         self._cue = CueFlow(hub, "checkup")  # optional light-bar guidance; never during its internal check
         hub.add_listener(self._feed)
-        hub.disconnected.connect(lambda _r: self._fail("Stopped: the controller disconnected. Nothing was changed."))
+        hub.disconnected.connect(
+            lambda _r: self._fail(tr("Stopped: the controller disconnected. Nothing was changed.")))
 
     # ------------------------------------------------------------------------------------------ control
     def start(self) -> None:
         if self.running:
             return
         if self.hub.ds is None or self.hub.info is None:
-            self.failed.emit("Connect the controller first.")
+            self.failed.emit(tr("Connect the controller first."))
             return
         self.running = True
         self.items: list[cu.Item] = []
@@ -62,7 +64,7 @@ class CheckupRunner(QObject):
 
     def stop(self) -> None:
         if self.running:
-            self._fail("Checkup stopped. Nothing was changed.")
+            self._fail(tr("Checkup stopped. Nothing was changed."))
 
     def skip(self) -> None:
         """Skip the current hands-on step: its items become 'not checked'."""
@@ -147,19 +149,22 @@ class CheckupRunner(QObject):
         problems = [c for c in report.checks if c.verdict in ("watch", "bad")]
         detail = problems[0].detail if problems else ""
         diags = sorted(report.diagnoses, key=lambda d: cz._RANK[d.cause], reverse=True)
-        self.items.append(cu.Item("internals", "Internals", report.verdict,
-                                  report.headline.replace("Internals: ", ""), detail).with_diagnosis(diags[0]))
+        self.items.append(cu.Item("internals", tr("Internals"), report.verdict,
+                                  report.summary, detail).with_diagnosis(diags[0]))
         gyro = [math.sqrt(sum(v * v for v in r.gyro_dps)) for r in rest]
         for i, side in enumerate(("Left", "Right")):
+            name = tr("Left stick drift") if i == 0 else tr("Right stick drift")
+            stick = tr("Left stick") if i == 0 else tr("Right stick")
             pts = [(r.sticks[2 * i], r.sticks[2 * i + 1]) for r in rest]
             if not pts:
                 continue
             res = analyse_rest(pts, gyro)
             verdict = "info" if res.touched else res.verdict.value
-            text = ("moved during the check" if res.touched else
-                    "centred" if res.direction == "centred" else f"{res.offset_pct:.1f}% off centre")
-            self.items.append(cu.Item("drift", f"{side} stick drift", verdict, text,
-                                      "" if verdict == "good" else res.summary(f"{side} stick"))
+            text = (tr("moved during the check") if res.touched else
+                    tr("centred") if res.direction == "centred"
+                    else tr("{pct:.1f}% off centre", pct=float(res.offset_pct)))
+            self.items.append(cu.Item("drift", name, verdict, text,
+                                      "" if verdict == "good" else res.summary(stick))
                               .with_diagnosis(cz.for_rest(side, res)))
         self._begin(1)
 
@@ -207,14 +212,20 @@ class CheckupRunner(QObject):
         elif phase == "sticks":
             cov = {s: analyse_circularity(self._points[s][-3000:]).coverage_pct for s in ("left", "right")}
             left = [s for s, c in cov.items() if c < COVERAGE_DONE]
-            self.progress.emit("Keep circling: " + " and ".join(left) + (" stick" if len(left) == 1 else " sticks")
-                               if left else "Done.")
+            if not left:
+                self.progress.emit(tr("Done."))
+            elif len(left) == 2:
+                self.progress.emit(tr("Keep circling: left and right sticks"))
+            else:
+                self.progress.emit(tr("Keep circling: left stick") if left[0] == "left"
+                                   else tr("Keep circling: right stick"))
             if not left or elapsed >= STICKS_TIMEOUT_S:
                 self._finish_step()
         elif phase == "buttons":
             missing = cu.missing_buttons(self._pressed)
             names = ", ".join(cu.BUTTON_NAMES[b] for b in missing[:4]) + (" …" if len(missing) > 4 else "")
-            self.progress.emit(f"{len(missing)} left: {names}" if missing else "All buttons respond.")
+            self.progress.emit(tr("{n} left: {names}", n=len(missing), names=names) if missing
+                               else tr("All buttons respond."))
             if not missing or elapsed >= BUTTONS_TIMEOUT_S:
                 self._finish_step()
         elif phase == "triggers":
@@ -224,7 +235,12 @@ class CheckupRunner(QObject):
                     self._trig_full[side] = True
             released = all(self._trig_full.values()) and all(v[-1][0] <= 2 for v in self._trig.values() if v)
             todo = [s.upper() for s, full in self._trig_full.items() if not full]
-            self.progress.emit(f"All the way down: {' and '.join(todo)}" if todo else "Now let go.")
+            if not todo:
+                self.progress.emit(tr("Now let go."))
+            elif len(todo) == 2:
+                self.progress.emit(tr("All the way down: L2 and R2"))
+            else:
+                self.progress.emit(tr("All the way down: {name}", name=todo[0]))
             if released or elapsed >= TRIGGERS_TIMEOUT_S:
                 self._finish_step()
 
@@ -256,39 +272,44 @@ class CheckupRunner(QObject):
             rest = [r.accel_g for r in self._rest[-225:]]
             for side in ("left", "right"):
                 r = analyse_actuator(side.title(), rest, self._vib[side])
-                self.items.append(cu.Item("vibration", f"{side.title()} vibration motor", r.verdict.value,
-                                          {"good": "works", "watch": "weak", "bad": "not moving"}[r.verdict.value],
+                name = tr("Left vibration motor") if side == "left" else tr("Right vibration motor")
+                self.items.append(cu.Item("vibration", name, r.verdict.value,
+                                          {"good": tr("works"), "watch": tr("weak"),
+                                           "bad": tr("not moving")}[r.verdict.value],
                                           "" if r.verdict.value == "good" else r.summary())
                                   .with_diagnosis(cz.for_actuator(r)))
         elif phase == "motors":
             for side in ("l2", "r2"):
                 r = analyse_motor(side.upper(), self._motor_steps[side])
-                self.items.append(cu.Item("motor", f"{side.upper()} trigger motor", r.verdict.value,
-                                          f"reached {r.reached} of {len(r.steps)} positions",
+                name = tr("L2 trigger motor") if side == "l2" else tr("R2 trigger motor")
+                self.items.append(cu.Item("motor", name, r.verdict.value,
+                                          tr("reached {n} of {m} positions", n=r.reached, m=len(r.steps)),
                                           "" if r.verdict.value == "good" else r.summary())
                                   .with_diagnosis(cz.for_motor(r)))
         elif phase == "sticks":
             for side in ("left", "right"):
                 r = analyse_circularity(self._points[side])
+                name = tr("Left stick range") if side == "left" else tr("Right stick range")
                 if skipped or r.coverage_pct < 90:
-                    self.items.append(cu.Item("range", f"{side.title()} stick range", "info", "not finished"))
+                    self.items.append(cu.Item("range", name, "info", tr("not finished")))
                 else:
-                    self.items.append(cu.Item("range", f"{side.title()} stick range", r.verdict.value,
-                                              f"weakest reach {r.min_radius * 100:.0f}%",
+                    self.items.append(cu.Item("range", name, r.verdict.value,
+                                              tr("weakest reach {pct:.0f}%", pct=float(r.min_radius * 100)),
                                               "" if r.verdict.value == "good" else
-                                              "The stick doesn't reach its full edge everywhere. Sticks → Fix → "
-                                              "Recalibrate range can restore it.")
+                                              tr("The stick doesn't reach its full edge everywhere. Sticks → Fix → "
+                                                 "Recalibrate range can restore it."))
                                       .with_diagnosis(cz.for_range(side.title(), r)))
         elif phase == "buttons":
             self.items.append(cu.buttons_item(self._pressed, skipped))
         elif phase == "triggers":
             for side in ("l2", "r2"):
                 vals = self._trig[side]
+                name = tr("L2 range") if side == "l2" else tr("R2 range")
                 if skipped or not vals or max(v for v, _ in vals) < 30:
-                    self.items.append(cu.Item("triggers", f"{side.upper()} range", "info", "not pressed"))
+                    self.items.append(cu.Item("triggers", name, "info", tr("not pressed")))
                     continue
                 r = analyse_trigger(vals, side.upper())
-                self.items.append(cu.Item("triggers", f"{side.upper()} range", r.verdict.value,
+                self.items.append(cu.Item("triggers", name, r.verdict.value,
                                           f"{r.min_value} → {r.max_value}",
                                           "" if r.verdict.value == "good" else r.summary())
                                   .with_diagnosis(cz.for_trigger(r)))

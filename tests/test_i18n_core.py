@@ -134,3 +134,23 @@ def test_catalogs_are_valid_json_for_known_languages():
     for code in LANGUAGES:
         if code != "en" and (i18n.CATALOG_DIR / f"{code}.json").exists():
             assert isinstance(json.loads((i18n.CATALOG_DIR / f"{code}.json").read_text(encoding="utf-8")), dict)
+
+
+def test_stored_text_is_shown_in_the_language_now_in_use(monkeypatch, tmp_path):
+    cats = {"de": {"Left stick drifts {pct:.1f} %": "Linker Stick driftet {pct:.1f} %", "Centre kept": "Mitte behalten"},
+            "pl": {"Left stick drifts {pct:.1f} %": "Lewy drążek dryfuje {pct:.1f} %", "Centre kept": "Środek zachowany"}}
+    monkeypatch.setattr(i18n, "_load", lambda code: cats.get(code, {}))
+    monkeypatch.setattr(i18n, "LANGUAGES", {"en": 0, "de": 0, "pl": 0})
+    i18n._INDEX.clear()
+    try:
+        i18n.set_language("pl")
+        assert i18n.tr_stored("Centre kept") == "Środek zachowany"  # stored in English
+        assert i18n.tr_stored("Left stick drifts 2.5 %") == "Lewy drążek dryfuje 2.5 %"
+        assert i18n.tr_stored("Mitte behalten") == "Środek zachowany"  # stored in German, shown in Polish
+        assert i18n.tr_stored("Linker Stick driftet 2.5 %") == "Lewy drążek dryfuje 2.5 %"
+        assert i18n.tr_stored("Something nobody translated") == "Something nobody translated"
+        i18n.set_language("en")
+        assert i18n.tr_stored("Linker Stick driftet 2.5 %") == "Left stick drifts 2.5 %"
+        assert i18n.tr_stored("Centre kept") == "Centre kept"
+    finally:
+        i18n._INDEX.clear()

@@ -6,16 +6,15 @@ control (UX audit P3-8)."""
 from __future__ import annotations
 
 import sys
-import time
 
 import psutil
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
-from ... import applog
-from ... import i18n
+from ... import applog, i18n
 from ...diagnostics import light_cues
+from ...i18n import mark, tr
 from ...monitor import control, settings
 from ...storage.paths import data_dir
 from .. import theme
@@ -27,7 +26,7 @@ from .common import actions_bar, hint, label, prose_html
 
 ROW_PAD = 6  # px above and below a row: airy, but 13 rows still fit at 1280 × 820 (UX audit N-10; 8 before the HD row)
 ROW_PAD_WIN = 3  # Windows has one more row (the Xbox translator): tighter keeps 1280 × 820 whole
-XBOX_SUB = "For games that only understand Xbox controllers. Only while this app is open."
+XBOX_SUB = tr("For games that only understand Xbox controllers. Only while this app is open.")
 
 
 def _row_pad() -> int:
@@ -44,7 +43,7 @@ def _gap() -> int:
 
 def _margin() -> int:
     return 8 if sys.platform == "win32" else 12
-CUE_LEGEND = "White: get ready  ·  Blue: do it  ·  Red: stop, hands off  ·  Green: done"
+CUE_LEGEND = tr("White: get ready  ·  Blue: do it  ·  Red: stop, hands off  ·  Green: done")
 STATUS_CLEAR_MS = 6000  # a one-off message fades away on its own (brief rule 4)
 
 
@@ -247,7 +246,7 @@ class VolumeControl:
         self.sliders: dict[str, QSlider] = {}
         self.values: dict[str, QLabel] = {}
         self.boxes: dict[str, QWidget] = {}
-        for key, name, value in (("sound_volume", "Sounds", sounds), ("music_volume", "Music", music)):
+        for key, name, value in (("sound_volume", mark("Sounds"), sounds), ("music_volume", mark("Music"), music)):
             s = QSlider(Qt.Orientation.Horizontal)
             s.setRange(0, 100)
             s.setSingleStep(5)
@@ -255,8 +254,8 @@ class VolumeControl:
             s.setMaximumWidth(260)
             s.setMinimumHeight(28)
             s.setValue(round(value * 100))
-            s.setAccessibleName(f"{name} volume")
-            s.setToolTip("50 % is the level they were made for.")
+            s.setAccessibleName(tr("{name} volume", name=tr(name)))
+            s.setToolTip(tr("50 % is the level they were made for."))
             v = label(f"{s.value()} %", "faint", Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             v.setFixedWidth(44)
             box = QWidget()
@@ -344,36 +343,39 @@ class SettingsPage(QWidget):
 
         self.track = Switch(bool(control.running_pid()) or cfg["background_tracking"])
         self.track_row = SettingRow(
-            "Track in the background",
-            "Watches stick drift, button wear and battery while you play, even when the app is closed. "
-            "Starts at login.", self.track)
+            tr("Track in the background"),
+            tr("Watches stick drift, button wear and battery while you play, even when the app is closed. "
+               "Starts at login."), self.track)
         self.track_status = _sub("", min_h=20)  # the tracker's state lives in its own row, not at the bottom
         self.track_row.text.addWidget(self.track_status)
         self.track_row.extra.append(self.track_status)
         self.notes = Switch(cfg["health_notices"])
-        self.notes_row = SettingRow("Health notes", "One quiet line at the top when something gets worse. "
-                                    "Nothing else.", self.notes)
+        self.notes_row = SettingRow(tr("Health notes"), tr("One quiet line at the top when something gets worse. "
+                                                         "Nothing else."), self.notes)
         self.intro = Switch(cfg.get("intro", True))
         self.pad = Switch(cfg.get("controller_nav", True))
         self.motion = Switch(cfg["reduced_motion"])
         self.sounds = Switch(cfg["sounds"])
         self.music = Switch(cfg["music"])
         self.cues = Switch(False)  # set from the setting and the controller in _update_cues
-        self.cues_row = SettingRow("Light cues", "Follow a test by the controller's own light.", self.cues)
+        self.cues_row = SettingRow(tr("Light cues"), tr("Follow a test by the controller's own light."), self.cues)
         self.hd = Switch(hdmodel.hd_wanted())  # the optional 4K model, fetched only when this is switched on
-        self.hd_row = SettingRow("High-detail textures", hdmodel.ROW_TEXT, self.hd)
+        self.hd_row = SettingRow(tr("High-detail textures"), hdmodel.ROW_TEXT, self.hd)
         self.hd_row.setToolTip(hdmodel.ROW_TIP)
         self.volume = VolumeControl(cfg.get("sound_volume", 0.5), cfg.get("music_volume", 0.5))
 
-        left.addWidget(_heading("Tracking"))
+        left.addWidget(_heading(tr("Tracking")))
         left.addWidget(self.track_row)
         left.addWidget(self.notes_row)
         left.addSpacing(_gap())
-        left.addWidget(_heading("This app"))
-        left.addWidget(SettingRow("Intro", "The short opening titles and music when the app starts.", self.intro))
-        left.addWidget(SettingRow("Use the controller here", "L1 / R1 change page, Options opens the page list, "
-                                  "D-pad moves, Cross selects, Circle goes back. Works only in this window.", self.pad))
-        left.addWidget(SettingRow("Reduce motion", "Stops the moving background and idle animations.", self.motion))
+        left.addWidget(_heading(tr("This app")))
+        left.addWidget(SettingRow(tr("Intro"), tr("The short opening titles and music when the app starts."),
+                                  self.intro))
+        left.addWidget(SettingRow(tr("Use the controller here"),
+                                  tr("L1 / R1 change page, Options opens the page list, D-pad moves, Cross selects, "
+                                     "Circle goes back. Works only in this window."), self.pad))
+        left.addWidget(SettingRow(tr("Reduce motion"), tr("Stops the moving background and idle animations."),
+                                  self.motion))
         left.addWidget(self.cues_row)  # an app preference; its columns stay level (a one-line explanation)
         if sys.platform != "win32":  # Windows' left column already carries the Xbox row: the HD row ends the right one
             left.addWidget(self.hd_row)
@@ -383,10 +385,11 @@ class SettingsPage(QWidget):
             left.addWidget(self._language_row())
         left.addStretch(1)
 
-        right.addWidget(_heading("Sound"))
-        self.sounds_row = SettingRow("Sounds", "Soft ticks and chimes. Ctrl+M (⌘M on a Mac) mutes all sound.",
+        right.addWidget(_heading(tr("Sound")))
+        self.sounds_row = SettingRow(tr("Sounds"), tr("Soft ticks and chimes. Ctrl+M (⌘M on a Mac) mutes all sound."),
                                      self.sounds)
-        self.music_row = SettingRow("Music", "A slow ambient background. It fades out when the app isn't in front.",
+        self.music_row = SettingRow(tr("Music"),
+                                    tr("A slow ambient background. It fades out when the app isn't in front."),
                                     self.music)
         for row, key, switch in ((self.sounds_row, "sound_volume", self.sounds),
                                  (self.music_row, "music_volume", self.music)):
@@ -395,7 +398,7 @@ class SettingsPage(QWidget):
         right.addWidget(self.sounds_row)
         right.addWidget(self.music_row)
         right.addSpacing(_gap())
-        right.addWidget(_heading("You"))
+        right.addWidget(_heading(tr("You")))
         if sys.platform != "win32":  # Windows' right column is the taller one (it carries the HD row)
             right.addWidget(self._language_row())
         right.addWidget(self._controller_row())
@@ -420,9 +423,9 @@ class SettingsPage(QWidget):
             if hasattr(hub, sig):
                 getattr(hub, sig).connect(lambda *_: self._update_cues())
         self.motion.toggled.connect(lambda on: (settings.save("reduced_motion", on), on_motion(on)))
-        self.hint = hint("Changes apply straight away.\n" + key_text("Ctrl+M turns all sound off or on."))
+        self.hint = hint(tr("Changes apply straight away.") + "\n" + key_text(tr("Ctrl+M turns all sound off or on.")))
         # About lives in the bottom row (Settings has no spare height for it: it must not scroll at 1280 × 820)
-        self.about_btn = Pill("About")
+        self.about_btn = Pill(tr("About"))
         self.about_btn.setObjectName("secondary")
         self.about_btn.clicked.connect(lambda: self.window().show_about())
         self.actions = actions_bar(self.about_btn)
@@ -480,7 +483,7 @@ class SettingsPage(QWidget):
         from ..translator_sheet import PS_HINT
 
         self.xbox = Switch(False)
-        self.xbox_row = SettingRow("Xbox translator", XBOX_SUB, self.xbox)
+        self.xbox_row = SettingRow(tr("Xbox translator"), XBOX_SUB, self.xbox)
         self.xbox_sub = self.xbox_row.sub
         self.xbox_row.setToolTip(PS_HINT)
         self.xbox.setToolTip(PS_HINT)
@@ -511,8 +514,8 @@ class SettingsPage(QWidget):
     def _on_xbox(self, on: bool) -> None:
         from ...translator import notice
 
-        tr = self._translator()
-        if tr is None:
+        trans = self._translator()
+        if trans is None:
             self.xbox.set_on(False)
             return
         if on and (not notice.accepted() or not notice.ready()):
@@ -521,7 +524,7 @@ class SettingsPage(QWidget):
             if callable(ask):
                 ask()
             return
-        tr.set_enabled(on)
+        trans.set_enabled(on)
         self._refresh_xbox()
 
     @staticmethod
@@ -552,14 +555,14 @@ class SettingsPage(QWidget):
     def _refresh_xbox(self) -> None:
         from ...translator import notice
 
-        tr = self._translator()
-        if self.xbox is None or tr is None:
+        trans = self._translator()
+        if self.xbox is None or trans is None:
             return
-        running = tr.engine.running
+        running = trans.engine.running
         if self.xbox.on != running:
             self.xbox.set_on(running)
-        state, words = tr.status()
-        hstate, hwords = tr.hide_status()
+        state, words = trans.status()
+        hstate, hwords = trans.hide_status()
         if running or state in ("no_driver", "error"):
             told = running and hstate in ("hidden", "replug", "not_installed", "error")
             line = words + (" " + hwords if told else "")
@@ -577,7 +580,7 @@ class SettingsPage(QWidget):
                 "watch" if state == "no_driver" or (running and hstate == "not_installed") else "")
         self.xbox_sub.setAccessibleDescription(line or XBOX_SUB)
         if kind:
-            html = self._xbox_html(words, tone, hwords, kind, "To do:" if kind == "todo" else "")
+            html = self._xbox_html(words, tone, hwords, kind, tr("To do:") if kind == "todo" else "")
         else:
             html = self._xbox_html(line or XBOX_SUB, tone if line else "")
         self.xbox_sub.set_html(html)
@@ -591,9 +594,9 @@ class SettingsPage(QWidget):
 
     def _controller_row(self) -> QWidget:
         """The registered controller (§23): model, name, purchase month; Edit reopens the registration sheet."""
-        row = PlainRow("Your controller", "Connect a controller to register it.")
+        row = PlainRow(tr("Your controller"), tr("Connect a controller to register it."))
         self.controller_sub = row.sub
-        self.edit_controller = Pill("Edit")
+        self.edit_controller = Pill(tr("Edit"))
         self.edit_controller.setObjectName("secondary")
         self.edit_controller.clicked.connect(lambda: self.window().ask_registration(force=True))
         row.top.addWidget(self.edit_controller, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -606,13 +609,15 @@ class SettingsPage(QWidget):
         info = getattr(self.hub, "info", None)
         self.edit_controller.setEnabled(info is not None)
         if info is None:
-            self.controller_sub.set_html(_html("Connect a controller to register it."))
+            self.controller_sub.set_html(_html(tr("Connect a controller to register it.")))
             return
         reg = registry.get(info.mac)
         if reg is None or not (reg.model_code or reg.nickname or reg.purchase):
-            self.controller_sub.set_html(_html("Not registered yet. Model, name and purchase month are all optional."))
+            self.controller_sub.set_html(
+                _html(tr("Not registered yet. Model, name and purchase month are all optional.")))
             return
-        bits = [reg.nickname, reg.model_code, f"bought {reg.purchase[5:]}/{reg.purchase[:4]}" if reg.purchase else ""]
+        bits = [reg.nickname, reg.model_code,
+                tr("bought {month}/{year}", month=reg.purchase[5:], year=reg.purchase[:4]) if reg.purchase else ""]
         self.controller_sub.set_html(_html("  ·  ".join(b for b in bits if b)))
 
     def _language_row(self) -> QWidget:
@@ -648,19 +653,19 @@ class SettingsPage(QWidget):
 
     def _data_row(self) -> QWidget:
         """Everything stays on this computer; show where, and let the owner wipe it."""
-        row = PlainRow("Your data", "History and calibrations stay on this computer. Nothing is sent anywhere.")
-        show = Pill("Show data folder")
+        row = PlainRow(tr("Your data"), tr("History and calibrations stay on this computer. Nothing is sent anywhere."))
+        show = Pill(tr("Show data folder"))
         show.setObjectName("secondary")
         show.setToolTip(str(data_dir()))
         show.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(data_dir()))))
-        logs = Pill("Open logs")
+        logs = Pill(tr("Open logs"))
         logs.setObjectName("secondary")
         logs.setToolTip(str(applog.log_dir()))
         logs.clicked.connect(self._open_logs)
-        wipe = Pill("Delete history")
+        wipe = Pill(tr("Delete history"))
         wipe.setObjectName("secondary")
         wipe.clicked.connect(self._delete_history)
-        everything = Pill("Delete everything")
+        everything = Pill(tr("Delete everything"))
         everything.setObjectName("secondary")
         everything.clicked.connect(self._delete_everything)
         self.open_logs_btn, self.delete_history_btn, self.delete_everything_btn = logs, wipe, everything
@@ -680,11 +685,11 @@ class SettingsPage(QWidget):
         return row
 
     def _delete_history(self) -> None:
-        if not ask(self, "Delete all history?",
-                   "Every recorded minute, event and battery run, for all controllers, including the backups.\n"
-                   "Calibration snapshots stay, so an earlier calibration can still be restored. "
-                   "This can't be undone.",
-                   "Delete history", "Keep it"):  # Enter/Esc keep it: the safe answer is the default
+        if not ask(self, tr("Delete all history?"),
+                   tr("Every recorded minute, event and battery run, for all controllers, including the backups.\n"
+                      "Calibration snapshots stay, so an earlier calibration can still be restored. "
+                      "This can't be undone."),
+                   tr("Delete history"), tr("Keep it")):  # Enter/Esc keep it: the safe answer is the default
             return
         from ...storage.history import HistoryStore
 
@@ -693,21 +698,21 @@ class SettingsPage(QWidget):
             store.delete_all()
             store.close()
         except Exception as exc:  # noqa: BLE001 - a locked/corrupt file must not crash the app
-            self._note(f"Couldn't delete the history: {exc}")
+            self._note(tr("Couldn't delete the history: {error}", error=exc))
             return
-        self._note("History deleted.")
+        self._note(tr("History deleted."))
 
     @staticmethod
     def _open_logs() -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(applog.log_dir())))
 
     def _delete_everything(self) -> None:
-        if not ask(self, "Delete everything?",
-                   "This removes everything DualHealth has saved on this computer: the history, your controllers' "
-                   "names and purchase dates, the saved calibrations that Restore uses, your settings, the logs and "
-                   "all backups. It can't be undone.\n\n"
-                   "Calibrations saved on a controller itself stay on the controller.",
-                   "Delete everything", "Keep"):  # Enter/Esc keep it: the safe answer is the default
+        if not ask(self, tr("Delete everything?"),
+                   tr("This removes everything DualHealth has saved on this computer: the history, your "
+                      "controllers' names and purchase dates, the saved calibrations that Restore uses, your "
+                      "settings, the logs and all backups. It can't be undone.\n\n"
+                      "Calibrations saved on a controller itself stay on the controller."),
+                   tr("Delete everything"), tr("Keep")):  # Enter/Esc keep it: the safe answer is the default
             return
         from ...storage import wipe
 
@@ -717,10 +722,10 @@ class SettingsPage(QWidget):
         if hasattr(window, "after_wipe"):
             window.after_wipe()
         if result.complete:
-            self._note("Everything deleted. The app starts fresh next time.")
+            self._note(tr("Everything deleted. The app starts fresh next time."))
         else:
             left = ", ".join(result.failed[:2]) + ("…" if len(result.failed) > 2 else "")
-            self._note(f"Almost everything deleted; couldn't remove {left}.")
+            self._note(tr("Almost everything deleted; couldn't remove {left}.", left=left))
 
     def _reset_after_wipe(self) -> None:
         """The settings went with the data: the switches and sliders show (and apply) the defaults again. Tracking was
@@ -765,9 +770,9 @@ class SettingsPage(QWidget):
         self._update_controller_row()
         self._update_cues()
         if self.xbox is not None:
-            tr = self._translator()
-            if tr is not None and not getattr(self, "_xbox_hooked", False):
-                tr.changed.connect(self._refresh_xbox)  # the window wasn't there yet when the page was built
+            trans = self._translator()
+            if trans is not None and not getattr(self, "_xbox_hooked", False):
+                trans.changed.connect(self._refresh_xbox)  # the window wasn't there yet when the page was built
                 self._xbox_hooked = True
             self._refresh_xbox()
         self._refresh()
@@ -799,7 +804,7 @@ class SettingsPage(QWidget):
         pid = control.running_pid()
         if not pid:
             # the switch already says "off": no second sentence for it (UX explore #26)
-            self._set_track_status("" if not self.track.on else "Starting…")
+            self._set_track_status("" if not self.track.on else tr("Starting…"))
             return
         try:
             p = psutil.Process(pid)
@@ -808,8 +813,10 @@ class SettingsPage(QWidget):
         except psutil.Error:
             return
         files = [p for p in (data_dir() / "history.sqlite-wal", data_dir() / "history.sqlite") if p.exists()]
-        last = ""
+        line = tr("Running")
         if files:  # WAL mode: recent writes land in the -wal file first
-            last = " · last saved " + time.strftime("%H:%M", time.localtime(max(f.stat().st_mtime for f in files)))
+            at = i18n.fmt_datetime(max(f.stat().st_mtime for f in files), "HH:mm")
+            line = tr("Running · last saved {at}", at=at)
         # raw figures in the tooltip, plain words on the line (UX audit P2-12)
-        self._set_track_status(f"Running{last}", f"{cpu:.1f}% CPU, {mem:.0f} MB. It pauses while this window is open.")
+        self._set_track_status(line, tr("{cpu:.1f}% CPU, {mem:.0f} MB. It pauses while this window is open.",
+                                        cpu=float(cpu), mem=float(mem)))

@@ -25,6 +25,9 @@ import math
 import statistics
 from dataclasses import asdict, dataclass, field
 
+from .. import i18n
+from ..i18n import tr, trn
+
 TS_HZ = 3_000_000
 G = 1.0
 G_OK = 0.08  # |g| within 8 % of 1 g (owner's: 1.043)
@@ -67,13 +70,21 @@ class Report:
 
     @property
     def headline(self) -> str:
+        return tr("Internals: {text}", text=self.summary)
+
+    @property
+    def summary(self) -> str:
+        """The headline without its 'Internals: ' lead."""
         bad = [c for c in self.checks if c.verdict == "bad"]
         watch = [c for c in self.checks if c.verdict == "watch"]
         if bad:
-            return f"Internals: {bad[0].name.lower()} needs attention" + (f" (+{len(bad) - 1})" if len(bad) > 1 else "")
+            name = i18n.lower(bad[0].name)
+            if len(bad) > 1:
+                return tr("{name} needs attention (+{more})", name=name, more=len(bad) - 1)
+            return tr("{name} needs attention", name=name)
         if watch:
-            return f"Internals: {len(watch)} to keep an eye on"
-        return "Internals: all healthy"
+            return trn("{n} to keep an eye on", "{n} to keep an eye on", len(watch))
+        return tr("all healthy")
 
     @property
     def diagnoses(self) -> list:
@@ -113,7 +124,7 @@ class RestSample:
 
 def link_check(samples: list[RestSample], usb: bool = True) -> Check:
     if len(samples) < 50:
-        return Check("link", "Report timing", "bad", "no reports", "The controller stopped sending data.")
+        return Check("link", tr("Report timing"), "bad", tr("no reports"), tr("The controller stopped sending data."))
     d = [((b.ts - a.ts) & 0xFFFFFFFF) * 1e6 / TS_HZ for a, b in zip(samples, samples[1:], strict=False)]
     d = [x for x in d if x < 1e6]  # a reconnect jump is not jitter
     mod = 256 if usb else 16  # Bluetooth's report counter is 4 bits (protocol/input_report.raw_seq)
@@ -133,18 +144,19 @@ def link_check(samples: list[RestSample], usb: bool = True) -> Check:
     uneven = usb and sd > INTERVAL_JITTER_OK_US
     verdict = "bad" if lost >= 2 else "watch" if lost >= 0.5 or uneven else "good"
     if lost >= 0.5 and usb:
-        detail = (f"{lost:.1f}% of reports went missing. Try another cable or port first; if it stays, the "
-                  "controller's connection hardware may be damaged.")
+        detail = tr("{lost:.1f}% of reports went missing. Try another cable or port first; if it stays, the "
+                    "controller's connection hardware may be damaged.", lost=lost)
     elif lost >= 0.5:
-        detail = (f"{lost:.1f}% of reports went missing over Bluetooth. Move closer to the computer or away from "
-                  "Wi-Fi routers and USB 3 hubs; if it stays, check with the cable to tell the radio from the "
-                  "controller.")
+        detail = tr("{lost:.1f}% of reports went missing over Bluetooth. Move closer to the computer or away from "
+                    "Wi-Fi routers and USB 3 hubs; if it stays, check with the cable to tell the radio from the "
+                    "controller.", lost=lost)
     elif uneven:
-        detail = ("Reports arrive unevenly. A busy computer can cause this; if it stays on a quiet computer, the "
-                  "controller's processor is struggling.")
+        detail = tr("Reports arrive unevenly. A busy computer can cause this; if it stays on a quiet computer, the "
+                    "controller's processor is struggling.")
     else:
         detail = ""
-    return Check("link", "Report timing", verdict, f"every {med / 1000:.2f} ms ± {sd / 1000:.2f}, {lost:.1f}% lost",
+    return Check("link", tr("Report timing"), verdict,
+                 tr("every {med:.2f} ms ± {sd:.2f}, {lost:.1f}% lost", med=med / 1000, sd=sd / 1000, lost=lost),
                  detail, {"interval_ms": round(med / 1000, 3), "jitter_ms": round(sd / 1000, 3),
                           "lost_pct": round(lost, 3)})
 
@@ -158,10 +170,10 @@ def moved(samples: list[RestSample]) -> bool:
 
 def motion_check(samples: list[RestSample]) -> Check:
     if len(samples) < 50:
-        return Check("motion", "Motion sensor", "bad", "no data", "The controller sent no motion data.")
+        return Check("motion", tr("Motion sensor"), "bad", tr("no data"), tr("The controller sent no motion data."))
     if moved(samples):
-        return Check("motion", "Motion sensor", "info", "moved during the check",
-                     "Put the controller down on a table and run the check again.")
+        return Check("motion", tr("Motion sensor"), "info", tr("moved during the check"),
+                     tr("Put the controller down on a table and run the check again."))
     mag = [math.sqrt(sum(a * a for a in s.accel_g)) for s in samples]
     g = statistics.median(mag)
     bias = [statistics.mean(s.gyro_dps[k] for s in samples) for k in range(3)]
@@ -177,43 +189,48 @@ def motion_check(samples: list[RestSample]) -> Check:
     verdict = _worst(v_g, v_b, v_n, "bad" if stuck or pinned else "good")
     detail = ""
     if stuck or pinned:
-        detail = "A motion axis is frozen or pinned at its limit: the sensor (or its connection) is likely damaged."
+        detail = tr("A motion axis is frozen or pinned at its limit: the sensor (or its connection) is likely "
+                    "damaged.")
     elif v_g != "good":
-        detail = f"Gravity reads {g:.2f} g instead of 1.00: the sensor may have shifted, e.g. after a hard knock."
+        detail = tr("Gravity reads {g:.2f} g instead of 1.00: the sensor may have shifted, e.g. after a hard knock.",
+                    g=g)
     elif verdict != "good":
-        detail = "The gyro drifts or is noisy at rest. Motion controls may wander."
-    return Check("motion", "Motion sensor", verdict,
-                 f"gravity {g:.2f} g, gyro {worst_bias:.2f} °/s offset, {worst_noise:.2f} °/s noise", detail,
+        detail = tr("The gyro drifts or is noisy at rest. Motion controls may wander.")
+    return Check("motion", tr("Motion sensor"), verdict,
+                 tr("gravity {g:.2f} g, gyro {bias:.2f} °/s offset, {noise:.2f} °/s noise",
+                    g=g, bias=worst_bias, noise=worst_noise), detail,
                  {"g": round(g, 4), "gyro_bias": round(worst_bias, 3), "gyro_noise": round(worst_noise, 3),
                   "stuck_axes": stuck, "pinned": pinned})
 
 
 def inputs_check(samples: list[RestSample]) -> Check:
     if len(samples) < 50:
-        return Check("inputs", "Sticks, triggers and buttons at rest", "bad", "no data")
+        return Check("inputs", tr("Sticks, triggers and buttons at rest"), "bad", tr("no data"))
     spreads = [max(s.sticks[k] for s in samples) - min(s.sticks[k] for s in samples) for k in range(4)]
     trig = max(max(s.triggers) for s in samples)
     held = max(s.buttons_down for s in samples)
     issues = []
-    names = ("left stick (left/right)", "left stick (up/down)", "right stick (left/right)", "right stick (up/down)")
+    names = (tr("left stick (left/right)"), tr("left stick (up/down)"), tr("right stick (left/right)"),
+             tr("right stick (up/down)"))
     means = [statistics.fmean(s.sticks[k] for s in samples) for k in range(4)]
     stuck = [names[k] for k in range(4) if abs(means[k] - 127.5) > STICK_STUCK_COUNTS]
     for name in stuck:  # hands off, yet far from centre: the sensor or its wiring (seen 2026-12-12: RX read 0)
-        issues.append(f"the {name} reads far off centre with nobody touching it")
+        issues.append(tr("the {name} reads far off centre with nobody touching it", name=name))
     if max(spreads) > STICK_REST_SPREAD:
-        issues.append("a stick jitters at rest")
+        issues.append(tr("a stick jitters at rest"))
     if trig > TRIGGER_REST_MAX:
-        issues.append("a trigger doesn't return to 0")
+        issues.append(tr("a trigger doesn't return to 0"))
     if held:
-        issues.append("a button reads as held")
+        issues.append(tr("a button reads as held"))
     verdict = "bad" if stuck else "good" if not issues else "watch"
     detail = ("" if not issues else
-              "Recalibrating can't fix this: the stick's sensor isn't reporting its position. Check the Sticks page; "
-              "if it stays off centre after a restart, the stick module needs repair or replacement." if stuck else
-              "Hands off and run it again; if it stays, open the matching test page.")
-    return Check("inputs", "Sticks, triggers and buttons at rest", verdict,
-                 "steady" if not issues else ", ".join(issues), detail,
-                 {"stick_spread": spreads, "trigger_rest": trig, "buttons_held": held,
+              tr("Recalibrating can't fix this: the stick's sensor isn't reporting its position. Check the Sticks "
+                 "page; if it stays off centre after a restart, the stick module needs repair or replacement.")
+              if stuck else
+              tr("Hands off and run it again; if it stays, open the matching test page."))
+    return Check("inputs", tr("Sticks, triggers and buttons at rest"), verdict,
+                 tr("steady") if not issues else ", ".join(issues), detail,
+                 {"stick_spread": spreads, "trigger_rest": trig, "buttons_held": held, "stick_stuck": len(stuck),
                   "stick_rest": [round(m, 1) for m in means]})
 
 
@@ -222,19 +239,30 @@ def response_check(latencies_ms: list[float | None], usb: bool = True) -> Check:
     answered = [x for x in latencies_ms if x is not None]
     missed = len(latencies_ms) - len(answered)
     if not answered:
-        return Check("response", "Command response", "bad", "no answer",
-                     "The controller didn't confirm any command. Its processor may be stuck: restart it (Help).")
+        return Check("response", tr("Command response"), "bad", tr("no answer"),
+                     tr("The controller didn't confirm any command. Its processor may be stuck: restart it (Help)."))
     med = statistics.median(answered)
     worst = max(answered)
     ok_ms, watch_ms = (ECHO_OK_MS, ECHO_WATCH_MS) if usb else (ECHO_OK_BT_MS, ECHO_WATCH_BT_MS)
     verdict = ("good" if med <= ok_ms and missed == 0 else
                "watch" if med <= watch_ms and missed <= 2 else "bad")
-    detail = ("" if verdict == "good" else
-              f"Commands take {med:.0f} ms to confirm{f' and {missed} went unanswered' if missed else ''}; a healthy "
-              + ("controller answers in about 11 ms over USB." if usb else
-                 "controller answers in about 20–45 ms over Bluetooth."))
-    return Check("response", "Command response", verdict,
-                 f"{med:.1f} ms (slowest {worst:.1f}), {len(answered)}/{len(latencies_ms)} answered", detail,
+    if verdict == "good":
+        detail = ""
+    elif usb and missed:
+        detail = tr("Commands take {med:.0f} ms to confirm and {missed} went unanswered; a healthy controller "
+                    "answers in about 11 ms over USB.", med=med, missed=missed)
+    elif usb:
+        detail = tr("Commands take {med:.0f} ms to confirm; a healthy controller answers in about 11 ms over USB.",
+                    med=med)
+    elif missed:
+        detail = tr("Commands take {med:.0f} ms to confirm and {missed} went unanswered; a healthy controller "
+                    "answers in about 20–45 ms over Bluetooth.", med=med, missed=missed)
+    else:
+        detail = tr("Commands take {med:.0f} ms to confirm; a healthy controller answers in about 20–45 ms over "
+                    "Bluetooth.", med=med)
+    return Check("response", tr("Command response"), verdict,
+                 tr("{med:.1f} ms (slowest {worst:.1f}), {answered}/{total} answered",
+                    med=med, worst=worst, answered=len(answered), total=len(latencies_ms)), detail,
                  {"median_ms": round(med, 2), "max_ms": round(worst, 2), "missed": missed,
                   "n": len(latencies_ms)})
 
@@ -255,53 +283,58 @@ class MemoryProbe:
 
 def memory_check(m: MemoryProbe, usb: bool = True) -> Check:
     if m.read_a is None and not usb:  # reads work over Bluetooth too (§49): unreadable is a finding, not a limit
-        return Check("memory", "Calibration memory", "watch", "not readable",
-                     "The controller didn't return its calibration values over Bluetooth. Try again closer to the "
-                     "computer, or with the USB cable.")
+        return Check("memory", tr("Calibration memory"), "watch", tr("not readable"),
+                     tr("The controller didn't return its calibration values over Bluetooth. Try again closer to "
+                        "the computer, or with the USB cable."))
     if m.read_a is None:
-        return Check("memory", "Calibration memory", "watch", "not readable",
-                     "This controller didn't return its calibration values (some clones and old firmware don't).")
+        return Check("memory", tr("Calibration memory"), "watch", tr("not readable"),
+                     tr("This controller didn't return its calibration values (some clones and old firmware "
+                        "don't)."))
     if m.read_a != m.read_b:
-        return Check("memory", "Calibration memory", "bad", "reads differ",
-                     "Two reads of the same memory gave different values: the memory or its processor is faulty.")
+        return Check("memory", tr("Calibration memory"), "bad", tr("reads differ"),
+                     tr("Two reads of the same memory gave different values: the memory or its processor is "
+                        "faulty."))
     if m.writeback_ok is False or m.nudge_seen is False:
-        return Check("memory", "Calibration memory", "bad", "write didn't take",
-                     "A change written to working memory didn't read back. Calibration can't be trusted to stick.")
+        return Check("memory", tr("Calibration memory"), "bad", tr("write didn't take"),
+                     tr("A change written to working memory didn't read back. Calibration can't be trusted to "
+                        "stick."))
     if m.restored is False:
-        return Check("memory", "Calibration memory", "bad", "couldn't restore",
-                     "Restart the controller (Help) to drop the test value; then run the check again.")
+        return Check("memory", tr("Calibration memory"), "bad", tr("couldn't restore"),
+                     tr("Restart the controller (Help) to drop the test value; then run the check again."))
     # the write test only runs while the permanent memory is locked (then a write is guaranteed temporary)
-    tested = ("reads, writes and restores cleanly" if m.writeback_ok else
-              "reads cleanly (write test skipped: permanent memory not locked)")
-    return Check("memory", "Calibration memory", "good", tested, "", {"writes_tested": bool(m.writeback_ok)})
+    tested = (tr("reads, writes and restores cleanly") if m.writeback_ok else
+              tr("reads cleanly (write test skipped: permanent memory not locked)"))
+    return Check("memory", tr("Calibration memory"), "good", tested, "", {"writes_tested": bool(m.writeback_ok)})
 
 
 def storage_check(m: MemoryProbe) -> Check:
     if m.nvs in ("unlocked", "pending_reboot"):
-        return Check("storage", "Permanent memory", "watch", "left open",
-                     "A save to permanent memory was left unfinished. Restart the controller (Help).",
+        return Check("storage", tr("Permanent memory"), "watch", tr("left open"),
+                     tr("A save to permanent memory was left unfinished. Restart the controller (Help)."),
                      {"nvs": m.nvs})
     if m.read_a is not None and m.last_seen is not None and m.read_a != m.last_seen and not m.changed_by_us:
-        return Check("storage", "Permanent memory", "watch", "calibration changed",
-                     "The stick calibration is different from last time, and not by this app. If no other tool "
-                     "calibrated it, the controller lost its saved calibration.", {"nvs": m.nvs, "changed": True})
-    result = "locked, calibration unchanged" if m.last_seen is not None else "locked"
-    return Check("storage", "Permanent memory", "good" if m.nvs == "locked" else "info", result, "",
+        return Check("storage", tr("Permanent memory"), "watch", tr("calibration changed"),
+                     tr("The stick calibration is different from last time, and not by this app. If no other tool "
+                        "calibrated it, the controller lost its saved calibration."),
+                     {"nvs": m.nvs, "changed": True})
+    result = tr("locked, calibration unchanged") if m.last_seen is not None else tr("locked")
+    return Check("storage", tr("Permanent memory"), "good" if m.nvs == "locked" else "info", result, "",
                  {"nvs": m.nvs, "changed": False})
 
 
 def identity_check(fw_a, fw_b, motion_cal) -> Check:
     if fw_a is None:
-        return Check("identity", "Firmware and factory data", "watch", "firmware not readable")
+        return Check("identity", tr("Firmware and factory data"), "watch", tr("firmware not readable"))
     if fw_a != fw_b:
-        return Check("identity", "Firmware and factory data", "bad", "firmware reads differ",
-                     "The same information read twice came back different.")
+        return Check("identity", tr("Firmware and factory data"), "bad", tr("firmware reads differ"),
+                     tr("The same information read twice came back different."))
     plausible = motion_cal is not None and all(
         c.denom != 0 and c.numer != 0 and abs(c.bias) < 2000 for c in (*motion_cal.gyro, *motion_cal.accel))
     if not plausible:
-        return Check("identity", "Firmware and factory data", "watch", "factory calibration looks wrong",
-                     "The factory motion calibration is missing or implausible (common on clones).")
-    return Check("identity", "Firmware and factory data", "good", f"firmware {fw_a.fw_version_str}, factory data OK")
+        return Check("identity", tr("Firmware and factory data"), "watch", tr("factory calibration looks wrong"),
+                     tr("The factory motion calibration is missing or implausible (common on clones)."))
+    return Check("identity", tr("Firmware and factory data"), "good",
+                 tr("firmware {version}, factory data OK", version=fw_a.fw_version_str))
 
 
 def build_report(rest: list[RestSample], latencies: list[float | None], memory: MemoryProbe, fw_a, fw_b,
