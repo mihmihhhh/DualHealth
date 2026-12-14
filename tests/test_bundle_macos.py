@@ -101,7 +101,8 @@ def test_the_spec_has_a_lite_flavour_that_the_full_build_does_not_trip():
     assert "edition_marker(" in SPEC  # the app learns its edition from the file the build wrote
     bd = _bundle_data()
     assert ("ui", "view3d", "web") in bd.LITE_SKIPPED_DIRS and ("ui", "assets", "model") in bd.LITE_SKIPPED_DIRS
-    assert 'BUNDLE_ID = "app.dualhealth.DualHealthLite" if LITE' in SPEC and 'APP_NAME = "DualHealth Lite" if LITE' in SPEC
+    assert 'BUNDLE_ID = "app.dualhealth.DualHealthLite" if LITE' in SPEC
+    assert 'APP_NAME = "DualHealth Lite" if LITE' in SPEC
 
 
 def test_pyobjc_is_bundled_on_the_mac_because_the_app_uses_it():

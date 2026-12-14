@@ -54,7 +54,7 @@ def test_the_lite_buttons_point_at_the_files_the_same_release_carries():
     assert "build.ps1 -Lite" in win and FIXED_LITE in win and "/DLite=1" in win
     assert "build.sh --lite" in mac and FIXED_LITE_MAC in mac
     for job in (win, mac):  # Lite goes on the SAME release: the version tag check stays one, the upload one list
-        assert job.count("gh release create") == 1 and "Lite" in job[job.index("gh release view"):]
+        assert job.count("gh release create") == 1 and "Lite" in job[job.index("Publish the release"):]
 
 
 def test_windows_and_mac_jobs_share_one_release_whichever_finishes_first():
