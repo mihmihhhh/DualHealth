@@ -106,7 +106,17 @@ class ControllerHub(QObject):
         from .activity import AWAY, BEHIND
 
         hz = UI_HZ if self._recording else {AWAY: AWAY_HZ, BEHIND: BEHIND_HZ}.get(self._level, UI_HZ)
-        if self._timer.isActive() and self._timer.interval() != 1000 // hz:
+        # A precise timer keeps Windows' clock at high resolution, which stops the CPU resting in its power-saving
+        # states (Microsoft, timeBeginPeriod). Only smooth animation needs it; a few ticks a second while nobody is
+        # looking use the ordinary, coalescable timer. Changing the type needs a restart.
+        kind = Qt.TimerType.PreciseTimer if hz >= BEHIND_HZ else Qt.TimerType.CoarseTimer
+        if not self._timer.isActive():
+            return
+        if self._timer.timerType() != kind:
+            self._timer.stop()
+            self._timer.setTimerType(kind)
+            self._timer.start(1000 // hz)
+        elif self._timer.interval() != 1000 // hz:
             self._timer.setInterval(1000 // hz)
 
     # --- recording every report (for tests that need full rate, e.g. trigger gaps) ---

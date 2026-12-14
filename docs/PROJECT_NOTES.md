@@ -4316,3 +4316,39 @@ All measured at low priority, with no controller tests while the owner played.
   - throttle on BEHIND.
   - It's also a Chromium (QtWebEngine) renderer, so measure its memory and CPU; on weak PCs OrbitView may be the
     better default.
+
+## 94. Stress test and research: what else keeps the app light (2026-12-14)
+
+**Leak stress test (3 min, 43 rounds of every page, every background state, the translator notice):** memory
+108 → 118 MB and flat, threads and handles flat. A first run showed 109 → 825 MB. That was an artefact: the tool
+pumped events by hand, and Qt only runs its deferred deletes (`deleteLater`) from a real event loop. So every
+page-switch snapshot (design.FadeStack) piled up. With the app's real event loop: no leak. Use a QEventLoop in any
+future leak test.
+
+**The translator never slows in the background.** It's a hub listener and runs on the reader thread for every
+report. The background levels (§44, §93) only change the UI timer.
+
+**Research, and what came of it:**
+- **High-resolution timers cost power** ([timeBeginPeriod, Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/timeapi/nf-timeapi-timebeginperiod):
+  a higher resolution "can prevent the CPU power saving modes from being entered"). Qt runs PreciseTimer on that
+  path and coarse timers on ordinary, coalescable ones ([QTBUG-98316](https://bugreports.qt.io/browse/QTBUG-98316)).
+  - The hub's UI timer was precise even at 4 Hz while minimised. Now it's CoarseTimer below 30 Hz, and precise
+    again in front or while recording.
+  - CPU % is unchanged (1 %): the gain is deeper CPU sleep, which can't be measured without admin tools
+    (powercfg /energy).
+  - The other precise timers (button glow, trigger fill, haptics, ambient, OrbitView) run only while animating,
+    and are stopped or never started while AWAY.
+- **EcoQoS / Efficiency mode** ([Microsoft devblog](https://devblogs.microsoft.com/performance-diagnostics/introducing-ecoqos/)):
+  deliberately not used.
+  - The app process hosts the reader thread, which records health and feeds the translator. Throttling it would
+    add input lag in games and drop reports.
+  - The tracker already opts out of throttling (§71) for the same reason; on the Mac, throttling dropped up to
+    13 % of reports (§31).
+- **Repaint advice** ([pythonguis](https://pythonguis.com/faq/creating-a-new-widget-very-heavy-paintevent)): never
+  call update() from paintEvent, and stop idle timers. Checked: no paintEvent calls update(), and animation timers
+  stop when settled.
+- **Startup imports** (`-X importtime`):
+  - App: 1.17 s, of which ~0.3 s is numpy plus sounddevice for the sound engine (needed at start for the opening
+    bloom).
+  - Tracker: 0.25 s, with no Qt, numpy or sound.
+  - Python 3.15's `lazy import` (PEP 810) could trim this later; not worth a hand-rolled change now.

@@ -97,3 +97,30 @@ def test_the_overview_ring_slows_down_behind_another_app(app):
     v._on_level(act.AWAY)
     assert not v._timer.isActive()
     v.close()
+
+
+def test_the_ui_clock_rests_while_nobody_is_looking(app):
+    """Minimised: the few ticks a second use Windows' ordinary timer, so the CPU can sleep; back in front it is
+    precise again (smooth 60 fps). Recording a measurement keeps full rate and precision."""
+    from PySide6.QtCore import Qt
+
+    from dualsense_health.ui.hub import AWAY_HZ, UI_HZ, ControllerHub
+
+    h = ControllerHub.__new__(ControllerHub)
+    from PySide6.QtCore import QObject, QTimer
+
+    QObject.__init__(h)
+    h._timer = QTimer(h)
+    h._timer.setTimerType(Qt.TimerType.PreciseTimer)
+    h._recording = False
+    h._timer.start(1000 // UI_HZ)
+    h.set_background_level(act.AWAY)
+    assert h._timer.timerType() == Qt.TimerType.CoarseTimer and h._timer.interval() == 1000 // AWAY_HZ
+    assert h._timer.isActive()
+    h.set_background_level(act.FRONT)
+    assert h._timer.timerType() == Qt.TimerType.PreciseTimer and h._timer.interval() == 1000 // UI_HZ
+    h.set_background_level(act.AWAY)
+    h._recording = True
+    h._retime()
+    assert h._timer.timerType() == Qt.TimerType.PreciseTimer and h._timer.interval() == 1000 // UI_HZ
+    h._timer.stop()
