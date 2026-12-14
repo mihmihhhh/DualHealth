@@ -181,16 +181,16 @@ class VirtualPad:
 
     def update(self, r: XusbReport) -> bool:
         """Send the state (only when it changed: no point waking the driver 690 times a second for nothing)."""
-        if r == self._last:
-            return True
-        with self._lock:
+        with self._lock:  # compare, send and remember as one step: the reader thread (feed) and the window thread
+            if r == self._last:  # (neutral after a freeze) both update; outside the lock "last" could lie
+                return True
             if not self._open:
                 return False
             code = self._lib.vigem_target_x360_update(self._client, self._target, XUSB_REPORT(
                 r.buttons, r.left_trigger, r.right_trigger, r.lx, r.ly, r.rx, r.ry))
-        if code == ERROR_NONE:
-            self._last = r
-            return True
+            if code == ERROR_NONE:
+                self._last = r
+                return True
         return False
 
     def close(self) -> None:

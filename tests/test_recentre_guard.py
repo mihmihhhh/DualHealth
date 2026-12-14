@@ -47,6 +47,9 @@ def runner(monkeypatch):
         def add_listener(self, fn):
             pass
 
+        def remove_listener(self, fn):
+            pass
+
     hub = Hub()
     r = fine_centre.FineCentreRunner(hub)
     done = []

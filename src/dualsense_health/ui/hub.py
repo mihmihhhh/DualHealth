@@ -123,7 +123,11 @@ class ControllerHub(QObject):
 
     def add_listener(self, fn: Callable[[ControllerState, float], None]) -> None:
         """fn(state, monotonic_time) is called for EVERY report, on the reader thread. Keep it fast."""
-        self._listeners.append(fn)
+        self._listeners = [*self._listeners, fn]  # a new list: the reader thread may be going through the old one
+
+    def remove_listener(self, fn: Callable[[ControllerState, float], None]) -> None:
+        """Safe while the reader thread runs (removing in place could skip the next listener for one report)."""
+        self._listeners = [f for f in self._listeners if f != fn]  # ==: a bound method is a new object each time
 
     def _on_report(self, s: ControllerState) -> None:  # reader thread
         t = time.monotonic()

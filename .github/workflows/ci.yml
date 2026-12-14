@@ -67,7 +67,7 @@ jobs:
           tests/test_recorder.py tests/test_diagnostics.py tests/test_other_pads.py tests/test_games_check.py
           tests/test_issues.py tests/test_applog.py tests/test_single_instance.py tests/test_uninstall.py
           tests/test_wipe.py tests/test_about.py tests/test_translator.py tests/test_translator_traps.py
-          tests/test_hidhide.py tests/test_game_translator_advice.py
+          tests/test_hidhide.py tests/test_game_translator_advice.py tests/test_audit_fixes.py
 
   full:
     if: github.event_name == 'workflow_dispatch' && inputs.full

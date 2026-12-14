@@ -16,6 +16,7 @@ several programs, so the verdict is "likely", with the evidence shown. Read-only
 
 from __future__ import annotations
 
+import importlib.util
 import mmap
 import re
 import subprocess
@@ -105,12 +106,7 @@ def _size(path: Path) -> int:
         return 0
 
 
-try:
-    import pefile as _pefile  # noqa: F401 - only whether it's there
-
-    _HAVE_PEFILE = True
-except ImportError:
-    _HAVE_PEFILE = False
+_HAVE_PEFILE = importlib.util.find_spec("pefile") is not None  # without importing it
 
 
 def _pe_imports(path: Path) -> set[str] | None:
@@ -229,7 +225,8 @@ def scan(path: str | Path) -> Report:
             rep.evidence.append(f"bundles {f.name} (PlayStation's own controller library)")
         if name in ("steam_api.dll", "steam_api64.dll", "libsteam_api.dylib", "libsteam_api.so"):
             rep.found.add("steam_game")
-        if name in NOT_THE_GAME or NOT_THE_GAME_DIRS & {x.lower() for x in f.parent.parts}:
+        inside = f.parent.relative_to(root).parts if root.is_dir() else ()  # folders above the game don't count
+        if name in NOT_THE_GAME or NOT_THE_GAME_DIRS & {x.lower() for x in inside}:
             continue
         if name == "unity.inputsystem.dll":  # Unity's newer Input System has a DualSense layout
             rep.found.add("unity_input")

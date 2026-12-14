@@ -291,7 +291,7 @@ class ButtonsPage(QWidget):
             self._detail("")
             return
         tracker, self._bounce = self._bounce, None
-        self.hub._listeners.remove(tracker.feed)
+        self.hub.remove_listener(tracker.feed)
         self.bounce_btn.setText("Check bounce")
         self._say("")
         stats = tracker.snapshot()

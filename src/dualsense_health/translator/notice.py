@@ -1,5 +1,5 @@
 """What a person reads, and agrees to, before the Xbox translator is first switched on (§85). Words and state only;
-the screens are the Mac UI session's (Settings ▸ Xbox translator: a switch that opens this notice the first time).
+the screens are ui/translator_sheet.py and the Settings ▸ Xbox translator switch, which opens this notice first.
 
 Every sentence must stay true (tests/test_translator.py checks the ones code can check).
 """

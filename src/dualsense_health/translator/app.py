@@ -1,13 +1,13 @@
 """The Xbox translator inside the app (§85): starts and stops with the setting, follows the controller, and sends a
 game's rumble to the DualSense from the window's thread (engine.pump, rate-limited). While it runs, the real
-DualSense is hidden from games through HidHide when that's installed and the hide setting is on (§87), so games see
-one controller. The screens (ui/translator_sheet.py, Settings ▸ Games) call:
+DualSense is hidden from games through HidHide when that's installed (§87–90; rarely needed: only a game that also
+reads the DualSense would see two controllers). The screens (ui/translator_sheet.py, Settings ▸ This app) call:
 
     win.translator.set_enabled(True)    # after notice.accept(); returns (ok, plain words)
     win.translator.set_enabled(False)
-    win.translator.set_hide(True)       # hide the DualSense from games while translating
+    win.translator.set_hide(True)       # hiding on/off (on by default; no switch in the UI yet, kept for one)
     win.translator.status()             # (state, words) for the switch's line
-    win.translator.hide_status()        # (state, words) for the hide switch's line
+    win.translator.hide_status()        # (state, words) for the hiding part of the switch's line
     win.translator.changed              # Signal: refresh the switches
 
 It runs only while the app is open (the background tracker only reads). Never on the simulator.
@@ -183,17 +183,14 @@ class AppTranslator(QObject):
             return
         try:
             self._cloak_obj().recover()
-        except (hidhide.HidHideError, OSError):
+        except Exception:  # noqa: BLE001 - a damaged journal must never stop the window opening; the tracker retries
             pass
 
     def _stop(self) -> None:
         self._show()  # first: games get the DualSense back even if unplugging the virtual pad goes wrong
         self._timer.stop()
         if self._listening:
-            try:
-                self.hub._listeners.remove(self.engine.feed)
-            except ValueError:
-                pass
+            self.hub.remove_listener(self.engine.feed)
             self._listening = False
         self.engine.stop()
 

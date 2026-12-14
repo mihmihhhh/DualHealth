@@ -4248,3 +4248,41 @@ a translator at all (Steam Input, native PlayStation support). Wording is UI, so
   - **no notice text is cut off** at 1280 × 820 or 1280 × 720.
 - **Found by a screenshot, not a test:** the longer HidHide point was clipped at 1280 × 720. It's shortened now, and
   the clipping test proves it catches the long version.
+
+## 92. Final audit of the translator work (2026-12-14)
+
+An independent read of all ~1,600 lines found real bugs; each is fixed with a trap in `tests/test_audit_fixes.py`
+(11 fail on the old code):
+1. **The person's own HidHide setup:** if they had entries with hiding *off*, switching on turned hiding on, and
+   switching off left it on, so their devices stayed hidden from every program. Now hiding goes back off if
+   DualHealth turned it on.
+2. **The game's "stop rumbling" could be lost:** it arrived between pump reading and clearing the request, so the
+   DualSense kept rumbling. The read and clear now happen under one lock.
+3. **A held button could stay released after a freeze:** the "last sent" state was updated outside the pad's lock
+   while two threads updated the pad. Compare, send and remember now happen under one lock.
+4. **A damaged journal crashed the window,** at start and at switch-off. A journal that isn't a proper record now
+   counts as no journal, and recovery at start catches everything.
+5. **An old journal kept a dead app's pid;** the running app now takes it over.
+6. **Removing a listener mutated the list the reader thread was walking.** The hub now has copy-on-write
+   `add_listener`/`remove_listener` (the Buttons page's bounce check used the same pattern). The first version of
+   the fix compared with `is`, which never matches a bound method; a test caught it, and it now compares with `==`.
+7. **The Games check skipped folders above the game:** a library under `…\Redist\…` scanned as empty. Only folders
+   inside the game count now.
+- **Polish:**
+  - one cached kernel32 set-up instead of three;
+  - `own_image()` cached;
+  - `pefile` presence checked without importing it;
+  - outdated comments fixed (timer 15 ms, Settings ▸ This app, the wrong settings comment).
+- **Weight:**
+  - With the translator off, the ViGEm library isn't loaded, its timer is off, and pefile isn't loaded.
+  - With it on: +0.6 % of one core and 5 µs per update (i5-12600K).
+  - The app is about 110 MB and starts in 2.4 s.
+  - The tracker is 17 MB and about 1 % of one core.
+- **Real driver rechecked after the refactor:** hide, show and recovery all behave as in §88, and the need check
+  as in §89.
+- **Windows support:**
+  - Windows 10 1809+ and Windows 11, 64-bit Intel/AMD: Qt 6 needs Windows 10 1809+, and ViGEmBus and HidHide need
+    10 or 11.
+  - Not Windows 7, 8 or 8.1: Python 3.12 and Qt 6 don't run there.
+  - Not 32-bit, and not ARM: the vendored ViGEmClient.dll is x64.
+  - Windows 11 isn't tested yet.
