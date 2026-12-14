@@ -31,10 +31,15 @@ const PULL = { lightbar: 0.004, led: 0.0015, mute: 0.0025 };
 // (purple 140,0,255 rendered pastel ~176,131,253). Strength is now set so the peak channel lands at ~1 (no
 // desaturation), and the halo / blooms that drew light onto the plastic are cut back or gone.
 // Light emission strength (× the colour, peak channel 1). v4: 3 (GLB) for all; mute 3 × 1.6.
-export const LIGHT_STRENGTH = { lightbar: 1.25, led: 1.45, mute: 0.72 };
+export const LIGHT_STRENGTH = { lightbar: 1.25, led: 0.5, mute: 0.72 };
 // v2 glow meshes: colour × COLOR_0 × gain: the soft tint the light leaves on the slot and the touchpad edge.
 // v4: lightbar 0.9, led 0.75, mute 1.25 (+ two billboard blooms 0.085 / 0.06, now removed).
-export const GLOW_GAIN = { lightbar: 0.4, led: 0.42, mute: 0.05 };
+export const GLOW_GAIN = { lightbar: 0.4, led: 0.24, mute: 0.05 };
+// player LEDs: a soft shoulder on the baked falloff, i*(1+s)/(1+s*i): the peak stays at the gain, the tails are (1+s) x
+// stronger (a lower, softer core and a wider spread, like light diffusing along the touchpad's translucent lip)
+const LED_GLOW_SOFT = 4.0;
+// the LED part's own emission peaks at this share of its strength: the glow carries the light, the part never shows as a spot
+const LED_CORE_PEAK = 0.12;
 // v6 (§32.11): ONE analytic fade along the lightbar, shared by the strip's emission and its halo, evaluated per
 // fragment. Perceptual: p = 1 on the side leg, smoothstep down to 0 at the strip's end (zero slope at both ends: no
 // visible start or stop), and the emission scales with p^2.2 (linear light), so the tone-mapped strip reads as one
@@ -509,8 +514,8 @@ function pillParam(parts) {
   return res;
 }
 
-function shapeMaterial(mat, kind, k = 1, pill = PILL.led) {
-  mat.defines = { ...(mat.defines || {}), DS_SHAPE: kind === "strip" ? 1 : 2 };
+function shapeMaterial(mat, kind, k = 1, pill = PILL.led, addOnly = kind === "led") {
+  mat.defines = { ...(mat.defines || {}), DS_SHAPE: kind === "strip" ? 1 : kind === "led" ? 3 : 2 };
   mat.userData.dsK = { value: k };
   mat.userData.dsEdge = { value: new THREE.Vector2(pill.lo, pill.from) };
   mat.onBeforeCompile = (sh) => {
@@ -527,6 +532,11 @@ uniform vec2 dsEdge; // (brightness at the rim, distance where the fall-off star
 float dsLum() {
 #if DS_SHAPE == 1
   return 1.0 - ${(1 - STRIP_FADE.end).toFixed(3)} * smoothstep(${STRIP_FADE.from.toFixed(3)}, 1.0, vDsShape.x);
+#elif DS_SHAPE == 3
+  // soft LED: a smooth bump that reaches 0 (with a flat slope) at the rim, so the part has no edge to see
+  float d = min(1.0, length(vDsShape));
+  float s = 1.0 - smoothstep(0.0, 1.0, d);
+  return ${LED_CORE_PEAK.toFixed(2)} * s * s * (3.0 - 2.0 * s);
 #else
   // capsule distance: 0 on the centre line, 1 at the rim -> a soft-edged pill
   float d = length(vec2(max(abs(vDsShape.x) - (1.0 - dsK), 0.0) / dsK, vDsShape.y));
@@ -534,9 +544,29 @@ float dsLum() {
 #endif
 }`)
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= dsLum();");
+    if (addOnly) { // an additive light only: the plastic itself never draws (see softLed)
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <opaque_fragment>", "gl_FragColor = vec4(totalEmissiveRadiance, 1.0);")
+        .replace("#include <dithering_fragment>", "#include <dithering_fragment>\ngl_FragColor.a = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));");
+    }
   };
-  mat.customProgramCacheKey = () => `ds-shape-${kind}`;
+  mat.customProgramCacheKey = () => `ds-shape-${kind}${addOnly ? "-add" : ""}`;
   mat.needsUpdate = true;
+}
+
+// A player LED / the mute LED is not an object you can see: the real one is a light behind the touchpad's translucent lip. So its mesh
+// draws ONLY light (additive, no plastic, no specular, no shadow) and not at all while it is off: an off LED can never
+// show as a grey dash or rectangle, whatever the surface or the studio light, and a lit one has no edge (DS_SHAPE 3).
+function softLed(mat) {
+  mat.transparent = true;
+  mat.depthWrite = false;
+  mat.toneMapped = false;
+  mat.blending = THREE.CustomBlending;
+  mat.blendEquation = THREE.AddEquation;
+  mat.blendSrc = THREE.OneFactor; mat.blendDst = THREE.OneFactor;
+  mat.blendSrcAlpha = THREE.OneFactor; mat.blendDstAlpha = THREE.OneFactor;
+  mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -2;
+  mat.userData.softLed = true;
 }
 
 // ------------------------------------------------------------------------------------------ glow field
@@ -644,7 +674,7 @@ function centroid(verts) {
 
 // ------------------------------------------------------------------------------------------ one light
 class Light {
-  constructor(node, { strength, glows = [], tint = null, glowMesh = null, fadeS = FADE_S, perceptual = false, dimBase = 0 }) {
+  constructor(node, { strength, glows = [], tint = null, glowMesh = null, fadeS = FADE_S, perceptual = false, dimBase = 0, themeFloor = 0 }) {
     this.node = node;
     this.mats = [];
     for (const m of meshes(node)) {
@@ -655,6 +685,7 @@ class Light {
     // v5: a lit diffuser shows its light, not its pale plastic: the base colour fades by dimBase × the light's level
     // (else the studio light on the white pill washed the amber toward yellow-white)
     this.dimBase = dimBase;
+    this.themeFloor = themeFloor; // the share of a glow mesh a light theme keeps at least (the LEDs sit in a dark slot)
     this.base = this.mats.map((m) => m.color.clone());
     this.cur = new THREE.Color(0, 0, 0);
     this.from = new THREE.Color(0, 0, 0);
@@ -703,6 +734,7 @@ class Light {
     const c = this._c.copy(this.cur).multiplyScalar(k);
     const level = Math.min(1, Math.max(c.r, c.g, c.b));
     this.mats.forEach((m, i) => {
+      if (m.userData.softLed) m.visible = level > 0.002; // an off LED draws nothing at all
       m.emissive.copy(this.cur).multiplyScalar(k);
       m.emissiveIntensity = this.strength;
       if (this.dimBase) m.color.copy(this.base[i]).multiplyScalar(1 - this.dimBase * level);
@@ -714,7 +746,7 @@ class Light {
       if (lum > 0) this.tint.light.color.multiplyScalar(1 / lum);
       this.tint.light.intensity = this.tint.k * lum * (themeK < 1 ? 0.6 : 1);
     }
-    if (this.glowMesh) this.glowMesh.set(c, Math.min(1, themeK));
+    if (this.glowMesh) this.glowMesh.set(c, Math.min(1, Math.max(themeK, this.themeFloor)));
   }
 }
 
@@ -739,11 +771,12 @@ void main() {
   gl_Position = projectionMatrix * mv;
 }`;
 const GLOW_MESH_FS = `
-uniform vec3 uColor; uniform float uGain;
+uniform vec3 uColor; uniform float uGain; uniform float uSoft;
 varying vec3 vI; varying float vFacing;
 void main() {
   // a little less where the shell is seen edge-on: the halo stays a soft spill, never a bright outline
-  vec3 c = uColor * vI * uGain * mix(0.45, 1.0, smoothstep(0.05, 0.55, vFacing));
+  vec3 soft = (1.0 + uSoft) / (1.0 + uSoft * vI); // 1 where uSoft = 0 (every light but the player LEDs)
+  vec3 c = uColor * vI * soft * uGain * mix(0.45, 1.0, smoothstep(0.05, 0.55, vFacing));
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
   gl_FragColor.a = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
@@ -986,13 +1019,13 @@ export class LightbarHalo {
   }
 }
 
-function glowMeshFor(model, name, gain = 1, uCorner = 0) {
+function glowMeshFor(model, name, gain = 1, uCorner = 0, soft = 0) {
   const node = model.getObjectByName(`${name}_glow`);
   if (!node) return null;
   let hasColor = false;
   node.traverse((o) => { if (o.isMesh && o.geometry.attributes.color) hasColor = true; });
   if (!hasColor) return null; // not a v2 glow helper (no baked falloff): keep the billboards
-  const uniforms = { uColor: { value: new THREE.Color(0, 0, 0) }, uGain: { value: gain }, uCorner: { value: uCorner } };
+  const uniforms = { uColor: { value: new THREE.Color(0, 0, 0) }, uGain: { value: gain }, uCorner: { value: uCorner }, uSoft: { value: soft } };
   const mat = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: GLOW_MESH_VS, fragmentShader: GLOW_MESH_FS,
@@ -1125,18 +1158,18 @@ export class Lights {
       const parts = lightVerts(node, model);
       const pp = pillParam(parts);
       parts.forEach((x, k) => x.mesh.geometry.setAttribute("dsShape", new THREE.BufferAttribute(pp[k].uv, 2)));
-      for (const x of parts) shapeMaterial(x.mesh.material, "pill", pp[0].k);
+      for (const x of parts) { shapeMaterial(x.mesh.material, "led", pp[0].k); softLed(x.mesh.material); x.mesh.castShadow = false; x.mesh.receiveShadow = false; }
       const all = parts.flatMap((x) => x.verts);
       rowVerts.push(...all);
       const c = centroid(all);
-      const gm = glowMeshFor(model, `player_led_${i}`, GLOW_GAIN.led);
+      const gm = glowMeshFor(model, `player_led_${i}`, GLOW_GAIN.led, 0, LED_GLOW_SOFT);
       const glows = gm ? [] : [
         { field: this.field, i: this.field.add(c.p.clone().addScaledVector(c.q, 0.0006), c.q, 0.0034, PULL.led), k: 0.15 },
         { field: this.field, i: this.field.add(c.p.clone().addScaledVector(c.q, 0.0010), c.q, 0.0085, PULL.led), k: 0.032 },
       ];
       if (gm) this.info.glowMeshes.push(gm.node.name);
       const l = new Light(node, { strength: gm ? LIGHT_STRENGTH.led : e.emissive_strength ?? 3, glows, glowMesh: gm,
-                                  fadeS: LED_FADE_S, perceptual: true });
+                                  fadeS: LED_FADE_S, perceptual: true, themeFloor: 0.75 });
       l.onColor = on;
       this.players.push(l);
       this.list.push(l);
@@ -1156,7 +1189,7 @@ export class Lights {
       const parts = lightVerts(mnode, model);
       const pp = pillParam(parts);
       parts.forEach((x, k) => x.mesh.geometry.setAttribute("dsShape", new THREE.BufferAttribute(pp[k].uv, 2)));
-      for (const x of parts) shapeMaterial(x.mesh.material, "pill", pp[0].k, PILL.mute);
+      for (const x of parts) { shapeMaterial(x.mesh.material, "pill", pp[0].k, PILL.mute, true); softLed(x.mesh.material); x.mesh.castShadow = false; x.mesh.receiveShadow = false; }
       const all = parts.flatMap((x) => x.verts);
       const c = centroid(all);
       const gm = glowMeshFor(model, "mute_led", GLOW_GAIN.mute);
