@@ -4109,3 +4109,35 @@ The owner wants Xbox-only games to work too, including ones not run through Stea
 
 **Still open:** a real Xbox-only game (and one SDL game with its window in front), a USB run of the stress tool, the
 switch/notice screens (Mac UI), HidHide (ask first), running with the app closed.
+
+## 87. One controller, not two (HidHide), the translator's screens, and drivers on request (owner, 2026-12-14)
+
+- **HidHide** (`translator/hidhide.py`): hides the real DualSense from games while the translator runs, so they see
+  one controller.
+  - DualHealth never installs it. Its control device `\\.\HidHide` works without admin rights (README: "the
+    configuration utility runs in the least privileged mode"); the IOCTLs come from `Shared/HidHideIoctlContract.h`.
+  - Released HidHide 1.5.230 (May 2024) has only a *persistent* hide list. The newer per-process "session" list
+    (the driver drops it when the process exits) exists in source but is unreleased; it's used if present.
+  - So the safety is ours:
+    - DualHealth goes on the allowed list first, and hides nothing if refused.
+    - A journal is written before any change; only DualHealth's own entries are removed, and hiding is switched off
+      only if DualHealth switched it on.
+    - A crashed app's hiding is taken back at the next app start, by the background tracker (checked every second),
+      and by the uninstaller.
+  - Re-hidden on reconnect (USB and Bluetooth are different Windows devices). Shown again before the pad is
+    unplugged, on switch-off and at close. Tests never reach the real driver (`DSH_NO_HIDHIDE`).
+  - Installer checked but **not installed** (v1.5.230, signed by Nefarius, SHA256 `f4bbbcb8…7605f6`). The owner:
+    optional, nobody should need a pile of installs.
+- **Drivers only on request** (owner): the notice lists what the translator needs and what's already on the PC:
+  - ViGEmBus is required; without it "Turn it on" is disabled.
+  - HidHide is optional.
+  - Each missing one gets a button that opens the maker's official download page.
+  - A person who never uses the translator never needs either. DualHealth downloads and installs nothing.
+- **Screens:** `ui/translator_sheet.py` (the notice, a full-page sheet like the registration one; "Not now" is the
+  default, Enter/Esc/○ decline) and a Windows-only "Xbox translator" row in Settings ▸ This app. The Mac agent
+  polishes them (notes-incoming §6).
+- **Xbox One / Series:** no separate translator is needed. XInput exposes the same buttons, sticks and triggers for
+  every Xbox pad since the 360. Trigger rumble and the Share button aren't in XInput, and ViGEmBus only emulates
+  the 360 (and DS4).
+- Quick USB check (hands off): XInput matched the DualSense on 555/555 reads; the pad unplugged cleanly.
+- Fixed on the way: Esc didn't close the notice (the window's Esc shortcut took it first).
