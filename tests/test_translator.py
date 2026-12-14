@@ -271,3 +271,64 @@ def test_a_disconnect_in_the_app_neutralises_the_pad(app_translator):
     tr.engine.feed(State(lx=0), 1.0)
     hub.disconnected.emit("unplugged")
     assert pads[0].sent[-1] == xusb.XusbReport()
+
+
+# ------------------------------------------------------------------------------------------ plugging in
+class FakeLib:
+    """The client library's calls, scripted: target_add answers from `adds` in turn."""
+
+    def __init__(self, adds):
+        self.adds = list(adds)
+        self.calls = []
+
+    def __getattr__(self, name):
+        def call(*args):
+            self.calls.append(name)
+            if name == "vigem_target_add":
+                return self.adds.pop(0)
+            if name in ("vigem_alloc", "vigem_target_x360_alloc"):
+                return 1234
+            if name == "vigem_connect":
+                return 0x20000000
+            return 0x20000000
+
+        return call
+
+
+def _open_with(monkeypatch, adds):
+    from dualsense_health.translator import vigem
+
+    lib = FakeLib(adds)
+    monkeypatch.setattr(vigem, "library", lambda: lib)
+    monkeypatch.setattr(vigem, "driver_installed", lambda: True)
+    monkeypatch.setattr(vigem, "PLUG_RETRY_S", 0)
+    return vigem, lib
+
+
+def test_a_slow_first_plug_is_retried(monkeypatch):
+    """Seen on the owner's PC: the very first plug answered 0xE0000007, the next ones worked."""
+    vigem, lib = _open_with(monkeypatch, [vigem_not_plugged(), 0x20000000])
+    pad = vigem.VirtualPad.open()
+    assert pad.is_open and lib.calls.count("vigem_target_add") == 2
+    assert lib.calls.count("vigem_target_free") == 1  # the failed target is freed, not leaked
+    pad.close()
+
+
+def test_gives_up_after_three_tries_with_plain_words(monkeypatch):
+    vigem, lib = _open_with(monkeypatch, [vigem_not_plugged()] * 3)
+    with pytest.raises(vigem.VigemError, match="didn't finish setting up"):
+        vigem.VirtualPad.open()
+    assert lib.calls.count("vigem_target_add") == 3 and lib.calls[-1] == "vigem_free"
+
+
+def test_other_errors_are_not_retried(monkeypatch):
+    vigem, lib = _open_with(monkeypatch, [0xE0000002])
+    with pytest.raises(vigem.VigemError, match="No free slot"):
+        vigem.VirtualPad.open()
+    assert lib.calls.count("vigem_target_add") == 1
+
+
+def vigem_not_plugged():
+    from dualsense_health.translator import vigem
+
+    return vigem.NOT_PLUGGED_IN

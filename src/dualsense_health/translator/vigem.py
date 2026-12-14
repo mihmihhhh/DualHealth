@@ -14,16 +14,21 @@ from __future__ import annotations
 import ctypes
 import sys
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 from .xusb import XusbReport
 
 ERROR_NONE = 0x20000000
+NOT_PLUGGED_IN = 0xE0000007  # the virtual device didn't come up in time (seen once, the first plug on the owner's PC)
+PLUG_TRIES = 3
+PLUG_RETRY_S = 0.5
 ERRORS = {
     0xE0000001: "The ViGEmBus driver isn't installed.",
     0xE0000002: "No free slot for another virtual controller (four are already in use).",
     0xE0000005: "Already connected.",
+    NOT_PLUGGED_IN: "Windows didn't finish setting up the virtual controller. Try again in a moment.",
     0xE0000008: "The ViGEmBus driver is a different version than expected.",
     0xE0000009: "The ViGEmBus driver couldn't be opened.",
     0xE0000012: "Already connected.",
@@ -132,14 +137,22 @@ class VirtualPad:
         except VigemError:
             lib.vigem_free(client)
             raise
-        target = lib.vigem_target_x360_alloc()
-        try:
-            _check(lib.vigem_target_add(client, target), "Plugging in the virtual controller")
-        except VigemError:
+        target = None
+        code = 0
+        for attempt in range(PLUG_TRIES):  # the first plug on a PC can time out while Windows sets the device up
+            target = lib.vigem_target_x360_alloc()
+            code = lib.vigem_target_add(client, target)
+            if code == ERROR_NONE:
+                break
             lib.vigem_target_free(target)
+            target = None
+            if code != NOT_PLUGGED_IN or attempt == PLUG_TRIES - 1:
+                break
+            time.sleep(PLUG_RETRY_S)
+        if target is None:
             lib.vigem_disconnect(client)
             lib.vigem_free(client)
-            raise
+            _check(code, "Plugging in the virtual controller")
         try:
             return cls(lib, client, target, on_rumble)
         except VigemError:
