@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DIR = ROOT / "src/dualsense_health/ui/view3d/web/colourways"
 ALBEDO = {"1011": 231, "1002": 231, "1001": 203}  # sRGB of the white areas each atlas holds
 GROUP_ATLAS = {"shell_front": "1011", "touchpad": "1011", "face_buttons": "1011", "dpad": "1011", "create_options": "1011",
-               "shell_back": "1002", "triggers": "1001", "bumpers": "1001"}  # fmt: skip
+               "shell_back": "1002", "triggers": "1001", "bumpers": "1001", "mute_button": "1011"}  # fmt: skip
 ORDER = ["white", "midnight_black", "cosmic_red", "starlight_blue", "galactic_purple", "nova_pink", "sterling_silver",
          "volcanic_red", "cobalt_blue", "anniversary_30th"]  # fmt: skip
 
@@ -38,6 +38,9 @@ def factor(target: str, albedo: int) -> str:
     a = lin(albedo / 255)
     return "#" + "".join(f"{round(srgb(min(1.0, lin(c) / a)) * 255):02X}" for c in t)
 
+
+# PlayStation 30th Anniversary tones (round 2; see the "anniversary_30th" preset)
+SHELL_30, PAD_30, CORE_30, STICK_30, BUMPER_30, BTN_30, MUTE_30 = "#A3AAB4", "#9FA6B0", "#76808B", "#484E52", "#4A4F54", "#2B2E31", "#40454A"
 
 # Shared looks -------------------------------------------------------------------------------------------------------
 BLACK = "#1B1C20"  # the colour parts' black (shells/touchpads/triggers on the dark colourways)
@@ -154,26 +157,26 @@ PRESETS: dict[str, dict] = {  # fmt: skip
     "anniversary_30th": {
         "label": "PlayStation 30th Anniversary",
         "groups": {
-            # PS1 light grey (wings, back, Create/Options) / PS1 dark grey (touchpad, centre, sticks, L/R, buttons)
-            "shell_front": {"target": "#BEBDBA"}, "shell_back": {"target": "#BEBDBA"}, "touchpad": {"target": "#5E6064"},
-            # v8: the touchpad is DARK grey (its dot pattern is not modelled), Create/Options the light grey of the
-            # wings (playstation.com 30th-anniversary product-range photo P12)
-            "create_options": {"target": "#BEBDBA"},  # v8: PS1 light grey like the wings (playstation.com photo P12)
-            "core": {"color": "#85868B", "texture": "none"},
-            # v7 (§32.12): the unlit diffuser takes the slot's tone (white.json: #30323D = the core atlas around the
-            # strip), here the flat grey core, so the strip never reads as a separate grey insert
-            "lightbar_diffuser": {"color": "#85868B"},
-            "core_wells": {"color": "#45464A"},
-            "sticks": {"color": "#78797E", "texture": "none"},
-            "triggers": {"target": "#7C7D82"}, "bumpers": {"target": "#7C7D82"},
-            "face_buttons": {"target": "#8C8D92"},
-            "face_symbols": {"color": "#8C8D92", "ink": "#D0D2D6", "roughness": 0.38,
+            # Round 2 (owner's reference photos of the real controller, studio white background): one cool PS1 grey family.
+            # Wings, back, touchpad and Create/Options are the SAME light cool grey (the touchpad is not dark); the core between the grips
+            # is a darker slate; sticks and L1/R1 are charcoal; the face buttons are dark charcoal caps with coloured printed symbols,
+            # the D-pad a dark pad with LIGHT arrows; the mute button is dark. Photo tones (lit, so relative; wings ~#8E959F, touchpad
+            # ~#9BA2AA, core ~#4C5258..#5C646C, sticks ~#3B4043, bumpers ~#43474B) are the render targets: these flat albedos are the
+            # photo tones scaled by the studio light's response, tuned by rendering both viewers against the photo.
+            "shell_front": {"target": SHELL_30}, "shell_back": {"target": SHELL_30}, "touchpad": {"target": PAD_30},
+            "create_options": {"target": SHELL_30},
+            "core": {"color": CORE_30, "texture": "none"},
+            # v7 (§32.12): the unlit diffuser takes the slot's tone: here the flat core
+            "lightbar_diffuser": {"color": CORE_30},
+            "core_wells": {"color": "#2A2E32"},
+            "sticks": {"color": STICK_30, "texture": "none"},
+            "triggers": {"target": BUMPER_30}, "bumpers": {"target": BUMPER_30},
+            "mute_button": {"target": MUTE_30},
+            **dark_buttons(ink="#C9CDD2", body=BTN_30),
+            # the printed face symbols keep their PS1 colours (triangle green, circle red, cross blue, square pink)
+            "face_symbols": {"color": BTN_30, "ink": "#D0D2D6", "roughness": 0.38,
                              "ink_by_node": {"btn_triangle": "#35D29E", "btn_circle": "#FF3D4C",
-                                             "btn_cross": "#7FA0FF", "btn_square": "#FF9BD8"}},
-            "face_caps": {"color": "#A4A5AA", "opacity": 0.1},
-            "dpad": {"target": "#8C8D92"},
-            "dpad_symbols": {"color": "#8C8D92", "ink": "#5A5B60", "roughness": 0.38},
-            "dpad_caps": {"color": "#A4A5AA", "opacity": 0.1},
+                                             "btn_cross": "#3F7BFF", "btn_square": "#FF9BD8"}},   # cross: the photo's deeper blue (the pale #7FA0FF washed out to silver under the cap highlight)
             # the PS1 logo: red P; the S yellow (left half) -> green -> blue (right half, inner / outer)
             "small_buttons": {"logo": ["#E5202E", "#F5B800", "#14A55A", "#1E6FD0"]},
         },
