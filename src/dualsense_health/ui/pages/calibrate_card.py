@@ -137,11 +137,15 @@ class CalibrateCard(Card):
         self._cancel_check = QTimer(self, interval=200)  # Cancel shows exactly while something can be cancelled
         self._cancel_check.timeout.connect(lambda: self.cancel_btn.setVisible(self.cancellable()))
         self._cancel_check.start()
+        from ..activity import activity
+
+        activity().park_while_away(self._cancel_check)  # UI only: rests while minimised (§95)
         # optional light-bar guidance (Settings ▸ Light cues): follows the stage on the same 200 ms beat
         self._cue = CueFlow(hub, "calibration")
         self._cue_timer = QTimer(self, interval=200)
         self._cue_timer.timeout.connect(self._sync_cue)
         self._cue_timer.start()
+        activity().park_while_away(self._cue_timer, unless=lambda: self._cue.active)  # a light cue keeps following
 
     # --------------------------------------------------------------------------------------------- pause
     def set_compact(self, on: bool) -> None:

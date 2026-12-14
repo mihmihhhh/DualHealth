@@ -197,6 +197,9 @@ class SticksPage(QWidget):
         self._sync = QTimer(self, interval=250)
         self._sync.timeout.connect(self._sync_actions)
         self._sync.start()
+        from ..activity import activity
+
+        activity().park_while_away(self._sync)  # nobody sees it while minimised (§95)
         self._sync_actions()
         self._refresh_transport()
         self.countdown = QTimer(self)

@@ -22,7 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QBuffer, QByteArray, QEvent, QFile, QIODevice, QObject, Qt, QUrl, Signal, Slot
+from PySide6.QtCore import QBuffer, QByteArray, QEvent, QFile, QIODevice, QObject, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QColor, QDesktopServices, QImage
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import (
@@ -74,6 +74,8 @@ VIEWS = ("front", "back", "top", "left_grip", "right_grip", "sticks")
 HOME_VIEW = "front"
 VIEW_LABELS = {"front": "Front", "back": "Back", "top": "Top", "left_grip": "Left grip", "right_grip": "Right grip",
                "sticks": "Sticks", "free": "Free view"}
+BEHIND_FPS = 20  # frame cap while another app is in front but the window is visible (§95)
+DISCARD_AFTER_MS = 5 * 60 * 1000  # AWAY this long: release the page and its GPU memory
 STAGE_BG = {"dark": "#000000", "light": "#FFFFFF"}  # = ui/theme.py PALETTES[mode]["BG"] (a test holds them equal)
 
 _MIME = {
@@ -263,6 +265,12 @@ class DualSenseView3D(QWebEngineView):
         self._log = log or (lambda m: None)
         self._last_json: str | None = None
         self._paused = False
+        self._away = False  # activity() says nobody can see the window (set_activity)
+        self._throttled = False  # BEHIND another app: a lower frame cap (set_activity)
+        self._discarded = False  # AWAY for long: the page and its GPU memory are released until the window is back
+        self._discard_timer = QTimer(self, singleShot=True, interval=DISCARD_AFTER_MS)
+        self._discard_timer.setTimerType(Qt.TimerType.VeryCoarseTimer)
+        self._discard_timer.timeout.connect(self._discard)
         self._settings: dict[str, dict[str, Any]] = {}  # last value of each setting, replayed after a reload
         self._studio: dict[str, Any] = studio_light_settings()
 
@@ -485,6 +493,45 @@ class DualSenseView3D(QWebEngineView):
         """The studio light's current settings (after the last set_studio_light or the user's last drag)."""
         return dict(self._studio)
 
+    def set_activity(self, level: str) -> None:
+        """Follow ui/activity.py (§95). front: full rate. behind (visible, another app in front): the page keeps
+        drawing but at BEHIND_FPS at most. away (minimised, hidden, covered, another Space): nothing is drawn and no
+        state is pushed; after DISCARD_AFTER_MS the page and its WebGL memory are released altogether."""
+        self._away = level == "away"
+        if self._away:
+            self.set_paused(True)
+            self._discard_timer.start()
+            return
+        self._discard_timer.stop()
+        throttle = level == "behind"
+        if throttle != self._throttled:
+            self._throttled = throttle
+            self._apply_fps_cap()
+        if self._discarded and self.isVisible():  # hidden on another page: it comes back when it is shown
+            self._restore()
+        if self.isVisible() and not self._minimised():
+            self.set_paused(False)
+
+    def _apply_fps_cap(self) -> None:
+        fps = BEHIND_FPS if self._throttled else self._settings.get("maxFps", {}).get("fps", 60)
+        self._cmd("maxFps", remember=False, fps=int(fps))
+        self._cmd("calm", remember=False, on=self._throttled)  # the wave lines are a compositor animation: hold them
+
+    def _discard(self) -> None:
+        """Minimised or covered for minutes: free the renderer process (about 400 MB). Coming back reloads the page."""
+        if not self._away or self._discarded or not self.is_ready:
+            return
+        self._discarded = True
+        self.is_ready = False
+        self.page().setLifecycleState(QWebEnginePage.LifecycleState.Discarded)
+        self._log("3D view released while the window is away")
+
+    def _restore(self) -> None:
+        self._discarded = False
+        self._reloading = True  # `reloaded`, not a second `ready`: the opening has long been played
+        self.page().setLifecycleState(QWebEnginePage.LifecycleState.Active)
+        self.load(QUrl(f"dsh3d://{HOST}/viewer.html?{self._query.replace('&reveal=1', '&reveal=0')}"))
+
     def set_paused(self, on: bool) -> None:
         self._paused = on
         self._cmd("paused", remember=False, on=on)
@@ -525,6 +572,8 @@ class DualSenseView3D(QWebEngineView):
             self.info = ev
             for cmd, kw in self._settings.items():  # settings changed before the page was ready
                 self._bridge.command.emit(json.dumps({"cmd": cmd, **kw}))
+            if self._throttled:
+                self._apply_fps_cap()
             if self._paused:
                 self._bridge.command.emit(json.dumps({"cmd": "paused", "on": True}))
             elif self._last_json:
@@ -569,13 +618,17 @@ class DualSenseView3D(QWebEngineView):
             self.jsEvent.emit(ev)
 
     def _on_crash(self, status, code) -> None:
+        if self._discarded:  # we released it ourselves: not a failure
+            return
         self.is_ready = False
         self.failed.emit(f"renderer process ended ({status.name}, {code})")
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
         self._watch_window()
-        if self._paused and not self._minimised():
+        if self._discarded and not self._away:
+            self._restore()
+        if self._paused and not self._minimised() and not self._away:
             self.set_paused(False)
 
     def hideEvent(self, e) -> None:  # noqa: N802
@@ -597,7 +650,7 @@ class DualSenseView3D(QWebEngineView):
 
     def eventFilter(self, obj, ev) -> bool:  # noqa: N802
         if obj is self._watched and ev.type() == QEvent.Type.WindowStateChange:
-            want = self._minimised() or not self.isVisible()
+            want = self._away or self._minimised() or not self.isVisible()
             if want != self._paused:
                 self.set_paused(want)
         return False

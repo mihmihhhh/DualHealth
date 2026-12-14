@@ -41,6 +41,7 @@ const S = {
   tiltEnabled: Q.get("tilt") !== "0",
   maxFps: Math.max(10, Math.min(120, +(Q.get("fps") || 60))), // cap for full-rate animation (60 = display rate)
   paused: false,
+  calm: false, // behind another app: the page's wave lines hold still (their compositor animation can't be frame-capped)
   ready: false,
   error: null,
   whiteBalance: "n/a",
@@ -48,7 +49,7 @@ const S = {
 
 // the page's own background + wave lines (js/bg.js); the app passes where its own clock is (t0) so the lines line up
 const bg = initBackground({ theme: () => S.theme, offsetS: +(Q.get("t0") || 0), epochS: +(Q.get("wt0") || 0), reduced: () => S.reducedMotion,
-                            paused: () => S.paused || S.camMoving });
+                            paused: () => S.paused || S.camMoving || S.calm });
 bg.setTheme(S.theme);
 if (Q.get("reveal") !== "1") bg.fadeIn(); // opening: the lines come in with the controller ("reveal")
 
@@ -826,6 +827,7 @@ function command(cmd, a = {}) {
         rafId = timerId = 0; lastT = 0; contNext = false;
       } else invalidate();
       return true;
+    case "calm": S.calm = !!a.on; bg.resume(); return true; // behind another app (ui/view3d/widget.py set_activity)
     case "idleNow": lastActivity = performance.now() / 1000 - IDLE_AFTER_S - 0.01; invalidate(); return true; // tests
     case "wake": activity(); return true;
     case "benchEmpty": S.benchEmpty = !!a.on; invalidate(); return true; // bench control phase

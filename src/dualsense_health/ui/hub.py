@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 
+from .. import appnap
 from ..device import DeviceError, DualSense, discover, other_pads
 from ..diagnostics.buttons import ButtonTracker
 from ..protocol.constants import Transport
@@ -195,6 +196,7 @@ class ControllerHub(QObject):
         self._start_recorder(ds, mac)
         self.reader = Reader(ds, on_state=self._on_report, on_raw=self._on_raw)
         self.reader.start()
+        appnap.hold()  # macOS: App Nap must not slow the reader while a controller is connected (§95)
         self._last_new, self._no_data_said = time.monotonic(), False
         self._last_error = ""
         if ds.transport is Transport.USB and self.simulate is None:
@@ -280,6 +282,7 @@ class ControllerHub(QObject):
         if self.ds:
             self.ds.close()
         self.reader = self.ds = self.info = None
+        appnap.release()  # nothing to read: macOS may nap an idle app
         self.disconnected.emit(reason)
 
     def _tick(self) -> None:
@@ -314,6 +317,7 @@ class ControllerHub(QObject):
         self._timer.stop()
         if self.reader:
             self.reader.stop()
+        appnap.release()
         self._stop_recorder(handover=True)  # background tracking (if on) continues the same battery run
         if self.ds:
             try:

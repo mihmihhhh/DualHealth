@@ -754,6 +754,10 @@ class ControllerHero(QWidget):
         view.studioLightChanged.connect(self._on_studio)
         view.jsEvent.connect(self._on_view_event)
         view.zoomChanged.connect(self._set_zoom)
+        from ..activity import FRONT, activity
+
+        if activity().level != FRONT:  # created while nobody is looking (a hidden start): born quiet
+            view.set_activity(activity().level)
         if stage is not None and hasattr(stage, "engagedChanged"):  # the ribbon holds still while nobody is there
             stage.engagedChanged.connect(lambda on: view.run("waves", on=bool(on)))
             if not stage.engaged:
