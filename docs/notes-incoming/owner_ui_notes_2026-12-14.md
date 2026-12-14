@@ -173,3 +173,20 @@ app. That covers:
     and LIMITATIONS.
 - Whichever is done, the wording must say clearly, in one place a player sees before playing, what happens to the
   game's controller when the window closes.
+- **Built by the owner with the Mac agent; tested on the owner's Windows PC afterwards.** The Windows test plan, all
+  as the normal user, with DSX and Steam closed unless a step says otherwise:
+  1. Translator on (Xbox), then close the window. `tools/ps4_translator_check.py --live --xbox --wait` (or an
+     Xbox-only game) still sees the pad, and every input still arrives.
+  2. The same in PS4 mode (`--live --wait`): every input, the touchpad and motion.
+  3. Reopen the window while a game is reading. The game never sees the controller drop: no gap, never two virtual
+     pads (Windows' Game Controllers list shows one).
+  4. Turn the translator off from the window. The virtual pad is gone, rumble is off and the light bar is back.
+  5. Bluetooth, the same steps 1–4. Unplug the cable first; the controller stays on over Bluetooth.
+  6. The DualSense dies or disconnects while only the tracker translates. The game gets a neutral pad (nothing held
+     down); reconnecting carries on.
+  7. Kill the tracker process (Task Manager). The virtual pad goes away, and HidHide, if it was on, is undone at the
+     next start.
+  8. Sign out and back in with the translator left on. It comes back only if the notice was accepted and the
+     setting is on.
+  9. CPU and memory of the tracker while translating, with `tools/background_bench.py --tracker`. It must stay light,
+     because it runs while people play.
