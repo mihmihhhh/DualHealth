@@ -239,8 +239,8 @@ def test_the_range_check_is_ready_go_and_ends_on_an_unfinished_circle(driver, cu
     assert cue.shows == ["ready"]
     import math
 
-    for k in range(8):  # a part-circle (about a fifth of the edge)
-        a = k / 6
+    for k in range(24):  # a part-circle (about a fifth of the edge), slowly: the live line is read every 0.25 s
+        a = k / 20
         d.sim.move_stick("left", math.cos(a), math.sin(a))
         d.sim.move_stick("right", math.cos(a), math.sin(a))
         d.pump(0.03)
