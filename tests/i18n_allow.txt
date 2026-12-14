@@ -3,3 +3,4 @@ ui/brand.py|Dual|the DualHealth wordmark is a product name, never translated
 ui/brand.py|Health|the DualHealth wordmark is a product name, never translated
 ui/intro.py|Dual|the DualHealth wordmark is a product name, never translated
 ui/intro.py|Health|the DualHealth wordmark is a product name, never translated
+ui/pages/xbox.py|HidHide|HidHide is a product name, never translated

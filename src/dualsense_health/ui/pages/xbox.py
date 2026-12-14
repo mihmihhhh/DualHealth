@@ -19,6 +19,7 @@ from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
+from ...i18n import tr
 from ...translator import notice, xusb
 from ..design import Pill, ask
 from ..translator_sheet import PS_HINT
@@ -26,41 +27,42 @@ from ..widgets.xbox_pad import INPUTS, XboxPadView
 from .games_check import GamesCheck
 from .settings_page import PlainRow, SettingRow, Switch, _gap, _heading, _margin, line_html
 
-XBOX_TITLE = "Xbox translator"
-XBOX_SUB = "Lets games that only understand Xbox controllers use your DualSense. Only while this app is open."
-HIDE_TITLE = "Hide the DualSense from games"
-HIDE_SUB = ("Only for the few games that show two controllers. Needs HidHide, a free tool you install yourself. "
-            "No adaptive triggers while it's on.")
-HIDE_MISSING = "HidHide isn't installed. You only need it if a game shows two controllers."
-HIDE_GET = "Get HidHide"
-HIDE_ASK_TITLE = "Hide the DualSense from games?"
-HIDE_ASK = ("While the translator is on, games will see only the Xbox controller. Adaptive triggers stay off until "
-            "you switch this off again. DualHealth keeps seeing the DualSense.")
-HIDE_ASK_YES = "Hide it"
+XBOX_TITLE = tr("Xbox translator")
+XBOX_SUB = tr("Lets games that only understand Xbox controllers use your DualSense. Only while this app is open.")
+HIDE_TITLE = tr("Hide the DualSense from games")
+HIDE_SUB = tr("Only for the few games that show two controllers. Needs HidHide, a free tool you install yourself. "
+              "No adaptive triggers while it's on.")
+HIDE_MISSING = tr("HidHide isn't installed. You only need it if a game shows two controllers.")
+HIDE_GET = tr("Get HidHide")
+HIDE_ASK_TITLE = tr("Hide the DualSense from games?")
+HIDE_ASK = tr("While the translator is on, games will see only the Xbox controller. Adaptive triggers stay off until "
+              "you switch this off again. DualHealth keeps seeing the DualSense.")
+HIDE_ASK_YES = tr("Hide it")
 FACTS = (
-    ("Games from Steam don't need it",
-     "Steam Input already does this. With both on, a Steam game sees two Xbox controllers."),
-    ("Epic, EA and other launchers",
-     "They have nothing like Steam Input. If one of their games only understands Xbox controllers, this is the fix."),
+    (tr("Games from Steam don't need it"),
+     tr("Steam Input already does this. With both on, a Steam game sees two Xbox controllers.")),
+    (tr("Epic, EA and other launchers"),
+     tr("They have nothing like Steam Input. If one of their games only understands Xbox controllers, this is the "
+        "fix.")),
     notice.POINTS[1],  # anti-cheat
-    ("If a game shows two controllers",
-     "Most games see only the Xbox one. If one shows both, install HidHide, then turn on \"Hide the DualSense from "
-     "games\" above."),
+    (tr("If a game shows two controllers"),
+     tr("Most games see only the Xbox one. If one shows both, install HidHide, then turn on \"Hide the DualSense from "
+        "games\" above.")),
     notice.POINTS[3],  # stays on this computer
 )
-PAD_HINT_OFF = "A preview: once the translator is on, games see exactly this."
-PAD_HINT_ON = "Live: exactly what games see right now."
-MAPPING = ("Cross is A, Circle is B, Square is X, Triangle is Y. L1 / R1 are LB / RB, L2 / R2 are LT / RT. "
-           "Create or a touchpad click is Back, Options is Start, PS is Guide.")
-NO_CONTROLLER = "Connect the DualSense to try the Xbox buttons."
+PAD_HINT_OFF = tr("A preview: once the translator is on, games see exactly this.")
+PAD_HINT_ON = tr("Live: exactly what games see right now.")
+MAPPING = tr("Cross is A, Circle is B, Square is X, Triangle is Y. L1 / R1 are LB / RB, L2 / R2 are LT / RT. "
+             "Create or a touchpad click is Back, Options is Start, PS is Guide.")
+NO_CONTROLLER = tr("Connect the DualSense to try the Xbox buttons.")
 
 
 def count_text(done: int, total: int = len(INPUTS)) -> str:
     if done >= total:
-        return f"All {total} Xbox inputs work."
+        return tr("All {total} Xbox inputs work.", total=total)
     if done == 0:
-        return f"Try every input: 0 of {total} so far."
-    return f"{done} of {total} Xbox inputs work."
+        return tr("Try every input: 0 of {total} so far.", total=total)
+    return tr("{done} of {total} Xbox inputs work.", done=done, total=total)
 
 
 class XboxPage(QWidget):
@@ -98,26 +100,26 @@ class XboxPage(QWidget):
         self.get_hidhide = Pill(HIDE_GET)
         self.get_hidhide.setObjectName("secondary")
         url = {k: u for k, _n, _w, u in notice.NEEDS}["hidhide"]
-        self.get_hidhide.setToolTip("Opens the maker's page in your browser. DualHealth installs nothing.")
+        self.get_hidhide.setToolTip(tr("Opens the maker's page in your browser. DualHealth installs nothing."))
         self.get_hidhide.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(url)))
         self.get_row.top.addWidget(self.get_hidhide, 0, Qt.AlignmentFlag.AlignVCenter)
         self.get_row.beside = 120 + 16
 
-        left.addWidget(_heading("Translator"))
+        left.addWidget(_heading(tr("Translator")))
         left.addWidget(self.xbox_row)
         left.addSpacing(_gap())
-        left.addWidget(_heading("Optional"))
+        left.addWidget(_heading(tr("Optional")))
         left.addWidget(self.hide_row)
         left.addWidget(self.get_row)
         left.addSpacing(_gap())
-        left.addWidget(_heading("Good to know"))
+        left.addWidget(_heading(tr("Good to know")))
         self.facts = [PlainRow(title, text) for title, text in FACTS]
         for row in self.facts:
             left.addWidget(row)
         left.addStretch(1)
 
         # --- right: the Xbox controller as games see it, then the games check
-        right.addWidget(_heading("What games see"))
+        right.addWidget(_heading(tr("What games see")))
         right.addSpacing(8)
         self.pad = XboxPadView()
         self.pad.setMinimumHeight(250)
@@ -127,14 +129,14 @@ class XboxPage(QWidget):
         self.count_row = PlainRow(count_text(0), PAD_HINT_OFF)
         self.count = self.count_row.text.itemAt(0).widget()  # the row's title: the count
         self.pad_hint = self.count_row.sub
-        self.again = Pill("Start again")
+        self.again = Pill(tr("Start again"))
         self.again.setObjectName("secondary")
         self.again.clicked.connect(self.reset)
         self.count_row.top.addWidget(self.again, 0, Qt.AlignmentFlag.AlignVCenter)
         self.count_row.beside = 120 + 16
         right.addWidget(self.count_row)
         right.addSpacing(_gap())
-        right.addWidget(_heading("Will my game need it?"))
+        right.addWidget(_heading(tr("Will my game need it?")))
         self.games = GamesCheck(hub)
         right.addWidget(self.games)
         right.addStretch(1)
@@ -168,8 +170,8 @@ class XboxPage(QWidget):
         return getattr(self.window(), "translator", None)
 
     def _on_xbox(self, on: bool) -> None:
-        tr = self._translator()
-        if tr is None:
+        trans = self._translator()
+        if trans is None:
             self.xbox.set_on(False)
             return
         if on and (not notice.accepted() or not notice.ready()):
@@ -178,7 +180,7 @@ class XboxPage(QWidget):
             if callable(open_notice):
                 open_notice()
             return
-        tr.set_enabled(on)
+        trans.set_enabled(on)
         self.refresh()
 
     def _confirm_hide(self) -> bool:
@@ -186,32 +188,32 @@ class XboxPage(QWidget):
 
     def _on_hide(self, on: bool) -> None:
         """Turning hiding on asks first (owner: the person accepts it before it's on); off never asks."""
-        tr = self._translator()
-        if tr is None:
+        trans = self._translator()
+        if trans is None:
             self.hide.set_on(False)
             return
         if on and not self._confirm_hide():
             self.hide.set_on(False)
             return
-        tr.set_hide(on)
+        trans.set_hide(on)
         self.refresh()
 
     def refresh(self) -> None:
         """Both rows from the translator's own words (translator/notice.py): what is on, what is missing, and
         whether the DualSense is hidden. A missing driver is calm amber, a fault red, a to-do plain text."""
-        tr = self._translator()
-        if tr is None:
+        trans = self._translator()
+        if trans is None:
             return
-        running = tr.engine.running
+        running = trans.engine.running
         if self.xbox.on != running:
             self.xbox.set_on(running)
-        state, words = tr.status()
+        state, words = trans.status()
         line = words if running or state in ("no_driver", "error") else ""
         tone = "bad" if state == "error" else "watch" if state == "no_driver" else ""
         self.xbox_sub.setAccessibleDescription(line or XBOX_SUB)
         self.xbox_sub.set_html(line_html(line or XBOX_SUB, tone if line else ""))
 
-        hstate, hwords = tr.hide_status()
+        hstate, hwords = trans.hide_status()
         installed = hstate != "not_installed"
         self.hide.setEnabled(installed)
         self.hide_row.setEnabled(installed)
@@ -223,7 +225,7 @@ class XboxPage(QWidget):
             kind = ("todo" if hstate == "replug" else
                     "watch" if hstate == "error" and hwords == notice.HIDE_BLOCKED_US else
                     "bad" if hstate == "error" else "")
-            html = line_html("", "", hwords, "todo", "To do:") if kind == "todo" else line_html(hwords, kind)
+            html = line_html("", "", hwords, "todo", tr("To do:")) if kind == "todo" else line_html(hwords, kind)
             self.hide_sub.setAccessibleDescription(hwords)
         else:
             html = line_html(HIDE_SUB, "")
@@ -245,9 +247,9 @@ class XboxPage(QWidget):
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
-        tr = self._translator()
-        if tr is not None and not self._hooked:
-            tr.changed.connect(self.refresh)  # the window wasn't there yet when the page was built
+        trans = self._translator()
+        if trans is not None and not self._hooked:
+            trans.changed.connect(self.refresh)  # the window wasn't there yet when the page was built
             self._hooked = True
         self.refresh()
         self._show_count()

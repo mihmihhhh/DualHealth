@@ -11,6 +11,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
+from ...i18n import tr
 from ...translator import xusb
 from .. import theme
 from ..design import mix
@@ -72,7 +73,7 @@ class XboxPadView(QWidget):
         self.tested: set[str] = set()
         self._on: set[str] = set()
         self.setMinimumSize(420, 230)
-        self.setAccessibleName("Xbox controller as games see it")
+        self.setAccessibleName(tr("Xbox controller as games see it"))
 
     def reset(self) -> None:
         self.tested.clear()
@@ -148,11 +149,11 @@ class XboxPadView(QWidget):
 
         # Back · Guide · Start
         self._shape(p, "back", lambda: p.drawRoundedRect(QRectF(405, 166, 30, 18), 9, 9))
-        self._caption(p, "Back", QPointF(420, 204))
+        self._caption(p, tr("Back"), QPointF(420, 204))
         self._shape(p, "guide", lambda: p.drawEllipse(QPointF(500, 175), 24, 24))
-        self._caption(p, "Guide", QPointF(500, 218))
+        self._caption(p, tr("Guide"), QPointF(500, 218))
         self._shape(p, "start", lambda: p.drawRoundedRect(QRectF(565, 166, 30, 18), 9, 9))
-        self._caption(p, "Start", QPointF(580, 204))
+        self._caption(p, tr("Start"), QPointF(580, 204))
 
         # sticks: the left one high (Xbox layout), the right one low; the cap follows the values games get
         hair = QColor(theme.HAIRLINE if theme.MODE == "dark" else theme.FAINT)
