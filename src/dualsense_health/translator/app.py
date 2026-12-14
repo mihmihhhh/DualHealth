@@ -27,13 +27,18 @@ PUMP_MS = 15  # stale check + rumble (the engine limits rumble to RUMBLE_HZ)
 class AppTranslator(QObject):
     changed = Signal()
 
-    def __init__(self, hub, pad_factory=None, cloak=None, device_ids=None) -> None:
+    def __init__(self, hub, pad_factory=None, cloak=None, device_ids=None, not_attached=None,
+                 can_still_see=None) -> None:
         super().__init__(hub)
         self.hub = hub
         self.error = ""
         self.hide_error = ""
         self._cloak = cloak  # hidhide.Cloak, made on first use (a fake in tests)
         self._device_ids = device_ids or hidhide.dualsense_ids
+        fake = cloak is not None  # tests: never ask the real system
+        self._not_attached = not_attached or ((lambda _ids: []) if fake else hidhide.not_attached)
+        self._can_still_see = can_still_see or ((lambda: True) if fake else hidhide.can_still_see)
+        self.hide_pending: list[str] = []  # hidden in HidHide's list, but HidHide isn't on the device yet
         self.engine = Translator(send_rumble=self._apply_rumble, pad_factory=pad_factory)
         self._listening = False
         self._timer = QTimer(self)
@@ -88,7 +93,7 @@ class AppTranslator(QObject):
         self.changed.emit()
 
     def hide_status(self) -> tuple[str, str]:
-        """(state, words): unsupported | not_installed | off | waiting | hidden | error."""
+        """(state, words): unsupported | not_installed | off | waiting | hidden | replug | error."""
         from ..monitor import settings
 
         if not self._hide_possible():
@@ -97,6 +102,8 @@ class AppTranslator(QObject):
             return "off", notice.HIDE_OFF
         if self.hide_error:
             return "error", self.hide_error
+        if self._cloak is not None and self._cloak.hidden and self.hide_pending:
+            return "replug", notice.HIDE_REPLUG
         if self._cloak is not None and self._cloak.hidden:
             return "hidden", notice.HIDE_ON
         return "waiting", notice.HIDE_WAITING
@@ -148,7 +155,15 @@ class AppTranslator(QObject):
                 and settings.load().get(notice.HIDE_SETTING, True)):
             return
         try:
-            self._cloak_obj().hide(list(self._device_ids()))
+            ids = list(self._device_ids())
+            if not self._cloak_obj().hide(ids):
+                return
+            if not self._can_still_see():  # HidHide didn't let DualHealth through: take it all back now
+                self._cloak.show()
+                self.hide_pending = []
+                self.hide_error = notice.HIDE_BLOCKED_US
+                return
+            self.hide_pending = self._not_attached(self._cloak.hidden)
             self.hide_error = ""
         except (hidhide.HidHideError, OSError) as exc:
             self.hide_error = str(exc)
@@ -158,6 +173,7 @@ class AppTranslator(QObject):
             return
         try:
             self._cloak.show()
+            self.hide_pending = []
             self.hide_error = ""
         except (hidhide.HidHideError, OSError) as exc:
             self.hide_error = f"Couldn't show the DualSense to games again: {exc}"

@@ -510,7 +510,8 @@ class SettingsPage(QWidget):
         state, words = tr.status()
         hstate, hwords = tr.hide_status()
         if running or state in ("no_driver", "error"):
-            line = words + (" " + hwords if running and hstate in ("hidden", "not_installed", "error") else "")
+            told = running and hstate in ("hidden", "replug", "not_installed", "error")
+            line = words + (" " + hwords if told else "")
         else:
             line = ""
         tone = ("bad" if "error" in (state, hstate) and (running or state == "error") else

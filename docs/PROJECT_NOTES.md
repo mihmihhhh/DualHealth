@@ -4141,3 +4141,51 @@ switch/notice screens (Mac UI), HidHide (ask first), running with the app closed
   the 360 (and DS4).
 - Quick USB check (hands off): XInput matched the DualSense on 555/555 reads; the pad unplugged cleanly.
 - Fixed on the way: Esc didn't close the notice (the window's Esc shortcut took it first).
+
+## 88. HidHide on the real driver: two bugs the fake couldn't show (2026-12-14)
+
+The owner installed HidHide 1.5.230 (no restart). Tested on USB as the normal user, hands off, with a scratch data
+folder. The "outside program" was a separate PowerShell process opening the DualSense.
+- **Not attached until the device restarts.** HidHide only joins a device that starts after it's installed. Before
+  the replug, the DualSense's driver stack was only `\Driver\HidUsb`: hiding was accepted and did nothing. After a
+  replug it's `\Driver\HidHide, \Driver\HidUsb`.
+  - Now `hidhide.not_attached()` reads DEVPKEY_Device_Stack `{540B947E-8B40-45BC-A8A2-6A0B894CBDA2} 14`.
+  - The app then shows `notice.HIDE_REPLUG` ("unplug and replug it, or restart the PC") instead of claiming the
+    controller is hidden.
+- **The allowed-list name must be the resolved file.** uv's Python is reached through a junction
+  (`cpython-3.12-…` → `cpython-3.12.16-…`). GetModuleFileNameW gives the junction name; HidHide matches the real
+  one. So hiding also hid the DualSense from DualHealth, and a reconnect would have cut the translator off.
+  - Now `own_image()` uses GetFinalPathNameByHandleW(VOLUME_NAME_NT).
+  - As a safety net, after every hide `can_still_see()` checks that DualHealth can still open the controller. If it
+    can't, everything is taken back at once (`notice.HIDE_BLOCKED_US`); the translator keeps running.
+- **Real results after the fix:**
+  - Hidden: the outsider is blocked (access denied, 5), while DualHealth reads 20/20 reports.
+  - Shown: the outsider opens it again, and the lists and journal are empty.
+  - Crash: a killed process leaves the controller hidden; `recover_quietly` restores everything.
+  - The session list isn't in 1.5.230, as expected.
+- **Measuring lesson:** in Windows PowerShell 5.1, `0xC0000000` is a negative Int32, so the P/Invoke cast failed
+  and a careless script printed "OPENED" anyway. The first outsider results were wrong because of it. Use
+  `[uint32]3221225472`, and treat any error output as a failure.
+- Not yet tried on the real driver: Bluetooth, the app's own switch (the full window), Steam's view.
+
+## 89. When is HidHide needed? Measured (2026-12-14)
+
+`tools/hidhide_need_check.py`, USB, hands off.
+- **Setup:** a game stand-in (a copy of Python HidHide wasn't told about) counts what a game finds while the
+  translator runs. Steam was running.
+
+| Phase | XInput pads | DualSense a game can open | SDL controllers (SDL defaults) |
+|---|---|---|---|
+| translator off | 0 | 1 | 1 (DualSense) |
+| on, not hidden | 1 | 1 | **2** (DualSense + Xbox 360) |
+| on, hidden | 1 | **0** | 1 (Xbox 360) |
+| shown again / off | 1 / 0 | 1 | 2 / 1 |
+
+- **Xbox-only (XInput) games** see exactly one pad either way, because the DualSense isn't an XInput device.
+  HidHide isn't needed for them.
+- **Games that also read the DualSense** see two controllers without HidHide, so every press arrives twice. That
+  covers SDL games (SDL reads a DualSense directly through HIDAPI), native-DualSense games, DirectInput/raw-HID
+  games, and Steam Input. With HidHide they see one.
+- So HidHide is **optional but recommended**, and the notice can say exactly that. Real games (Forza Horizon 6
+  from the Xbox app, Street Fighter 6 with Steam Input off) are still to confirm it.
+- **Mac: none of this applies.** There's no translator there; Mac games read the DualSense natively.

@@ -78,9 +78,36 @@ def dualsense_ids() -> list[str]:
     return ids
 
 
+def nt_path(path: str) -> str | None:
+    """The file's final path as the kernel names it (\\Device\\HarddiskVolume4\\…), with every junction and link
+    resolved. None if Windows can't say."""
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.GetFinalPathNameByHandleW.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+    k32.GetFinalPathNameByHandleW.restype = wintypes.DWORD
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    h = k32.CreateFileW(path, 0, 7, None, 3, 0x02000000, None)  # no access, share all, OPEN_EXISTING, BACKUP_SEMANTICS
+    if h in (None, wintypes.HANDLE(-1).value):
+        return None
+    try:
+        buf = ctypes.create_unicode_buffer(32768)
+        n = k32.GetFinalPathNameByHandleW(h, buf, len(buf), 0x2)  # VOLUME_NAME_NT
+        return buf.value[:n] if 0 < n < len(buf) else None
+    finally:
+        k32.CloseHandle(h)
+
+
 def own_image() -> str:
     """This process's program as HidHide matches it: the full image name with the volume's device path
-    (\\Device\\HarddiskVolume3\\…\\python.exe), the file the process really runs (not a venv launcher)."""
+    (\\Device\\HarddiskVolume3\\…\\python.exe), the file the process really runs (not a venv launcher), with
+    links resolved. Found on the owner's PC (2026-12-14): uv's Python sits behind a junction (cpython-3.12-… →
+    cpython-3.12.16-…), the name the program sees itself by; HidHide checks the real one, so the unresolved name
+    hid the controller from DualHealth itself."""
     import ctypes
     from ctypes import wintypes
 
@@ -88,6 +115,9 @@ def own_image() -> str:
     buf = ctypes.create_unicode_buffer(32768)
     n = k32.GetModuleFileNameW(None, buf, len(buf))
     path = buf.value[:n] if n else sys.executable
+    final = nt_path(path)
+    if final:
+        return final
     drive, rest = os.path.splitdrive(path)
     if drive and len(drive) == 2:
         target = ctypes.create_unicode_buffer(1024)
@@ -108,6 +138,66 @@ def installed() -> bool:
             return True
     except OSError:
         return False
+
+
+STACK_KEY = ("{540B947E-8B40-45BC-A8A2-6A0B894CBDA2}", 14)  # DEVPKEY_Device_Stack: the drivers on a device
+
+
+def has_hidhide(stack: Iterable[str]) -> bool:
+    return any(s.strip().lower() == "\\driver\\hidhide" for s in stack)
+
+
+def not_attached(ids: Iterable[str]) -> list[str]:
+    """The devices HidHide isn't attached to yet: installed while they were connected, so it only takes them over
+    after a replug or a restart (§87). Hiding them does nothing until then. Unknown counts as attached (no nagging)."""
+    if sys.platform != "win32" or os.environ.get("DSH_NO_HIDHIDE"):
+        return []
+    import ctypes
+    import uuid
+    from ctypes import wintypes
+
+    class DEVPROPKEY(ctypes.Structure):  # noqa: N801 - the Windows name
+        _fields_ = [("fmtid", ctypes.c_byte * 16), ("pid", wintypes.ULONG)]
+
+    try:
+        cm = ctypes.WinDLL("cfgmgr32")
+    except OSError:
+        return []
+    key = DEVPROPKEY()
+    ctypes.memmove(key.fmtid, uuid.UUID(STACK_KEY[0]).bytes_le, 16)
+    key.pid = STACK_KEY[1]
+    out = []
+    for i in ids:
+        dn = wintypes.DWORD(0)
+        if cm.CM_Locate_DevNodeW(ctypes.byref(dn), ctypes.c_wchar_p(i), 0) != 0:
+            continue
+        ptype, size = wintypes.ULONG(0), wintypes.ULONG(0)
+        cm.CM_Get_DevNode_PropertyW(dn, ctypes.byref(key), ctypes.byref(ptype), None, ctypes.byref(size), 0)
+        if not size.value:
+            continue
+        buf = ctypes.create_string_buffer(size.value)
+        if cm.CM_Get_DevNode_PropertyW(dn, ctypes.byref(key), ctypes.byref(ptype), buf, ctypes.byref(size), 0) != 0:
+            continue
+        if not has_hidhide(parse_multi_sz(buf.raw[: size.value])):
+            out.append(i)
+    return out
+
+
+def can_still_see() -> bool:
+    """After hiding: does DualHealth itself still find and open the DualSense? If HidHide didn't let it through,
+    the hiding must be taken back at once, or the next reconnect would cut the translator off."""
+    import hid
+
+    for d in hid.enumerate(SONY, 0):
+        if d.get("product_id") in DUALSENSE_PIDS:
+            try:
+                dev = hid.device()
+                dev.open_path(d["path"])
+                dev.close()
+                return True
+            except (OSError, ValueError):
+                return False
+    return False
 
 
 # ------------------------------------------------------------------------------------------ the driver

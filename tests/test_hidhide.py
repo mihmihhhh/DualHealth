@@ -327,3 +327,76 @@ def test_recover_quietly_never_raises(tmp_path, monkeypatch):
     monkeypatch.setattr(hidhide, "installed", lambda: True)
     monkeypatch.setattr(hidhide, "Driver", lambda: (_ for _ in ()).throw(HidHideError("x")))
     assert hidhide.recover_quietly(tmp_path) is False
+
+
+# ------------------------------------------------------------------------------------------ found on the real driver
+# 2026-12-14, HidHide 1.5.230 on the owner's PC (§87): uv's Python lives behind a junction, so the name the program
+# sees itself by wasn't the one HidHide checks; hiding then hid the DualSense from DualHealth too. And HidHide only
+# takes over a device that (re)starts after it was installed: until a replug, hiding did nothing at all.
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows paths")
+def test_the_allowed_name_is_the_real_file_behind_any_junction(tmp_path):
+    import subprocess
+
+    real = tmp_path / "cpython-3.12.16"
+    real.mkdir()
+    (real / "python.exe").write_bytes(b"MZ")
+    link = tmp_path / "cpython-3.12"
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(real)], check=True, capture_output=True)
+    got = hidhide.nt_path(str(link / "python.exe"))
+    assert got.startswith("\\Device\\") and got.lower().endswith("\\cpython-3.12.16\\python.exe")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_own_image_is_a_kernel_name_of_a_file_that_exists():
+    img = hidhide.own_image()
+    assert img.startswith("\\Device\\") and img.lower().endswith(".exe")
+
+
+def test_the_driver_stack_tells_whether_hidhide_is_on_a_device():
+    assert hidhide.has_hidhide(["\\Driver\\HidHide", "\\Driver\\HidUsb"])
+    assert hidhide.has_hidhide(["\\driver\\hidhide"])
+    assert not hidhide.has_hidhide(["\\Driver\\HidUsb"])
+    assert hidhide.STACK_KEY == ("{540B947E-8B40-45BC-A8A2-6A0B894CBDA2}", 14)  # DEVPKEY_Device_Stack
+
+
+def test_tests_never_ask_windows_about_devices():
+    assert hidhide.not_attached(["HID\\VID_054C&PID_0CE6&MI_03\\X"]) == []
+
+
+@pytest.fixture
+def app_tr_checks(tmp_path):
+    pytest.importorskip("PySide6")
+    from dualsense_health.translator.app import AppTranslator
+    from tests.test_translator_traps import FakePad, _qt_hub
+
+    hub = _qt_hub()
+    s = FakeHidHide()
+    state = {"pending": [], "sees": True}
+    tr = AppTranslator(hub, pad_factory=lambda on_rumble: FakePad(on_rumble),
+                       cloak=Cloak(driver=s, data=tmp_path, image=ME), device_ids=lambda: [USB],
+                       not_attached=lambda ids: [i for i in ids if i in state["pending"]],
+                       can_still_see=lambda: state["sees"])
+    notice.accept()
+    yield tr, s, state
+    tr.shutdown()
+
+
+def test_installed_but_not_yet_on_the_device_asks_for_a_replug(app_tr_checks):
+    tr, s, state = app_tr_checks
+    state["pending"] = [USB]
+    tr.set_enabled(True)
+    st, words = tr.hide_status()
+    assert st == "replug" and "unplug and replug" in words and s.black == [USB]
+    state["pending"] = []
+    tr._on_connected(None)  # the replug
+    assert tr.hide_status()[0] == "hidden"
+
+
+def test_if_hidhide_hides_it_from_dualhealth_too_everything_is_taken_back(app_tr_checks):
+    tr, s, state = app_tr_checks
+    state["sees"] = False
+    ok, _ = tr.set_enabled(True)
+    assert ok and tr.engine.running  # the translator itself keeps working
+    assert s.black == [] and s.white == [] and s.active_ is False
+    st, words = tr.hide_status()
+    assert st == "error" and "Nothing hidden" in words
