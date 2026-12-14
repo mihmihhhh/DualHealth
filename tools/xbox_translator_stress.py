@@ -105,6 +105,11 @@ def wgi_gamepads() -> int | None:
 
 
 def sdl_open():
+    """SDL through its XInput path. Its default raw-input path delivers input only to the window in front, and this
+    tool has none: with it, SDL lists the pad but reads nothing (2026-12-14). A game's own window is in front."""
+    import os
+
+    os.environ["SDL_JOYSTICK_RAWINPUT"] = "0"
     from dualsense_health.diagnostics.system_detect import _sdl
 
     sdl2 = _sdl()
@@ -134,6 +139,7 @@ class Run:
         self.bad_reports = 0
         self.changes: deque[tuple[xusb.XusbReport, float]] = deque(maxlen=512)
         self.prev: xusb.XusbReport | None = None
+        self.latest: xusb.XusbReport | None = None  # what the DualSense itself says right now
         self.writes: list[float] = []
         self.problems: list[str] = []
 
@@ -148,12 +154,13 @@ class Run:
         tr = self.tr
         if tr is None or not self.feeding:
             return
-        now = time.monotonic()
+        now = time.perf_counter()
         r = xusb.from_state(s)
+        self.latest = r
         if r != self.prev:  # recorded BEFORE the pad gets it, or a fast reader sees it first ("never sent")
             self.changes.append((r, now))
             self.prev = r
-        tr.feed(s, now)
+        tr.feed(s)
 
     def send(self, **changes) -> None:  # main thread only
         self.out = self.out.with_(**changes)
@@ -224,13 +231,20 @@ def main() -> int:
             # ---- 1. hands off
             say("WHITE: hands off")
             run.pump_for(3)
+            ds = run.latest
             for name, lib in XI.items():
-                got = read(slot, lib)
-                r = got[1] if got else None
-                if r is None or r.buttons or r.left_trigger or r.right_trigger or \
-                        max(abs(v) for v in (r.lx, r.ly, r.rx, r.ry)) > 3000:
-                    run.fail(f"{name} not neutral at rest: {r}")
-            say(f"  at rest: {read(slot)[1]}")
+                r = None
+                for _ in range(50):  # sticks jitter by a count at 650 reports/s: a few tries to catch a match
+                    got = read(slot, lib)
+                    r = got[1] if got else None
+                    if r is not None and r == run.latest:
+                        break
+                    time.sleep(0.002)
+                if r is None or r != run.latest:  # the game must see exactly what the DualSense says
+                    run.fail(f"{name} at rest shows {r}, the DualSense says {run.latest}")
+            touched = ds is not None and (ds.buttons or ds.left_trigger or ds.right_trigger or
+                                          max(abs(v) for v in (ds.lx, ds.ly, ds.rx, ds.ry)) > 3000)
+            say(f"  at rest: {read(slot)[1]}" + ("  (you were touching it: fine, it matched)" if touched else ""))
 
             # ---- 2. play
             say(f"BLUE ({play} s): everything, fast, like a match (not PS)")
@@ -245,7 +259,7 @@ def main() -> int:
             while time.monotonic() < end:
                 run.tr.pump()
                 got = read(slot)
-                now = time.monotonic()
+                now = time.perf_counter()
                 if got:
                     pkt, x = got
                     polls += 1
@@ -295,12 +309,12 @@ def main() -> int:
             if not (held.buttons & xusb.A and held.ly > 20000):
                 say(f"  (not held as asked: {held}; the freeze check still runs)")
             run.feeding = False
-            t0 = time.monotonic()
+            t0 = time.perf_counter()
             let_go = None
-            while time.monotonic() - t0 < 1.0:
+            while time.perf_counter() - t0 < 1.0:
                 run.tr.pump()
                 if let_go is None and read(slot)[1] == xusb.XusbReport():
-                    let_go = (time.monotonic() - t0) * 1000
+                    let_go = (time.perf_counter() - t0) * 1000
                 time.sleep(0.002)
             run.feeding = True
             run.pump_for(0.6)
