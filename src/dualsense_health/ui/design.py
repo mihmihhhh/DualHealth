@@ -738,25 +738,27 @@ class Chip(QLabel):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect())
+        rtl = self.isRightToLeft()  # the light comes first: at the right edge in a mirrored window
+        dot_x = r.width() - 6 if rtl else 6.0
         x = 2.0
         if self.verdict == "todo":  # a check not done yet: hollow point, so it reads as a to-do, not a result
             p.setPen(QPen(QColor(theme.MUTED), 1))
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawEllipse(QPointF(6, r.center().y()), 2.8, 2.8)
+            p.drawEllipse(QPointF(dot_x, r.center().y()), 2.8, 2.8)
             x = 17.0
         elif self.verdict:
             col = theme.VERDICT_COLOURS.get(self.verdict, theme.MUTED)
-            glow(p, QPointF(6, r.center().y()), 7, col, 0.35)
+            glow(p, QPointF(dot_x, r.center().y()), 7, col, 0.35)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(col))
-            p.drawEllipse(QPointF(6, r.center().y()), 2.6, 2.6)
+            p.drawEllipse(QPointF(dot_x, r.center().y()), 2.6, 2.6)
             x = 17.0
         p.setPen(QColor(theme.TEXT if self.verdict not in ("", "todo") else theme.MUTED))
         f = self.font()
         f.setUnderline(self.linked() and (self._hover or self.hasFocus()))
         p.setFont(f)
-        p.drawText(QRectF(x, 0, r.width() - x, r.height()), Qt.AlignmentFlag.AlignVCenter,
-                   self.text() + ("  ›" if self.linked() else ""))
+        text_r = QRectF(0, 0, r.width() - x, r.height()) if rtl else QRectF(x, 0, r.width() - x, r.height())
+        p.drawText(text_r, Qt.AlignmentFlag.AlignVCenter, self.text() + ("  ›" if self.linked() else ""))
 
 
 class StepDots(QWidget):

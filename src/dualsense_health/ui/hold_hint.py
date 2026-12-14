@@ -162,7 +162,9 @@ class HoldHint(QWidget):
             p.setClipPath(clip)
             fill = QColor(theme.TEXT)  # neutral, not blue (UX explore #8)
             fill.setAlphaF(0.16)
-            p.fillRect(QRectF(r.left(), r.top(), r.width() * self.progress, r.height()), fill)
+            fw = r.width() * self.progress
+            x0 = r.right() - fw if self.isRightToLeft() else r.left()  # the hold fills from the start edge
+            p.fillRect(QRectF(x0, r.top(), fw, r.height()), fill)
             p.restore()
         p.setPen(QColor(theme.TEXT))
         p.setFont(theme.ui_font(13, QFont.Weight.Medium))

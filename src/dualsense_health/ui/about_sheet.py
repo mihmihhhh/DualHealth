@@ -37,6 +37,8 @@ class _Elided(QLabel):
         p.setPen(self.palette().windowText().color())
         p.setFont(self.font())
         text = self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideMiddle, self.width())
+        if self.isRightToLeft():  # a path keeps its own order (the leading "/" stays leading) in a mirrored sheet
+            text = "\u2066" + text + "\u2069"
         p.drawText(self.rect(), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
 
 

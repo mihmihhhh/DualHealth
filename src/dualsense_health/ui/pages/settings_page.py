@@ -157,7 +157,8 @@ class Switch(QWidget):
         p.setBrush(fill)
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
         focus_ring(p, r, r.height() / 2, self)
-        x = r.left() + r.height() / 2 + self._pos * (r.width() - r.height())
+        pos = 1.0 - self._pos if self.isRightToLeft() else self._pos  # mirrored: on is the knob at the left
+        x = r.left() + r.height() / 2 + pos * (r.width() - r.height())
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(mix(theme.INK, theme.BG, self._pos))
         p.drawEllipse(QPointF(x, r.center().y()), r.height() / 2 - 4, r.height() / 2 - 4)
