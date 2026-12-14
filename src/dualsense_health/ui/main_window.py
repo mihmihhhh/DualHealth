@@ -492,7 +492,9 @@ class MainWindow(QMainWindow):
         before veiling, so a quick reconnect (a cable wiggle, the app restarting the controller) never flashes
         "No controller found"; coming back lifts it at once."""
         self._offline = offline
-        self._offline_since = time.monotonic() - (0 if wait else VEIL_WAIT_MS / 1000)
+        # perf_counter: time.monotonic() ticks every ~15.6 ms on Windows (Python < 3.13), so the check below, run by
+        # a timer at VEIL_WAIT_MS + 20, could read "not yet" and never run again: the veil never came (2026-12-14)
+        self._offline_since = time.perf_counter() - (0 if wait else VEIL_WAIT_MS / 1000)
         if offline and wait:
             QTimer.singleShot(VEIL_WAIT_MS + 20, self._update_veil)
         self._update_veil()
@@ -503,7 +505,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, "register") and self.register.isVisible():
             self.register.setGeometry(self._veil_rect())
         live = PAGES[self.stack.currentIndex()] not in ("History", "Help", "Settings")
-        settled = time.monotonic() - getattr(self, "_offline_since", 0.0) >= VEIL_WAIT_MS / 1000
+        settled = time.perf_counter() - getattr(self, "_offline_since", 0.0) >= VEIL_WAIT_MS / 1000
         veiled = getattr(self, "_offline", False) and live and settled
         self.offline.set_shown(veiled, self._veil_rect())
         self._cover_actions(veiled, "veil")
