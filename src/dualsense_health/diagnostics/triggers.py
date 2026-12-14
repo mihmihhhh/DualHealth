@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..i18n import tr, trn
 from .sticks import Verdict
 
 FULL = 250  # analog value that counts as a full press
@@ -31,18 +32,28 @@ class TriggerResult:
     def summary(self) -> str:
         """One plain-language sentence for the UI."""
         if self.presses == 0 and self.max_value < 30:
-            return f"{self.name} wasn't pressed during the test. Start the test and squeeze the trigger."
+            return tr("{name} wasn't pressed during the test. Start the test and squeeze the trigger.",
+                      name=self.name)
         if not self.full_press_reached:
-            return (f"{self.name} only reached {self.max_value} of 255. Press it all the way down and retest; "
-                    "if it still stops short, the trigger may be sticking or worn.")
+            return tr("{name} only reached {value} of 255. Press it all the way down and retest; "
+                      "if it still stops short, the trigger may be sticking or worn.",
+                      name=self.name, value=self.max_value)
         if not self.release_clean:
-            return (f"{self.name} doesn't return to 0 when released (lowest {self.min_value}). "
-                    "It may be sticking; retest without touching it at the end.")
+            return tr("{name} doesn't return to 0 when released (lowest {value}). "
+                      "It may be sticking; retest without touching it at the end.",
+                      name=self.name, value=self.min_value)
         if self.gaps > 3:
-            return (f"{self.name} reached the full range, but skipped values {self.gaps} times while moving slowly. "
-                    "Retest slowly; if it repeats, the sensor may have a dead spot.")
-        click = f" The click registers at {self.digital_threshold}." if self.digital_threshold else ""
-        return f"{self.name} works: full range 0 → 255 over {self.presses} press(es), no dead spots.{click}"
+            return trn("{name} reached the full range, but skipped values {n} times while moving slowly. "
+                       "Retest slowly; if it repeats, the sensor may have a dead spot.",
+                       "{name} reached the full range, but skipped values {n} times while moving slowly. "
+                       "Retest slowly; if it repeats, the sensor may have a dead spot.",
+                       self.gaps, name=self.name)
+        text = trn("{name} works: full range 0 → 255 over {n} press(es), no dead spots.",
+                   "{name} works: full range 0 → 255 over {n} press(es), no dead spots.",
+                   self.presses, name=self.name)
+        if self.digital_threshold:
+            text += " " + tr("The click registers at {value}.", value=self.digital_threshold)
+        return text
 
 
 def _count_presses(values: list[int]) -> int:
@@ -69,7 +80,7 @@ def _slow_jumps(values: list[int]) -> int:
     return gaps
 
 
-def analyse_trigger(samples: list[tuple[int, bool]], name: str = "Trigger") -> TriggerResult:
+def analyse_trigger(samples: list[tuple[int, bool]], name: str = tr("Trigger")) -> TriggerResult:
     """samples = (analog 0..255, digital bit) while the user fully presses and releases a few times."""
     if not samples:
         raise ValueError("no samples")

@@ -15,40 +15,41 @@ import sys
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGridLayout, QLabel, QVBoxLayout, QWidget
 
+from ...i18n import mark, tr
 from ...protocol.constants import Transport
 from .common import label
 from .games_check import help_prose, set_help_prose
 
-YES, NO, TODO = "✓", "—", "to be measured"
-COLUMNS = ("Mac · USB", "Mac · Bluetooth", "Windows · USB", "Windows · Bluetooth")
-ROWS = (  # what, then one value per column
-    ("Buttons, sticks, motion", YES, YES, TODO, TODO),
-    ("Vibration and triggers", YES, YES, TODO, TODO),
-    ("Lights", YES, YES, TODO, TODO),
-    ("Health check, Checkup", YES, YES, TODO, TODO),
-    ("Calibrate", YES, YES, TODO, TODO),
-    ("Keep a calibration", YES, "cable", TODO, "cable"),
-    ("HD haptics", YES, "✓ patchy", TODO, TODO),
-    ("Speaker and mic", YES, "speaker: tested once", TODO, TODO),
-    ("Charges while you play", YES, NO, YES, NO),
-    ("Updates a second", "250", "~65", "250", "~690"),  # measured (§78, §81): Windows BT link is faster
+YES, NO, TODO = "✓", "—", mark("to be measured")
+COLUMNS = ("Mac · USB", "Mac · Bluetooth", "Windows · USB", "Windows · Bluetooth")  # product names only: no tr()
+ROWS = (  # what, then one value per column; row names and words are English ids, shown through tr()
+    (mark("Buttons, sticks, motion"), YES, YES, TODO, TODO),
+    (mark("Vibration and triggers"), YES, YES, TODO, TODO),
+    (mark("Lights"), YES, YES, TODO, TODO),
+    (mark("Health check, Checkup"), YES, YES, TODO, TODO),
+    (mark("Calibrate"), YES, YES, TODO, TODO),
+    (mark("Keep a calibration"), YES, mark("cable"), TODO, mark("cable")),
+    (mark("HD haptics"), YES, mark("✓ patchy"), TODO, TODO),
+    (mark("Speaker and mic"), YES, mark("speaker: tested once"), TODO, TODO),
+    (mark("Charges while you play"), YES, NO, YES, NO),
+    (mark("Updates a second"), "250", "~65", "250", "~690"),  # measured (§78, §81): Windows BT link is faster
 )
 QUIET = (NO, TODO, "cable", "experimental", "✓ patchy")
 
 
 def notes_text(platform: str = sys.platform) -> str:
     """The notes under the table, true for the computer it's read on (the Mac's wording stays on the Mac)."""
-    usb = ("USB is the best connection: more updates a second, faster answers, full HD haptics and sound. It is also "
-           "the one to use for keeping a calibration. Bluetooth is fine for everything else.\n\n")
+    usb = tr("USB is the best connection: more updates a second, faster answers, full HD haptics and sound. It is also "
+             "the one to use for keeping a calibration. Bluetooth is fine for everything else.") + "\n\n"
     if platform == "darwin":
-        return usb + ("Over Bluetooth this Mac sends the controller only a little data a second, so HD haptics are "
-                      "slightly patchy. The speaker plays, but the app's sound tests use the cable.\n\n"
-                      "Windows is tested next.")
+        return usb + tr("Over Bluetooth this Mac sends the controller only a little data a second, so HD haptics are "
+                        "slightly patchy. The speaker plays, but the app's sound tests use the cable.") + (
+            "\n\n" + tr("Windows is tested next."))
     if platform == "win32":
-        return usb + ("On Windows, a column fills in as each part is measured; \"to be measured\" means not yet. "
-                      "On a Mac, Bluetooth carries only a little data a second, so HD haptics are slightly patchy "
-                      "there.")
-    return usb + "This table covers Mac and Windows; other systems haven't been measured."
+        return usb + tr("On Windows, a column fills in as each part is measured; \"{todo}\" means not yet. "
+                        "On a Mac, Bluetooth carries only a little data a second, so HD haptics are slightly patchy "
+                        "there.", todo=tr(TODO))
+    return usb + tr("This table covers Mac and Windows; other systems haven't been measured.")
 
 
 class ConnectionCompare(QWidget):
@@ -72,10 +73,10 @@ class ConnectionCompare(QWidget):
             self.heads.append(h)
         self.cells: list[list[QLabel]] = []
         for row, (what, *values) in enumerate(ROWS, start=1):
-            grid.addWidget(label(what, "", Qt.AlignmentFlag.AlignLeft), row, 0)
+            grid.addWidget(label(tr(what), "", Qt.AlignmentFlag.AlignLeft), row, 0)
             line = []
             for col, v in enumerate(values, start=1):
-                cell = QLabel(v)
+                cell = QLabel(tr(v))
                 cell.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 cell.setObjectName("muted" if v in QUIET else "")
                 grid.addWidget(cell, row, col)
@@ -113,12 +114,13 @@ class ConnectionCompare(QWidget):
     def refresh(self) -> None:
         ds = self.hub.ds
         if ds is None:
-            set_help_prose(self.live, "No controller connected.")
+            set_help_prose(self.live, tr("No controller connected."))
         else:
             bt = ds.transport is Transport.BLUETOOTH
-            rate = f"{self._rate:.0f} updates a second" if self._rate else "measuring…"
-            where = "Mac" if sys.platform == "darwin" else "Windows" if sys.platform == "win32" else "this computer"
-            set_help_prose(self.live, f"Now: {where} · {'Bluetooth' if bt else 'USB'} · {rate}")
+            rate = tr("{rate:.0f} updates a second", rate=self._rate) if self._rate else tr("measuring…")
+            where = "Mac" if sys.platform == "darwin" else "Windows" if sys.platform == "win32" else tr("this computer")
+            set_help_prose(self.live, tr("Now: {where} · {link} · {rate}", where=where,
+                                         link="Bluetooth" if bt else "USB", rate=rate))
         active = self.active_column()
         for i, h in enumerate(self.heads):
             name = "" if i == active else "faint"

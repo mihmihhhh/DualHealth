@@ -9,6 +9,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from ...device import DeviceError
 from ...diagnostics.fine_centre import GOOD_ENOUGH, corrected_values, worst_offset
+from ...i18n import tr
 from ..hub import ControllerHub
 
 SETTLE_REPORTS = 100  # 0.4 s at 250 Hz
@@ -21,7 +22,7 @@ MAX_PASSES = 4
 STILL_SPAN = 2  # counts: resting jitter is ±1
 MAX_CORRECTION = 12  # counts of output (~9 %): a range calibration shifted a centre by ~4; more = a thumb on it
 GIVE_UP_S = 15.0
-GAVE_UP_TEXT = "Couldn't re-centre: the sticks didn't rest. Nothing was changed. Thumbs off and try again."
+GAVE_UP_TEXT = tr("Couldn't re-centre: the sticks didn't rest. Nothing was changed. Thumbs off and try again.")
 
 
 class FineCentreRunner(QObject):
@@ -43,7 +44,7 @@ class FineCentreRunner(QObject):
         if self._active:
             self._timer.stop()
             self._active = False
-            self.status.emit("Stopped: the controller disconnected. Nothing was changed.")
+            self.status.emit(tr("Stopped: the controller disconnected. Nothing was changed."))
             self.finished.emit(False, {}, {}, {})
 
     def pause(self) -> None:
@@ -70,7 +71,7 @@ class FineCentreRunner(QObject):
             return
         self.original = ds.read_calibration_values()
         if self.original is None:
-            self.status.emit("This controller didn't return its calibration values.")
+            self.status.emit(tr("This controller didn't return its calibration values."))
             self.finished.emit(False, {}, {}, {})
             return
         self.values = dict(self.original)
@@ -79,7 +80,7 @@ class FineCentreRunner(QObject):
         self._buf.clear()
         self._since = time.monotonic()
         self._active = True
-        self.status.emit("Fine-tuning the centre… thumbs off both sticks.")
+        self.status.emit(tr("Fine-tuning the centre… thumbs off both sticks."))
         self._timer.start(100)
 
     def _rest(self) -> dict[str, float] | None:

@@ -8,6 +8,7 @@ from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QVBoxLayout, QWidget
 
+from ..i18n import tr
 from . import theme
 from .design import Pill, eased, run
 
@@ -25,7 +26,7 @@ class OfflineVeil(QWidget):
         self._fade = eased(self, self._set_alpha, theme.DURATION_SLOW)
         lay = QVBoxLayout(self)
         lay.addStretch(5)
-        self.help = Pill("Won't connect? Open Help")
+        self.help = Pill(tr("Won't connect? Open Help"))
         self.help.setObjectName("secondary")
         self.help.clicked.connect(on_help)
         lay.addWidget(self.help, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -66,11 +67,11 @@ class OfflineVeil(QWidget):
         p.setFont(theme.ui_font(22, QFont.Weight.Light))
         pad = self._other_pad()
         if pad:
-            head = f"{pad} found"
-            line = "DualHealth works with the DualSense and DualSense Edge for now. PS4 and PS3 are planned."
+            head = tr("{pad} found", pad=pad)
+            line = tr("DualHealth works with the DualSense and DualSense Edge for now. PS4 and PS3 are planned.")
         else:
-            head = "No controller found"
-            line = "Plug in the USB cable, or press the PS button to connect over Bluetooth."
+            head = tr("No controller found")
+            line = tr("Plug in the USB cable, or press the PS button to connect over Bluetooth.")
         p.drawText(QRectF(0, r.height() * 0.36, r.width(), 32), Qt.AlignmentFlag.AlignCenter, head)
         sub = QColor(theme.MUTED)
         sub.setAlphaF(self._alpha)

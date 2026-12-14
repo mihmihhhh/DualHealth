@@ -8,6 +8,7 @@ import math
 import statistics
 from dataclasses import dataclass
 
+from ..i18n import tr
 from .sticks import Verdict
 
 STRONG_RATIO = 8.0  # vibration must be at least this many times the resting noise
@@ -34,11 +35,14 @@ class ActuatorResult:
 
     def summary(self) -> str:
         if self.verdict is Verdict.GOOD:
-            return f"{self.side} actuator works ({self.rumble_mg:.0f} mg, {self.ratio:.0f}× resting)."
+            return tr("{side} actuator works ({mg:.0f} mg, {ratio:.0f}× resting).",
+                      side=self.side, mg=self.rumble_mg, ratio=self.ratio)
         if self.verdict is Verdict.WATCH:
-            return (f"{self.side} actuator is weak ({self.rumble_mg:.0f} mg, {self.ratio:.0f}× resting). "
-                    "Put the controller on a table and test again.")
-        return f"{self.side} actuator didn't move ({self.rumble_mg:.0f} mg). It may be faulty or disconnected."
+            return (tr("{side} actuator is weak ({mg:.0f} mg, {ratio:.0f}× resting).",
+                       side=self.side, mg=self.rumble_mg, ratio=self.ratio)
+                    + " " + tr("Put the controller on a table and test again."))
+        return (tr("{side} actuator didn't move ({mg:.0f} mg).", side=self.side, mg=self.rumble_mg)
+                + " " + tr("It may be faulty or disconnected."))
 
 
 def analyse_actuator(side: str, rest: list, during: list) -> ActuatorResult:

@@ -19,6 +19,8 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..i18n import tr
+
 KEEP_OPEN = ("history.sqlite", "history.sqlite-wal", "history.sqlite-shm", "app.lock", "app-window.lock")
 
 
@@ -41,20 +43,20 @@ def everything(store=None) -> WipeResult:
     res = WipeResult()
     try:
         control.stop()
-        res.removed.append("background tracking (and its start-at-login entry)")
+        res.removed.append(tr("background tracking (and its start-at-login entry)"))
     except Exception:  # noqa: BLE001
-        res.failed.append("background tracking could not be stopped")
+        res.failed.append(tr("background tracking could not be stopped"))
     own = store is None
     try:
         s = store or HistoryStore()
         try:
             s.delete_all()
-            res.removed.append("history")
+            res.removed.append(tr("history"))
         finally:
             if own:
                 s.close()
     except Exception:  # noqa: BLE001
-        res.failed.append("history")
+        res.failed.append(tr("history"))
     d = data_dir()
     from .. import applog
 

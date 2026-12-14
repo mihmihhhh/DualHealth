@@ -62,6 +62,7 @@ class InputConstellation(QWidget):
 
     def __init__(self, parent: QWidget | None = None, track_tested: bool = True) -> None:
         super().__init__(parent)
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.state: ControllerState | None = None
         self.track_tested = track_tested
         self.tested: set[str] = set()
@@ -222,6 +223,7 @@ class TriggerGlyph(QWidget):
 
     def __init__(self, name: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.name = name
         self.value = 0
         self.shown = 0.0
@@ -275,6 +277,7 @@ class OrbitView(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.pitch = 0.0
         self.roll = 0.0
         self._target = (0.0, 0.0)

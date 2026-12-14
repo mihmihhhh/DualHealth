@@ -6,6 +6,8 @@ sample (PROJECT_NOTES §16.6). The travel is split into 10 zones (0 = top, 9 = f
 
 from __future__ import annotations
 
+from ..i18n import mark
+
 EFFECT_SIZE = 11
 
 MODE_OFF = 0x05
@@ -149,17 +151,18 @@ def machine(start: int, end: int, amplitude_a: int, amplitude_b: int, frequency:
     return body + bytes(EFFECT_SIZE - len(body))
 
 
-# Presets shown in the UI (names from PROJECT_NOTES §8): name → (description, effect)
+# Presets shown in the UI (names from PROJECT_NOTES §8): name → (description, effect). The English name is the id
+# the code looks up; the UI shows tr(name) and tr(description).
 PRESETS: dict[str, tuple[str, bytes]] = {
-    "Off": ("Normal trigger, no resistance.", off()),
-    "Light": ("Soft, even resistance over the whole pull.", feedback(0, 2)),
-    "Medium": ("Moderate resistance over the whole pull.", feedback(0, 5)),
-    "Heavy": ("Strong resistance over the whole pull.", feedback(0, 8)),
-    "Gun (single shot)": ("A wall, then it breaks like a trigger firing.", weapon(4, 7, 7)),
-    "Machine gun": ("Fast buzz once pressed past the top.", vibration(2, 6, 25)),
-    "Bow": ("Tension builds, then snaps back when you let go.", bow(1, 7, 7, 6)),
-    "Brake pedal": ("Soft at first, harder the further you press.", slope_feedback(0, 9, 1, 8)),
-    "Galloping": ("Rhythmic two-beat pulse, like hooves.", galloping(0, 9, 3, 6, 4)),
-    "Two-stage": ("Light first half, then a stiff second stage.",
-                  multiple_position_feedback([0, 0, 2, 2, 2, 8, 8, 8, 8, 8])),
+    mark("Off"): (mark("Normal trigger, no resistance."), off()),
+    mark("Light"): (mark("Soft, even resistance over the whole pull."), feedback(0, 2)),
+    mark("Medium"): (mark("Moderate resistance over the whole pull."), feedback(0, 5)),
+    mark("Heavy"): (mark("Strong resistance over the whole pull."), feedback(0, 8)),
+    mark("Gun (single shot)"): (mark("A wall, then it breaks like a trigger firing."), weapon(4, 7, 7)),
+    mark("Machine gun"): (mark("Fast buzz once pressed past the top."), vibration(2, 6, 25)),
+    mark("Bow"): (mark("Tension builds, then snaps back when you let go."), bow(1, 7, 7, 6)),
+    mark("Brake pedal"): (mark("Soft at first, harder the further you press."), slope_feedback(0, 9, 1, 8)),
+    mark("Galloping"): (mark("Rhythmic two-beat pulse, like hooves."), galloping(0, 9, 3, 6, 4)),
+    mark("Two-stage"): (mark("Light first half, then a stiff second stage."),
+                        multiple_position_feedback([0, 0, 2, 2, 2, 8, 8, 8, 8, 8])),
 }

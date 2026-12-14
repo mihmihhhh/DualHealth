@@ -14,6 +14,8 @@ import sys
 import uuid
 from collections.abc import Callable
 
+from ..i18n import mark, tr
+
 RENDER, CAPTURE = 0, 1  # EDataFlow
 CONSOLE, COMMUNICATIONS = 0, 2  # ERole (eMultimedia = 1 follows eConsole in practice)
 ROLES = {  # what we call it → (flow, role)
@@ -113,6 +115,9 @@ def switched_to_controller(read: Callable[[], dict[str, str]] = default_devices)
     return [what for what, name in read().items() if name and is_controller(name)]
 
 
+WORDS = {"speaker": mark("speaker"), "microphone": mark("microphone")}  # the main roles, as shown in a sentence
+
+
 def switched_text(roles: list[str]) -> str:
     """One plain sentence for the app's passing message, '' when nothing to say."""
     main = [r for r in roles if r in ("speaker", "microphone")]
@@ -120,8 +125,11 @@ def switched_text(roles: list[str]) -> str:
     if not main and not calls:
         return ""
     if main:
-        what = " and ".join(main)
-        return (f"Windows made the controller your PC's {what}. If you didn't mean that, change it in Windows' "
-                "Sound settings.")
-    return ("Windows made the controller your PC's speaker and microphone for calls. If you didn't mean that, change "
-            "it in Windows' Sound settings.")
+        if len(main) == 2:
+            what = tr("speaker and microphone") if main[0] == "speaker" else tr("microphone and speaker")
+        else:
+            what = tr(WORDS[main[0]])
+        return (tr("Windows made the controller your PC's {what}.", what=what) + " "
+                + tr("If you didn't mean that, change it in Windows' Sound settings."))
+    return (tr("Windows made the controller your PC's speaker and microphone for calls.") + " "
+            + tr("If you didn't mean that, change it in Windows' Sound settings."))

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..i18n import mark, tr
 from ..protocol.output_report import OutputState
 
 # What Sony's Linux driver gives a fresh controller: lightbar blue at 50 %, player 1 (the centre LED).
@@ -18,7 +19,8 @@ DEFAULT_PLAYER_LEDS = 0b00100
 
 # Player LED bits, left to right as drawn in the UI (bit 0 = leftmost: from the community docs, UNVERIFIED by eye).
 PLAYER_LED_BITS = (0x01, 0x02, 0x04, 0x08, 0x10)
-LIGHTBAR_COLOURS = (("Red", (255, 0, 0)), ("Green", (0, 255, 0)), ("Blue", (0, 0, 255)), ("White", (255, 255, 255)))
+LIGHTBAR_COLOURS = ((mark("Red"), (255, 0, 0)), (mark("Green"), (0, 255, 0)), (mark("Blue"), (0, 0, 255)),
+                    (mark("White"), (255, 255, 255)))
 BRIGHTNESS_STEPS = (0.12, 0.35, 1.0)
 
 MUTE_OFF, MUTE_ON, MUTE_PULSE = 0, 1, 2
@@ -45,22 +47,22 @@ def scaled(rgb: tuple[int, int, int], f: float) -> tuple[int, int, int]:
 
 def lightbar_steps(seconds: float = 0.7) -> list[LightStep]:
     """Red, green, blue, white; then white dim → bright (brightness is the RGB level: the lightbar has no other)."""
-    steps = [LightStep(name, seconds, lightbar=rgb) for name, rgb in LIGHTBAR_COLOURS]
-    steps += [LightStep(f"Brightness {round(f * 100)}%", seconds, lightbar=scaled((255, 255, 255), f))
+    steps = [LightStep(tr(name), seconds, lightbar=rgb) for name, rgb in LIGHTBAR_COLOURS]
+    steps += [LightStep(tr("Brightness {pct}%", pct=round(f * 100)), seconds, lightbar=scaled((255, 255, 255), f))
               for f in BRIGHTNESS_STEPS]
     return steps
 
 
 def player_steps(seconds: float = 0.5) -> list[LightStep]:
     """The five LEDs one by one, then all together."""
-    steps = [LightStep(f"LED {i + 1}", seconds, player_leds=bit) for i, bit in enumerate(PLAYER_LED_BITS)]
-    steps.append(LightStep("All five", seconds * 2, player_leds=0x1F))
+    steps = [LightStep(tr("LED {n}", n=i + 1), seconds, player_leds=bit) for i, bit in enumerate(PLAYER_LED_BITS)]
+    steps.append(LightStep(tr("All five"), seconds * 2, player_leds=0x1F))
     return steps
 
 
 def mute_led_steps() -> list[LightStep]:
-    return [LightStep("Off", 0.7, mute_led=MUTE_OFF), LightStep("On", 1.2, mute_led=MUTE_ON),
-            LightStep("Pulsing", 1.8, mute_led=MUTE_PULSE)]
+    return [LightStep(tr("Off"), 0.7, mute_led=MUTE_OFF), LightStep(tr("On"), 1.2, mute_led=MUTE_ON),
+            LightStep(tr("Pulsing"), 1.8, mute_led=MUTE_PULSE)]
 
 
 def battery_leds(level: int) -> int:
@@ -78,7 +80,7 @@ def battery_colour(level: int) -> tuple[int, int, int]:
 
 
 def battery_step(level: int, seconds: float = 3.0) -> LightStep:
-    return LightStep(f"Battery {level * 10}–{min(level * 10 + 10, 100)}%", seconds,
+    return LightStep(tr("Battery {low}–{high}%", low=level * 10, high=min(level * 10 + 10, 100)), seconds,
                      lightbar=battery_colour(level), player_leds=battery_leds(level))
 
 

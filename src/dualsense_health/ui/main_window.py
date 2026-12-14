@@ -31,16 +31,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import i18n
+from ..i18n import mark, tr
 from ..storage import registry
 from . import theme
 from .about_sheet import AboutSheet
 from .ambient import AmbientStage
 from .brand import APP_NAME, BrandMark
 from .chrome_fade import ChromeFader
-from .cue_hint import WIDTH as CUE_HINT_WIDTH
 from .cue_hint import CueHint
 from .design import FadeStack, RoundButton, fade_in
-from .hub import ControllerHub
+from .hub import OTHER_PAD_TEXT, ControllerHub
 from .notice import NoticeBar, NoticeWatcher
 from .offline import OFFLINE_GRACE_MS, VEIL_WAIT_MS, OfflineVeil
 from .page_menu import MenuPanel, PageMenu
@@ -57,9 +58,11 @@ from .pages.troubleshoot import TroubleshootPage
 from .register import RegisterSheet
 from .welcome import WelcomeSheet
 
-XBOX = "PS to Xbox"  # Windows only: Mac games already understand the DualSense (§85); its own page (owner, 2026-12-14)
-PAGES = ("Overview", "Sticks", "Buttons", "Triggers", "Haptics", "Sound & light", "Touch & motion", "History",
-         *((XBOX,) if sys.platform == "win32" else ()), "Help", "Settings")
+# the page ids (English, used in code and by the tests); the nav and the list paint them through tr()
+XBOX = mark("PS to Xbox")  # Windows only (Mac games already understand the DualSense, §85): its own page
+PAGES = (mark("Overview"), mark("Sticks"), mark("Buttons"), mark("Triggers"), mark("Haptics"), mark("Sound & light"),
+         mark("Touch & motion"), mark("History"), *((XBOX,) if sys.platform == "win32" else ()), mark("Help"),
+         mark("Settings"))
 CORNER = ("Help", "Settings")  # listed after the hairline in the page menu; L1/R1 skip them
 NOTICE_ROW = 46  # the health note's own row under the navigation
 MIN_HEIGHT = 600
@@ -185,7 +188,7 @@ SOUND_DEFAULTS_DELAY_MS = 15000  # Windows sets the controller's sound up 8–12
 class MainWindow(QMainWindow):
     def __init__(self, simulate: str | None = None) -> None:
         super().__init__()
-        self.setWindowTitle(APP_NAME + (f"  ·  simulated: {simulate}" if simulate else ""))
+        self.setWindowTitle(tr("{app}  ·  simulated: {name}", app=APP_NAME, name=simulate) if simulate else APP_NAME)
         if simulate is None:
             from ..monitor import lease
 
@@ -216,7 +219,7 @@ class MainWindow(QMainWindow):
         brand.setContentsMargins(0, 0, 0, 0)
         brand.setSpacing(4)
         self.title = BrandMark()  # the DualSense outline + "DualHealth" (§41)
-        self.subtitle = QLabel("Looking for a controller…")
+        self.subtitle = QLabel(tr("Looking for a controller…"))
         self.subtitle.setObjectName("subtitle")
         brand.addWidget(self.title)
         brand.addWidget(self.subtitle)
@@ -229,7 +232,7 @@ class MainWindow(QMainWindow):
         self.nav.changed.connect(self.show_page)
         top.addWidget(self.nav, 0, Qt.AlignmentFlag.AlignTop)
         top.addStretch(1)
-        self.theme_btn = RoundButton("theme", "Light / dark")
+        self.theme_btn = RoundButton("theme", tr("Light / dark"))
         self.theme_btn.clicked.connect(self.toggle_theme)
         self.corner_btns = {}
         right = QHBoxLayout()
@@ -292,7 +295,7 @@ class MainWindow(QMainWindow):
         bottom.addStretch(1)
         bottom.addWidget(self.actions, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter)
         bottom.addStretch(1)
-        bottom.addSpacing(CUE_HINT_WIDTH)
+        bottom.addSpacing(self.cue_hint.width())
         for sig in ("connected", "disconnected"):
             getattr(self.hub, sig).connect(lambda *_: self.cue_hint.refresh())
         root.addLayout(bottom)
@@ -326,7 +329,8 @@ class MainWindow(QMainWindow):
         history = self.pages[PAGES.index("History")]
         history.issues_open.connect(lambda n: self.nav.set_badge("History", n))  # a small number, no badge shape
         self.hub.connected.connect(self._on_connected)
-        self.hub.disconnected.connect(lambda r: (self.subtitle.setText("Not connected"), self._colour_status(False)))
+        self.hub.disconnected.connect(
+            lambda r: (self.subtitle.setText(tr("Not connected")), self._colour_status(False)))
         self.offline = OfflineVeil(stage, lambda: self.go("Help"), lambda: self.hub.other_pad)
         from .hold_hint import HoldHint
 
@@ -771,7 +775,7 @@ class MainWindow(QMainWindow):
         welcome is due again (its flag went with the settings) and shows the next time the app starts; the controller
         is asked about again when it next connects."""
         self._controller_name = ""
-        self.subtitle.setText(self.hub.info.transport_name if self.hub.info is not None else "Not connected")
+        self.subtitle.setText(self.hub.info.transport_name if self.hub.info is not None else tr("Not connected"))
         self.pages[PAGES.index("History")].refresh(force=True)
 
     def _xbox_page(self) -> tuple:
@@ -824,9 +828,10 @@ class MainWindow(QMainWindow):
         charging (under 20 %): the word "low" and the watch colour, so an empty pad never looks like a full one
         (N-6)."""
         charging = s.charging.name in ("CHARGING", "FULL")
-        charge = {"CHARGING": "  ·  charging", "FULL": "  ·  full"}.get(s.charging.name, "")
+        charge_word = {"CHARGING": tr("charging"), "FULL": tr("full")}.get(s.charging.name, "")
+        charge = f"  ·  {charge_word}" if charge_word else ""
         low = s.battery_range[1] <= 20 and not charging
-        battery = f"{s.battery_label} low" if low else s.battery_label
+        battery = tr("{battery} low", battery=s.battery_label) if low else s.battery_label
         name = getattr(self, "_controller_name", "")
         short = "BT" if self._transport == "Bluetooth" else self._transport
         room = max(60, self.brand_w.width() - 4)
@@ -845,10 +850,14 @@ class MainWindow(QMainWindow):
                 break
         if not text:
             text = fm.elidedText(f"{battery}{charge}  ·  {name or short}", Qt.TextElideMode.ElideRight, room)
+        text = i18n.bidi(text)  # Arabic: "80–90%" and "USB" keep their own order inside the line
         if self.subtitle.text() != text:
             self.subtitle.setText(text)
-            self.subtitle.setToolTip(f"{name + '  ·  ' if name else ''}{self._transport}  ·  {s.battery_label}"
-                                     f"{charge}{'  ·  charge soon' if low else ''}")
+            parts = [name] if name else []
+            parts += [self._transport, s.battery_label]
+            parts += [charge_word] if charge_word else []
+            parts += [tr("charge soon")] if low else []
+            self.subtitle.setToolTip("  ·  ".join(parts))
         self._colour_status(low)
 
     def _colour_status(self, low: bool) -> None:
@@ -861,8 +870,9 @@ class MainWindow(QMainWindow):
         """A status from the hub (errors, "PS4 pad: not supported"): never clipped mid-word in the 140–150 px line.
         An older pad is just "DualShock 4 found": the veil in the middle says the rest, once (UX explore #24)."""
         other = getattr(self.hub, "other_pad", None)
-        if other and text.endswith("not supported"):
-            text = f"{other.split(' (')[0]} found"
+        name, _sep, family = other.partition(" (") if other else ("", "", "")
+        if other and text == tr(OTHER_PAD_TEXT, family=family.rstrip(")")):
+            text = tr("{pad} found", pad=name)
         fm = self.subtitle.fontMetrics()
         self.subtitle.setText(fm.elidedText(text, Qt.TextElideMode.ElideRight, max(60, self.brand_w.width() - 4)))
         self.subtitle.setToolTip(text)
@@ -1026,6 +1036,7 @@ def main() -> None:
     from . import windows_icon
 
     windows_icon.apply(app)  # Windows only: our icon on the window and taskbar, not Python's
+    i18n.apply_direction(app)
     theme.apply(app)
     app.setFont(theme.ui_font(13, QFont.Weight.Normal))
     w = MainWindow(simulate=simulate)

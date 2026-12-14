@@ -1,0 +1,5 @@
+# Strings that may stay literal in a UI sink: file|snippet|reason (all three required; snippet = part of the text)
+ui/brand.py|Dual|the DualHealth wordmark is a product name, never translated
+ui/brand.py|Health|the DualHealth wordmark is a product name, never translated
+ui/intro.py|Dual|the DualHealth wordmark is a product name, never translated
+ui/intro.py|Health|the DualHealth wordmark is a product name, never translated

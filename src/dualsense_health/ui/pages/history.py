@@ -26,8 +26,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ... import i18n
 from ...health import analysis, issues, report
 from ...health.analysis import ORDER, Summary
+from ...i18n import mark, tr, trn
 from ...storage.history import HistoryStore
 from ...storage.paths import data_dir
 from .. import theme
@@ -42,24 +44,21 @@ STALE_S = 10.0  # showing the page again within this time reuses what is on scre
 PAGE_MAX = 1100  # px: the page is centred and never wider than this (UX explore #13)
 COL_GAP = 56
 MARGIN = 18  # the same either side of the page (it used to be 14 on the right only)
-PERIOD_ITEMS = (("7d", "7 days"), ("30d", "30 days"), ("all", "All time"))
+PERIOD_ITEMS = (("7d", mark("7 days")), ("30d", mark("30 days")), ("all", mark("All time")))
 
 
 def _day(ts: float) -> str:
-    d = datetime.fromtimestamp(ts)
-    return f"{d.day} {d:%b}"  # no %-d: not supported on Windows
+    return i18n.fmt_datetime(ts, "d MMM")
 
 
 def _axis_day(ts: float, span_s: float) -> str:
     """Axis end labels: '13 Nov', or 'Dec 2025' once the chart spans most of a year."""
-    d = datetime.fromtimestamp(ts)
-    return f"{d:%b} {d.year}" if span_s > 250 * 86400 else f"{d.day} {d:%b}"
+    return i18n.fmt_datetime(ts, "MMM yyyy" if span_s > 250 * 86400 else "d MMM")
 
 
 def _when(ts: float) -> str:
     """One date-and-time format for the whole page: '11 Dec, 22:36' (UX audit P3-10; no %-d: not on Windows)."""
-    d = datetime.fromtimestamp(ts)
-    return f"{d.day}\u00a0{d:%b}, {d:%H:%M}"  # a no-break space: a line never splits "11" from "Dec"
+    return i18n.fmt_datetime(ts, "d\u00a0MMM, HH:mm")  # a no-break space: a line never splits "11" from "Dec"
 
 
 _WHEN_RE = re.compile(r"\b(Today|Yesterday|\d{1,2} [A-Z][a-z]{2}) (\d{2}:\d{2})\b")
@@ -73,14 +72,15 @@ def _absolute_times(text: str, now: float) -> str:
         word, hm = m.group(1), m.group(2)
         if word in ("Today", "Yesterday"):
             day = base - timedelta(days=0 if word == "Today" else 1)
-            return f"{day.day}\u00a0{day:%b}, {hm}"
+            return i18n.fmt_datetime(datetime(day.year, day.month, day.day).timestamp(), "d\u00a0MMM") + f", {hm}"
         return f"{word.replace(' ', chr(0xA0))}, {hm}"
 
     return _WHEN_RE.sub(fix, text)
 
 
 # the word that goes with each dot, so the colour is never the only signal (UX audit P2-14)
-SEVERITY_WORDS = {"good": "Good", "watch": "Worth a look", "bad": "Needs attention"}  # labels: sentence case
+SEVERITY_WORDS = {"good": mark("Good"), "watch": mark("Worth a look"),  # labels: sentence case
+                  "bad": mark("Needs attention")}
 
 
 def _motion_off() -> bool:
@@ -139,7 +139,7 @@ class _Finding(QWidget):
         col.setSpacing(3)
         word = SEVERITY_WORDS.get(level)
         if word:
-            col.addWidget(_Word(level, word), 0, Qt.AlignmentFlag.AlignLeft)
+            col.addWidget(_Word(level, tr(word)), 0, Qt.AlignmentFlag.AlignLeft)
         t = QLabel(text)
         t.setWordWrap(True)
         t.setFont(theme.ui_font(13 if quiet else 14))
@@ -168,6 +168,7 @@ class _Finding(QWidget):
             lab.setMinimumSize(0, 0)  # an earlier fixed size would clamp heightForWidth to itself
             lab.setMaximumSize(16777215, 16777215)
             lab.setFixedWidth(w)
+            lab.ensurePolished()  # the stylesheet's font first: measured before it, the line came out 2 px short
             lab.setFixedHeight(lab.heightForWidth(w))
 
 
@@ -202,7 +203,7 @@ class PeriodSwitch(QWidget):
         self._centred = True
         self.pills: dict[str, Pill] = {}
         for key, text in PERIOD_ITEMS:
-            pill = Pill(text)
+            pill = Pill(tr(text))
             pill.setFont(theme.ui_font(12, QFont.Weight.Medium))
             pill.setFixedHeight(40)  # a 40 px target like the other pills (UX audit P2-18)
             pill.clicked.connect(lambda _=False, k=key: self.select(k))
@@ -244,9 +245,10 @@ class _Chart(QWidget):
 
     def __init__(self, title: str, height: int = 150) -> None:
         super().__init__()
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.title = title
         self.legend: list[tuple[str, str]] = []  # (text, colour key: "text" ink | "grey" | "soft" light grey | hex)
-        self.empty_text = "Not enough data yet"
+        self.empty_text = tr("Not enough data yet")
         self.hover_text = ""
         self._reveal = 1.0
         self._sig: object = None
@@ -271,7 +273,7 @@ class _Chart(QWidget):
         self.update()
 
     def plot(self) -> QRectF:
-        return QRectF(self.PAD_L, self.PAD_T, self.width() - self.PAD_L - self.PAD_R,
+        return QRectF(self.pad_l(), self.PAD_T, self.width() - self.pad_l() - self.PAD_R,
                       self.height() - self.PAD_T - self.PAD_B)
 
     @staticmethod
@@ -285,6 +287,16 @@ class _Chart(QWidget):
             c.setAlphaF(0.28)
             return c
         return QColor(key)
+
+    def pad_l(self) -> int:
+        """The left margin holds the value labels: 34 px, more when a language writes "10 h" wider (zh_CN "10 小时")."""
+        unit = getattr(self, "unit", " h")
+        wide = QFontMetrics(theme.ui_font(10)).horizontalAdvance(self._axis_label(10, unit)) + 8
+        return max(self.PAD_L, wide)
+
+    @staticmethod
+    def _axis_label(v: float, unit: str) -> str:
+        return tr("{v:g} h", v=float(v)) if unit == " h" else f"{v:g}{unit}"
 
     def has_data(self) -> bool:
         return False
@@ -321,8 +333,9 @@ class _Chart(QWidget):
             p.setPen(QPen(QColor(theme.HAIRLINE), 1))
             p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
             p.setPen(QColor(theme.MUTED))
-            p.drawText(QRectF(0, y - 8, self.PAD_L - 6, 16),
-                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{ymax * k / 2:g}{unit}")
+            p.drawText(QRectF(0, y - 8, self.pad_l() - 6, 16),
+                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                       self._axis_label(ymax * k / 2, unit))
         p.setPen(QColor(theme.MUTED))
         p.drawText(QRectF(r.left(), r.bottom() + 4, 80, 14), Qt.AlignmentFlag.AlignLeft, _axis_day(t0, t1 - t0))
         p.drawText(QRectF(r.right() - 80, r.bottom() + 4, 80, 14), Qt.AlignmentFlag.AlignRight,
@@ -351,21 +364,25 @@ class _Chart(QWidget):
 class TrendChart(_Chart):
     """Resting distance from centre over time, one line per stick, with the 5 % 'games hide this' line."""
 
-    def __init__(self, title: str = "Stick drift") -> None:
-        super().__init__(title)
+    def __init__(self, title: str | None = None) -> None:
+        super().__init__(title or tr("Stick drift"))
         self.series: list[tuple[str, str, list[tuple[float, float]]]] = []
         self.now: dict[str, float | None] = {}
-        self.empty_text = "Needs a few days of rest data"
-        self.setToolTip("How far each stick rests from centre (median per day).\n"
-                        "Under the dashed 5% line, most games ignore it.")
+        self.empty_text = tr("Needs a few days of rest data")
+        self.setToolTip(tr("How far each stick rests from centre (median per day).\n"
+                           "Under the dashed 5% line, most games ignore it."))
 
     def set_series(self, series: list[tuple[str, str, list[tuple[float, float]]]],
                    now: dict[str, float | None] | None = None) -> None:
         """now = the figure the verdict uses (median of the last week), shown in the legend."""
         self.series = [s for s in series if len(s[2]) >= 2]
         self.now = now or {}
-        self.legend = [(f"{n} {(self.now.get(n) if self.now.get(n) is not None else pts[-1][1]):.1f}%", c)
-                       for n, c, pts in self.series]
+
+        def level(n: str, pts) -> float:
+            v = self.now.get(n)
+            return float(v if v is not None else pts[-1][1])
+
+        self.legend = [(tr("{name} {value:.1f}%", name=n, value=level(n, pts)), c) for n, c, pts in self.series]
         self._changed([(n, tuple(pts)) for n, _, pts in self.series])
 
     def has_data(self) -> bool:
@@ -435,7 +452,7 @@ class TrendChart(_Chart):
         bits = []
         for name, _c, pts in self.series:
             t, v = min(pts, key=lambda tv: abs(tv[0] - ts))
-            bits.append(f"{name.split()[0]} {v:.1f}%")
+            bits.append(tr("{name} {value:.1f}%", name=name.split()[0], value=float(v)))
         self.hover_text = f"{_day(ts)}   " + "   ".join(bits)
         self.update()
 
@@ -494,7 +511,7 @@ class BarChart(_Chart):
             p.setFont(theme.ui_font(10))
             p.setPen(QColor(theme.MUTED))
             p.drawText(QRectF(r.right() - 120, y - 15, 120, 13), Qt.AlignmentFlag.AlignRight,
-                       f"At the start {self.baseline:g} h")
+                       tr("At the start {h:g} h", h=float(self.baseline)))
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
         if not self.bars:
@@ -553,13 +570,13 @@ class HistoryPage(QWidget):
         el.addStretch(2)
         el.addLayout(self.empty_range)
         # one calm message and one thing to do; no controls that have nothing to act on (UX audit P3-9)
-        self.empty_title = label("No history yet", "instruction")
+        self.empty_title = label(tr("No history yet"), "instruction")
         self.empty_sub = prose("", "muted", 460, Qt.AlignmentFlag.AlignHCenter)
         self.empty_sub.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
         self.empty_sub.setFixedWidth(460)  # centred block: a fixed measure, or the wrap is computed too narrow
-        self.empty_open = Pill("Open Settings")
+        self.empty_open = Pill(tr("Open Settings"))
         self.empty_open.setObjectName("secondary")
-        self.empty_open.setToolTip("Settings → Track in the background")
+        self.empty_open.setToolTip(tr("Settings → Track in the background"))
         self.empty_open.clicked.connect(self._open_settings)
         el.addWidget(self.empty_title)
         el.addWidget(self.empty_sub, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -600,7 +617,7 @@ class HistoryPage(QWidget):
         cols.setSpacing(COL_GAP)
         self.left = QVBoxLayout()
         self.left.setSpacing(2)
-        self.left.addWidget(_Head("Findings"))
+        self.left.addWidget(_Head(tr("Findings")))
         self.left.addSpacing(6)
         self.findings_box = QVBoxLayout()
         self.findings_box.setSpacing(2)
@@ -614,9 +631,9 @@ class HistoryPage(QWidget):
         self.range_row.addWidget(self.switch)
         right.addLayout(self.range_row)
         right.addSpacing(6)  # room between the chips and the first chart (14 + 6)
-        self.drift = TrendChart("Stick drift")
-        self.runs = BarChart("Battery per charge")
-        self.usage = BarChart("Time connected")
+        self.drift = TrendChart(tr("Stick drift"))
+        self.runs = BarChart(tr("Battery per charge"))
+        self.usage = BarChart(tr("Time connected"))
         for c in (self.drift, self.runs, self.usage):
             right.addWidget(c, 1)
         right.addStretch(0)
@@ -624,7 +641,7 @@ class HistoryPage(QWidget):
         cols.addLayout(right, 1)
         flow.addLayout(cols)
         # Export closes the page, in the flow: no floating pill over a chart, nothing in a corner (UX explore #14)
-        self.export_btn = Pill("Export report…")
+        self.export_btn = Pill(tr("Export report…"))
         self.export_btn.setEnabled(False)
         sp = self.export_btn.sizePolicy()
         sp.setRetainSizeWhenHidden(True)
@@ -777,7 +794,7 @@ class HistoryPage(QWidget):
 
     def _on_failed(self, token: int, message: str) -> None:
         self._busy = False
-        self._flash("History couldn't be read.")
+        self._flash(tr("History couldn't be read."))
         if self._dirty:
             self.refresh()
 
@@ -811,13 +828,15 @@ class HistoryPage(QWidget):
     def _set_empty(self, other_periods: bool) -> None:
         """The empty page: say what is missing and what to do (UX audit P3-9)."""
         if other_periods:
-            self.empty_title.setText("Nothing in this period")
-            set_prose(self.empty_sub, "Nothing was recorded in this time.\n\nTry All time to see everything so far.")
+            self.empty_title.setText(tr("Nothing in this period"))
+            set_prose(self.empty_sub,
+                      tr("Nothing was recorded in this time.\n\nTry All time to see everything so far."))
             self.empty_open.setVisible(False)
         else:
-            self.empty_title.setText("No history yet")
-            set_prose(self.empty_sub, "Nothing has been recorded yet.\n\nTurn on Track in the background in "
-                      "Settings, or keep the app open while you play. This page fills in by itself.")
+            self.empty_title.setText(tr("No history yet"))
+            set_prose(self.empty_sub, tr("Nothing has been recorded yet.\n\nTurn on Track in the background in "
+                                         "Settings, or keep the app open while you play. This page fills in by "
+                                         "itself."))
             self.empty_open.setVisible(True)
         self.empty_sub.setMinimumHeight(0)  # a fixed measure needs its own height
         self.empty_sub.setMaximumHeight(16777215)
@@ -892,7 +911,7 @@ class HistoryPage(QWidget):
         for f in [f for f in s.findings if f.level == "info"] + problems:
             detail = _absolute_times(f.detail, s.until)
             if f.key in latest:
-                detail = f"{detail} Last: {latest[f.key]}.".strip()
+                detail = f"{detail} {tr('Last: {when}.', when=latest[f.key])}".strip()
             self.findings_box.addWidget(_Finding(f.level, _absolute_times(f.text, s.until), detail))
         fine = [_absolute_times(f.text, s.until) for f in s.findings if f.level == "good"]
         if fine:
@@ -909,10 +928,12 @@ class HistoryPage(QWidget):
         b = s.battery
         bars = [(r.ts, r.hours, None, 1.0 if r.confidence in ("high", "measured") or r.complete else 0.65
                  if r.confidence == "medium" else 0.4,
-                 f"{_day(r.ts)}   {r.hours:g} h · {r.steps} steps") for r in b.runs]
+                 tr("{day}   {hours:g} h · {steps} steps", day=_day(r.ts), hours=float(r.hours), steps=r.steps))
+                for r in b.runs]
         lasts = b.recent_h or b.hours
-        self.runs.set_bars(bars, b.baseline_h, [(f"Lasts about {lasts:g} h", "text")] if bars and lasts else [])
-        self.runs.empty_text = "Needs a few runs over Bluetooth"
+        self.runs.set_bars(bars, b.baseline_h, [(tr("Lasts about {h:g} h", h=float(lasts)), "text")]
+                          if bars and lasts else [])
+        self.runs.empty_text = tr("Needs a few runs over Bluetooth")
         # use: fill the days without play, so gaps look like gaps
         step = timedelta(days=7 if s.bucket == "week" else 1)
         by_ts = {datetime.fromtimestamp(u.ts).date(): u for u in s.usage}
@@ -923,18 +944,21 @@ class HistoryPage(QWidget):
                 u = by_ts.get(d)
                 ts = datetime(d.year, d.month, d.day).timestamp()
                 conn, hand = (u.connected_h, u.hand_h) if u else (0.0, 0.0)
-                use.append((ts, conn, hand, 1.0, f"{_day(ts)}   {conn:.1f} h · {hand:.1f} h in hand"))
+                use.append((ts, conn, hand, 1.0, tr("{day}   {conn:.1f} h · {hand:.1f} h in hand",
+                                                    day=_day(ts), conn=float(conn), hand=float(hand))))
                 d += step
-        self.usage.set_bars(use, None, [("In hand", "text"), ("Connected", "soft")] if use else [])
-        self.usage.empty_text = "No use recorded yet"
+        self.usage.set_bars(use, None, [(tr("In hand"), "text"), (tr("Connected"), "soft")] if use else [])
+        self.usage.empty_text = tr("No use recorded yet")
 
     # ------------------------------------------------------------------------------------- hint + export
     def _default_hint(self) -> str:
         s = self.summary
         if s is None or s.empty:
             return ""  # the page itself already says what to do
-        who = "Controller …" + s.controller_id[-8:]
-        return f"{who} · {s.connected_h:.0f} h over {s.days} days\nTrends need about two weeks of data."
+        who = trn("Controller …{id} · {h:.0f} h over {n} day",
+                  "Controller …{id} · {h:.0f} h over {n} days", s.days,
+                  id=s.controller_id[-8:], h=float(s.connected_h))
+        return who + "\n" + tr("Trends need about two weeks of data.")
 
     def _update_hint(self) -> None:
         if time.monotonic() >= self._note_until:
@@ -955,7 +979,7 @@ class HistoryPage(QWidget):
         base = Path.home() / "Documents"
         folder = base if base.is_dir() else Path.home()
         start = str(folder / (report.default_name(s.controller_id) + ".html"))
-        chosen, _ = QFileDialog.getSaveFileName(self, "Export report", start, "HTML report (*.html)")
+        chosen, _ = QFileDialog.getSaveFileName(self, tr("Export report"), start, tr("HTML report (*.html)"))
         if not chosen:
             return
         target = Path(chosen)
@@ -963,7 +987,7 @@ class HistoryPage(QWidget):
             target = target.with_suffix(".html")
         path, cid, period = self._store_path(), s.controller_id, s.period
         self.export_btn.setEnabled(False)
-        self._flash("Saving the report…", 60)
+        self._flash(tr("Saving the report…"), 60)
 
         def work():
             store = HistoryStore(path)
@@ -980,11 +1004,11 @@ class HistoryPage(QWidget):
 
     def _exported(self, files, _sig) -> None:
         self.export_btn.setEnabled(True)
-        self._flash(f"Saved {files[0].name}\nand a CSV of the per-minute data next to it.")
+        self._flash(tr("Saved {name}\nand a CSV of the per-minute data next to it.", name=files[0].name))
         self.last_export = list(files)
 
     def _export_failed(self, message: str, _sig) -> None:
         self.export_btn.setEnabled(True)
-        self._flash("Couldn't save the report. Check the folder is writable.")
+        self._flash(tr("Couldn't save the report. Check the folder is writable."))
 
     last_export: list[Path] = []

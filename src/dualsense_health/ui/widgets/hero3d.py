@@ -28,6 +28,7 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QT
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QMenu, QSizePolicy, QVBoxLayout, QWidget
 
+from ...i18n import mark, tr
 from .. import theme
 from ..apptip import Hint, attach
 from ..design import eased, fade_in, focus_ring, glass, mix, note_focus, run
@@ -43,14 +44,15 @@ SWATCH = 26  # px, diameter (was 16: too small to aim at)
 SWATCH_GAP = 14
 PAD = 10  # room around the dots for the ring
 # the camera presets the pill offers (= view3d.widget.VIEWS / VIEW_LABELS; a test holds them equal)
-VIEW_ITEMS = (("front", "Front"), ("back", "Back"), ("top", "Top"), ("left_grip", "Left grip"),
-              ("right_grip", "Right grip"), ("sticks", "Sticks"))
+VIEW_ITEMS = (("front", mark("Front")), ("back", mark("Back")), ("top", mark("Top")), ("left_grip", mark("Left grip")),
+              ("right_grip", mark("Right grip")), ("sticks", mark("Sticks")))  # shown through tr()
 # the illumination presets the Light button offers (= view3d.state.STUDIO_LIGHT_PRESETS; a test holds them equal)
-LIGHT_ITEMS = (("studio", "Studio"), ("top", "Top"), ("dramatic", "Rim"), ("soft", "Soft"), ("low", "Low side"))
+LIGHT_ITEMS = (("studio", mark("Studio")), ("top", mark("Top")), ("dramatic", mark("Rim")), ("soft", mark("Soft")),
+              ("low", mark("Low side")))  # shown through tr()
 LIGHT_VERSION = 3  # saved studio_light settings carry this: older ones (another azimuth / Rim look) are dropped
-LIGHT_TIPS = {"studio": "Even light from the upper left.", "top": "From straight above.",
-              "dramatic": "Edge light from behind. The front stays dark.", "soft": "Wide and gentle.",
-              "low": "Low light from the side."}
+LIGHT_TIPS = {"studio": mark("Even light from the upper left."), "top": mark("From straight above."),
+              "dramatic": mark("Edge light from behind. The front stays dark."), "soft": mark("Wide and gentle."),
+              "low": mark("Low light from the side.")}  # shown through tr()
 HINT_DELAY_MS = 1800  # the first-use light hint comes this long after the view pill has appeared
 HINT_SECONDS = 9.0
 COMPACT_FILL = 0.9  # while check results need the room, the controller fills this much of the (small) cell
@@ -115,7 +117,7 @@ class SwatchRow(QWidget):
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setAccessibleName("Controller colour")
+        self.setAccessibleName(tr("Controller colour"))
         n = len(self.items)
         self._ring = 1.0  # 0 -> 1 as a newly chosen dot's ring grows in
         self._ra = eased(self, self._set_ring, theme.DURATION)
@@ -284,7 +286,7 @@ class ViewControls(QWidget):
         super().__init__(parent)
         self.current = "front"
         self.names = dict(VIEW_ITEMS)
-        self.names["free"] = "Free view"
+        self.names["free"] = mark("Free view")
         self._hover = 0.0  # the pill
         self._rhover = 0.0  # the reset
         self._reset_a = 0.0  # 0 at home .. 1 away from it: the reset steps in
@@ -302,10 +304,10 @@ class ViewControls(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         attach(self)  # hover text by place: tip_at()
         self._seg = "pill"  # which of the three controls the keyboard / controller is on: "reset", "light" or "pill"
-        self.setAccessibleName("Camera view and light")
+        self.setAccessibleName(tr("Camera view and light"))
         self.font_ = theme.label_font(10)
         fm = QFontMetrics(self.font_)
-        self._pill_w = max(fm.horizontalAdvance(t.upper()) for t in self.names.values()) + 2 * self.CHEVRON_W
+        self._pill_w = max(fm.horizontalAdvance(tr(t).upper()) for t in self.names.values()) + 2 * self.CHEVRON_W
         self.setFixedSize(2 * (self.HEIGHT + self.GAP) + self._pill_w, self.HEIGHT)
 
     # ------------------------------------------------------------------------------------ model
@@ -413,12 +415,12 @@ class ViewControls(QWidget):
     def tip_at(self, pos) -> str:
         """Hover text (apptip): what the control under the pointer does, in the app's plain words."""
         if self._over_reset(pos):
-            return "Back to the front view"
+            return tr("Back to the front view")
         if self._light_rect().contains(QPointF(pos)):
-            now = dict(LIGHT_ITEMS).get(self.light, "Custom")
-            return f"Light: {now}. Pick a style, or move the light yourself."
+            now = tr(dict(LIGHT_ITEMS).get(self.light, mark("Custom")))
+            return tr("Light: {now}. Pick a style, or move the light yourself.", now=now)
         if self._pill_rect().contains(QPointF(pos)):
-            return "Change the view"
+            return tr("Change the view")
         return ""
 
     def open_menu(self) -> None:
@@ -427,7 +429,7 @@ class ViewControls(QWidget):
         menu = flat_menu(QMenu(self))  # the app's glass, like every other list
         menu.setFont(theme.ui_font(13))
         for name, label in VIEW_ITEMS:
-            act = menu.addAction(label + ("   ✓" if name == self.current else ""))
+            act = menu.addAction(tr(label) + ("   ✓" if name == self.current else ""))
             act.triggered.connect(lambda _c=False, n=name: self.picked.emit(n))
         self._open = True
         self.update()
@@ -443,12 +445,12 @@ class ViewControls(QWidget):
         menu = flat_menu(QMenu(self))
         menu.setFont(theme.ui_font(13))
         for name, label in LIGHT_ITEMS:
-            act = menu.addAction(label + ("   ✓" if name == self.light else ""))
-            act.setToolTip(LIGHT_TIPS[name])
+            act = menu.addAction(tr(label) + ("   ✓" if name == self.light else ""))
+            act.setToolTip(tr(LIGHT_TIPS[name]))
             act.triggered.connect(lambda _c=False, n=name: self.light_picked.emit(n))
         menu.addSeparator()
-        move = menu.addAction("Move light" + ("   ✓" if self._editing else ""))
-        move.setToolTip("Drag the light round the controller.\nPress Esc when you are done.")
+        move = menu.addAction(tr("Move light") + ("   ✓" if self._editing else ""))
+        move.setToolTip(tr("Drag the light round the controller.\nPress Esc when you are done."))
         move.triggered.connect(lambda _c=False: self.light_edit.emit(not self._editing))
         menu.setToolTipsVisible(True)
         menu.aboutToHide.connect(self._closed)
@@ -477,7 +479,7 @@ class ViewControls(QWidget):
         p.setFont(self.font_)
         nudge = self.font_.letterSpacing() / 2
         p.drawText(pr.adjusted(self.CHEVRON_W * 0.6 + nudge, 0, nudge - self.CHEVRON_W * 0.6, 0),
-                   Qt.AlignmentFlag.AlignCenter, self.names[self.current].upper())
+                   Qt.AlignmentFlag.AlignCenter, tr(self.names[self.current]).upper())
         cx, cy = pr.right() - self.CHEVRON_W / 2 - 2, pr.center().y()
         d = -1 if self._open else 1
         p.setPen(QPen(mix(theme.MUTED, theme.TEXT, self._hover), 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
@@ -526,6 +528,7 @@ class ControllerHero(QWidget):
 
     def __init__(self, hub, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.hub = hub
         self.view = None
         self.is_3d = False  # True once the 3D view has drawn and taken over
@@ -689,7 +692,7 @@ class ControllerHero(QWidget):
 
         settings.save("light_hint_seen", True)
         key = "Option" if sys.platform == "darwin" else "Alt"
-        self._hint.show(f"Tap the sun to change the light.\nOr hold {key} and drag.",
+        self._hint.show(tr("Tap the sun to change the light.\nOr hold {key} and drag.", key=key),
                         self.window(), self._light_anchor(), HINT_SECONDS)
 
     def _place_controls(self) -> None:
@@ -939,7 +942,7 @@ class ControllerHero(QWidget):
         if self.controls is not None:
             self.controls.set_editing(on)
             if on and self.controls.isVisible():
-                self._hint.show("Drag on the controller to move the light.\nPress Esc when you are done.",
+                self._hint.show(tr("Drag on the controller to move the light.\nPress Esc when you are done."),
                                 self.window(), self._light_anchor())
             else:
                 self._hint.hide()

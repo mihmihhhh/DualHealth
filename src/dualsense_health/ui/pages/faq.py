@@ -9,6 +9,7 @@ from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
+from ...i18n import tr
 from .. import theme
 from ..design import eased, fade_in, focus_ring, note_focus, run
 from ..keys import key_text
@@ -21,101 +22,104 @@ def by_system(mac: str, windows: str) -> str:
 
 
 QA = (
-    ("What is the Overview showing?",
-     "The rings tilt with your controller in real time.\n\n"
-     "Underneath you see three things: whether the sticks rest at the centre, whether a calibration is saved, and "
-     "how well the connection is doing.\n\n"
-     "Checkup runs the full one-minute test. Internals only is the quick 4-second health check."),
-    ("What does the Checkup grade mean?",
-     "A means healthy. F means several things need attention.\n\n"
-     "One broken part caps the grade at C, so a bad part can never hide behind lots of good ones.\n\n"
-     "Anything you skipped shows as \"not checked\" and doesn't count."),
-    ("Is it broken, or can the app fix it?",
-     "Every check ends with \"Hardware or not?\". It gives one of four answers:\n\n"
-     "Fixable here: a calibration, a restart or a setting sorts it, and it says which.\n\n"
-     "Not the controller: the cable, Bluetooth, the computer or another app.\n\n"
-     "Hardware: a part is worn or broken, like a stick that sits far off centre on its own, a button that "
-     "bounces, or a motor that doesn't move. No setting fixes that; the part needs a repair.\n\n"
-     "Not sure yet: repeat the test as it says."),
-    ("What is stick drift, and can it be fixed?",
-     "Drift is a stick that doesn't rest at the centre.\n\n"
-     "If it always lands in the same off-centre spot, calibration fixes it for good (Sticks ▸ Fix).\n\n"
-     "If it lands somewhere different every time, the spring inside is worn. Calibration aims at the average, and "
-     "a small deadzone in your games hides the rest. The lasting fix is a new stick module."),
-    ("Which calibration should I use?",
-     "Pick by what the stick does:\n\n"
-     "1. Quick fine-tune (hands off, 10 seconds): it rests slightly off.\n"
-     "2. Centre from flicks: it wanders after you use it.\n"
-     "3. Recalibrate range: it can't reach its edges.\n\n"
-     "Each one is temporary until you press Keep. Undo puts the old one back."),
-    ("Is calibrating safe?",
-     "Yes. Every change is temporary until you choose Keep, and restarting the controller drops it.\n\n"
-     "Keep asks you to confirm and wants the USB cable, because a Bluetooth dropout in the middle of a save is "
-     "the one real risk.\n\n"
-     "Every calibration the app has seen is remembered, so you can restore an earlier one."),
-    ("Why does a stick flicker by 1 at rest?",
-     "That's normal sensor noise, the same on brand-new controllers.\n\n"
-     "Games ignore anything that small."),
-    ("What are adaptive triggers, and why do mine feel stiff?",
-     "L2 and R2 have small motors that push back against your finger.\n\n"
-     "A game that crashed can leave them stiff. Open Help ▸ Triggers stay stiff, or it keeps vibrating, and press "
-     "Reset triggers and vibration.\n\n"
-     "The Triggers page tests both motors."),
-    ("Vibration or haptics: what's the difference?",
-     "The DualSense has two precise vibration units instead of old rumble motors, so it can play textures as well "
-     "as buzz. The Haptics page tests both sides.\n\n"
-     + by_system("HD haptics work over USB and Bluetooth. Over Bluetooth on a Mac they are a little less smooth.",
-                 "HD haptics work over USB and Bluetooth. On a Mac, Bluetooth makes them a little less smooth; on "
-                 "Windows they come through in full (measured on the owner's PC).")),
-    ("USB or Bluetooth, Mac or Windows: what works where?", None),  # the live comparison table
-    ("Will my games work with it?",
-     "Help ▸ Will games see it? checks this computer the way games do.\n\n"
-     "Check a game… reads a game's files and tells you whether it supports the DualSense as it is, or needs "
-     "Steam Input."),
-    ("Does it work with Steam Input, DSX or DS4Windows?",
-     "Yes. They translate the controller for your games; DualHealth checks its health. They run side by side, and "
-     "DualHealth never takes the controller away from your games.\n\n"
-     "If a test looks wrong while one of them runs (Steam Input can take over rumble, triggers or the light), close "
-     "it and test again."),
-    ("Using the Xbox translator",
-     by_system("Windows only. Mac games already understand the DualSense, so there is nothing to switch on here.",
-               "Some games only understand Xbox controllers. Settings ▸ Xbox translator makes them see your DualSense "
-               "as one. It is off until you switch it on.\n\n"
-               "The risks: it hasn't been tested with anti-cheat games yet. Games with strict anti-cheat may block a "
-               "virtual controller or flag your account, so switch it off before playing them.\n\n"
-               "One controller or two: Xbox-only games are fine without HidHide. Games that also read the DualSense "
-               "directly, or Steam with Steam Input on, see two controllers without it.\n\n"
-               "What it needs: the ViGEmBus driver (required) and HidHide (optional, for those games), which you "
-               "install yourself from their makers' pages. DualHealth installs nothing: it only shows what is "
-               "already on this PC and where to get the rest.\n\n"
-               "On the virtual pad, PS is the Xbox Guide button. Windows may open the Game Bar.")),
-    ("What does the History and the health notes do?",
-     "While DualHealth is open, or with background tracking on, it quietly records drift, stuck or phantom "
-     "buttons, knocks and battery health.\n\n"
-     "A single line appears at the top only when something gets worse."),
-    ("Can I use the app with the controller?",
-     "Yes. Here is how:\n\n"
-     "1. L1 and R1 change page. On the Buttons page, hold them for a second.\n"
-     "2. Options opens the page list; the D-pad moves in it.\n"
-     "3. The D-pad moves between buttons. The sticks never move anything.\n"
-     "4. Cross presses, Circle goes back.\n\n"
-     "It pauses while a test needs your buttons, like the Buttons page or the Checkup."),
-    ("Are there keyboard shortcuts?",
-     "Yes.\n\n"
-     "1. Ctrl+1 to Ctrl+9 open the pages, Overview to Help (Cmd instead of Ctrl on a Mac).\n"
-     "2. Ctrl+, opens Settings.\n"
-     "3. Ctrl+M turns all sound off or on.\n"
-     "4. Esc closes the page list or a note, and cancels a running calibration."),
-    ("Does the controller's speaker work over Bluetooth?",
-     "Over USB, fully.\n\n"
-     "Over Bluetooth the controller can play sound sent in its own format. On a Mac it came through clearly "
-     "(tested once) after a fault in the app's sound encoder was fixed.\n\n"
-     + by_system("The app's speaker, headphone and microphone tests still use the cable. Windows is tested next.",
-                 "The app's speaker, headphone and microphone tests still use the cable. On Windows the Bluetooth "
-                 "speaker came through clearly too (tested once).")),
-    ("The sounds are too loud or too quiet.",
-     "Settings ▸ Volume has separate sliders for sounds and music (50 % is the designed level).\n\n"
-     + key_text("Ctrl+M turns all sound off or on.")),
+    (tr("What is the Overview showing?"),
+     tr("The rings tilt with your controller in real time.\n\n"
+        "Underneath you see three things: whether the sticks rest at the centre, whether a calibration is saved, and "
+        "how well the connection is doing.\n\n"
+        "Checkup runs the full one-minute test. Internals only is the quick 4-second health check.")),
+    (tr("What does the Checkup grade mean?"),
+     tr("A means healthy. F means several things need attention.\n\n"
+        "One broken part caps the grade at C, so a bad part can never hide behind lots of good ones.\n\n"
+        "Anything you skipped shows as \"not checked\" and doesn't count.")),
+    (tr("Is it broken, or can the app fix it?"),
+     tr("Every check ends with \"Hardware or not?\". It gives one of four answers:\n\n"
+        "Fixable here: a calibration, a restart or a setting sorts it, and it says which.\n\n"
+        "Not the controller: the cable, Bluetooth, the computer or another app.\n\n"
+        "Hardware: a part is worn or broken, like a stick that sits far off centre on its own, a button that "
+        "bounces, or a motor that doesn't move. No setting fixes that; the part needs a repair.\n\n"
+        "Not sure yet: repeat the test as it says.")),
+    (tr("What is stick drift, and can it be fixed?"),
+     tr("Drift is a stick that doesn't rest at the centre.\n\n"
+        "If it always lands in the same off-centre spot, calibration fixes it for good (Sticks ▸ Fix).\n\n"
+        "If it lands somewhere different every time, the spring inside is worn. Calibration aims at the average, and "
+        "a small deadzone in your games hides the rest. The lasting fix is a new stick module.")),
+    (tr("Which calibration should I use?"),
+     tr("Pick by what the stick does:\n\n"
+        "1. Quick fine-tune (hands off, 10 seconds): it rests slightly off.\n"
+        "2. Centre from flicks: it wanders after you use it.\n"
+        "3. Recalibrate range: it can't reach its edges.\n\n"
+        "Each one is temporary until you press Keep. Undo puts the old one back.")),
+    (tr("Is calibrating safe?"),
+     tr("Yes. Every change is temporary until you choose Keep, and restarting the controller drops it.\n\n"
+        "Keep asks you to confirm and wants the USB cable, because a Bluetooth dropout in the middle of a save is "
+        "the one real risk.\n\n"
+        "Every calibration the app has seen is remembered, so you can restore an earlier one.")),
+    (tr("Why does a stick flicker by 1 at rest?"),
+     tr("That's normal sensor noise, the same on brand-new controllers.\n\n"
+        "Games ignore anything that small.")),
+    (tr("What are adaptive triggers, and why do mine feel stiff?"),
+     tr("L2 and R2 have small motors that push back against your finger.\n\n"
+        "A game that crashed can leave them stiff. Open Help ▸ Triggers stay stiff, or it keeps vibrating, and press "
+        "Reset triggers and vibration.\n\n"
+        "The Triggers page tests both motors.")),
+    (tr("Vibration or haptics: what's the difference?"),
+     tr("The DualSense has two precise vibration units instead of old rumble motors, so it can play textures as well "
+        "as buzz. The Haptics page tests both sides.")
+     + "\n\n"
+     + by_system(tr("HD haptics work over USB and Bluetooth. Over Bluetooth on a Mac they are a little less smooth."),
+                 tr("HD haptics work over USB and Bluetooth. On a Mac, Bluetooth makes them a little less smooth; on "
+                    "Windows they come through in full (measured on the owner's PC)."))),
+    (tr("USB or Bluetooth, Mac or Windows: what works where?"), None),  # the live comparison table
+    (tr("Will my games work with it?"),
+     tr("Help ▸ Will games see it? checks this computer the way games do.\n\n"
+        "Check a game… reads a game's files and tells you whether it supports the DualSense as it is, or needs "
+        "Steam Input.")),
+    (tr("Does it work with Steam Input, DSX or DS4Windows?"),
+     tr("Yes. They translate the controller for your games; DualHealth checks its health. They run side by side, and "
+        "DualHealth never takes the controller away from your games.\n\n"
+        "If a test looks wrong while one of them runs (Steam Input can take over rumble, triggers or the light), close "
+        "it and test again.")),
+    (tr("Using the Xbox translator"),
+     by_system(tr("Windows only. Mac games already understand the DualSense, so there is nothing to switch on here."),
+               tr("Some games only understand Xbox controllers. The PS to Xbox page makes them see your "
+                  "DualSense as one. It is off until you switch it on.\n\n"
+                  "Anti-cheat is your own choice: it hasn't been fully tested, and games with strict anti-cheat may "
+                  "block a virtual controller or flag your account. Using it with them is up to you.\n\n"
+                  "One controller or two: Xbox-only games are fine without HidHide. Games that also read the "
+                  "DualSense directly, or Steam with Steam Input on, see two controllers without it.\n\n"
+                  "What it needs: the ViGEmBus driver (required) and HidHide (optional, for those games), which you "
+                  "install yourself from their makers' pages. DualHealth installs nothing: it only shows what is "
+                  "already on this PC and where to get the rest.\n\n"
+                  "On the virtual pad, PS is the Xbox Guide button. Windows may open the Game Bar."))),
+    (tr("What does the History and the health notes do?"),
+     tr("While DualHealth is open, or with background tracking on, it quietly records drift, stuck or phantom "
+        "buttons, knocks and battery health.\n\n"
+        "A single line appears at the top only when something gets worse.")),
+    (tr("Can I use the app with the controller?"),
+     tr("Yes. Here is how:\n\n"
+        "1. L1 and R1 change page. On the Buttons page, hold them for a second.\n"
+        "2. Options opens the page list; the D-pad moves in it.\n"
+        "3. The D-pad moves between buttons. The sticks never move anything.\n"
+        "4. Cross presses, Circle goes back.\n\n"
+        "It pauses while a test needs your buttons, like the Buttons page or the Checkup.")),
+    (tr("Are there keyboard shortcuts?"),
+     tr("Yes.\n\n"
+        "1. Ctrl+1 to Ctrl+9 open the pages, Overview to Help (Cmd instead of Ctrl on a Mac).\n"
+        "2. Ctrl+, opens Settings.\n"
+        "3. Ctrl+M turns all sound off or on.\n"
+        "4. Esc closes the page list or a note, and cancels a running calibration.")),
+    (tr("Does the controller's speaker work over Bluetooth?"),
+     tr("Over USB, fully.\n\n"
+        "Over Bluetooth the controller can play sound sent in its own format. On a Mac it came through clearly "
+        "(tested once) after a fault in the app's sound encoder was fixed.")
+     + "\n\n"
+     + by_system(tr("The app's speaker, headphone and microphone tests still use the cable. Windows is tested next."),
+                 tr("The app's speaker, headphone and microphone tests still use the cable. On Windows the Bluetooth "
+                    "speaker came through clearly too (tested once)."))),
+    (tr("The sounds are too loud or too quiet."),
+     tr("Settings ▸ Volume has separate sliders for sounds and music (50 % is the designed level).")
+     + "\n\n"
+     + key_text(tr("Ctrl+M turns all sound off or on."))),
 )
 
 GLYPH_W = 24  # the ＋/－ column; answers start at the same x as the question text (one left edge)

@@ -12,6 +12,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from .. import appnap
 from ..device import DeviceError, DualSense, discover, other_pads
 from ..diagnostics.buttons import ButtonTracker
+from ..i18n import mark, tr
 from ..protocol.constants import Transport
 from ..protocol.feature import FirmwareInfo, MotionCalibration
 from ..protocol.input_report import ControllerState
@@ -23,10 +24,11 @@ BEHIND_HZ = 30  # visible behind another app: still live, at half the rate
 AWAY_HZ = 4  # nobody looking: the UI only needs to notice connect/disconnect and keep labels roughly current
 
 
-OTHER_PAD_TEXT = "{family} pad: not supported"  # short: fits the 140 px line under the name; the veil says the rest
-LOOKING_TEXT = "Looking for a controller…"
+# shown through tr(); short: fits the 140 px line under the name; the veil says the rest
+OTHER_PAD_TEXT = mark("{family} pad: not supported")
+LOOKING_TEXT = tr("Looking for a controller…")
 NO_DATA_S = 3.0  # connected but no report for this long = the half-working link (orange light, §47)
-NO_DATA_TEXT = "No data: hold PS 10 s"  # fits under the name; the Help says the rest
+NO_DATA_TEXT = tr("No data: hold PS 10 s")  # fits under the name; the Help says the rest
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,7 +217,7 @@ class ControllerHub(QObject):
         if pads:
             family, name = pads[0]
             self.other_pad = f"{name} ({family})"
-            self._report_error(OTHER_PAD_TEXT.format(family=family))
+            self._report_error(tr(OTHER_PAD_TEXT, family=family))
         elif self.other_pad:
             self.other_pad = None
             self._report_error(LOOKING_TEXT)
@@ -232,7 +234,7 @@ class ControllerHub(QObject):
             self.recorder = HealthRecorder(self._store, mac, ds.info.product_id, transport, "app")
         except Exception as exc:  # noqa: BLE001 - history must never stop the app from working
             self.recorder = None
-            self.error.emit(f"History is unavailable: {exc}")
+            self.error.emit(tr("History is unavailable: {error}", error=exc))
 
     def _on_raw(self, raw: bytes, off: int) -> None:  # reader thread
         rec = self.recorder
@@ -267,7 +269,7 @@ class ControllerHub(QObject):
                 self.cal_previous = before[-1] if before else None
                 calibration_values.remember(mac, values, "seen on connect")
             except Exception as exc:  # noqa: BLE001
-                self._report_error(f"Couldn't save a calibration snapshot: {exc}")
+                self._report_error(tr("Couldn't save a calibration snapshot: {error}", error=exc))
 
     def _report_error(self, text: str) -> None:
         """The same error every half second (controller held by another app) is said once, not 2× a second."""

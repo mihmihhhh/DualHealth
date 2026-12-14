@@ -74,6 +74,7 @@ def prose_html(text: str, line: int = PROSE_LINE, gap_px: int = 10) -> str:
     Escapes &, <, > so any text is safe."""
     import html
 
+    line = round(line * theme.line_scale())  # CJK/Arabic fallback fonts have a taller line box (ui/theme.py)
     paras = [html.escape(p.strip()).replace("\n", "<br>") for p in text.split("\n\n") if p.strip()]
     return "".join(f'<p style="line-height:{line}%; margin:0 0 {gap_px}px 0;">{p}</p>' for p in paras)
 
