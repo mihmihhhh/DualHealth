@@ -142,3 +142,51 @@ app. That covers:
 - checking every README claim against the finished UI, and rewording or explaining anything that changed;
 - the Mac and Lite download buttons;
 - the merge to main (the landing page), and the first release.
+
+**18. The translator stops when the window closes, and nothing warns about it (owner, 2026-12-14, important).**
+- The owner expected the translator to keep working after the window closes: "if they play a game and then close
+  the window, the controller still works". It doesn't today.
+  - `MainWindow.closeEvent` → `shutdown_once` → `AppTranslator.shutdown` unplugs the virtual pad.
+  - A game loses its controller mid-play.
+  - The background tracker keeps running, but it only reads.
+- The words say "only while DualHealth is open" (the notice's "Stays on this computer" point, the FAQ, `XBOX_SUB`
+  on the page), but nothing says it at the moment it matters.
+- **Minimum (do first):** closing the window while the translator is on asks first. For example: "Your game will
+  lose the controller. Keep the translator running in the background / Close anyway". Plain words; a test for both
+  answers.
+- **The full fix (recommended):** the background tracker runs the translator after the window closes.
+  - `translator/engine.py` is Qt-free on purpose ("in the app or, later, the background tracker").
+  - The tracker already reads every DualSense report (opened shared) and already undoes HidHide after a crash
+    (`monitor/tracker.py`, §87).
+  - Its needs:
+    - the notice accepted and the translator setting on;
+    - Xbox/PS4 from `notice.kind()`;
+    - rumble and light sent from the tracker, at the same RUMBLE_HZ limit, with `tools/_bt_common`-style care over
+      Bluetooth;
+    - a clean hand-over between window and tracker, so there are never two virtual pads or a gap a game would
+      notice;
+    - stopping when the person turns it off, or quits from the tracker.
+  - Traps: hand-over both ways, a crash in either process, the DualSense dropping while only the tracker runs, and
+    Bluetooth.
+  - Then every text changes from "only while DualHealth is open" to what's true, for example "keeps working after
+    you close the window, until you turn it off": the notice (raise NOTICE_VERSION), the FAQ, the page, the README
+    and LIMITATIONS.
+- Whichever is done, the wording must say clearly, in one place a player sees before playing, what happens to the
+  game's controller when the window closes.
+- **Built by the owner with the Mac agent; tested on the owner's Windows PC afterwards.** The Windows test plan, all
+  as the normal user, with DSX and Steam closed unless a step says otherwise:
+  1. Translator on (Xbox), then close the window. `tools/ps4_translator_check.py --live --xbox --wait` (or an
+     Xbox-only game) still sees the pad, and every input still arrives.
+  2. The same in PS4 mode (`--live --wait`): every input, the touchpad and motion.
+  3. Reopen the window while a game is reading. The game never sees the controller drop: no gap, never two virtual
+     pads (Windows' Game Controllers list shows one).
+  4. Turn the translator off from the window. The virtual pad is gone, rumble is off and the light bar is back.
+  5. Bluetooth, the same steps 1–4. Unplug the cable first; the controller stays on over Bluetooth.
+  6. The DualSense dies or disconnects while only the tracker translates. The game gets a neutral pad (nothing held
+     down); reconnecting carries on.
+  7. Kill the tracker process (Task Manager). The virtual pad goes away, and HidHide, if it was on, is undone at the
+     next start.
+  8. Sign out and back in with the translator left on. It comes back only if the notice was accepted and the
+     setting is on.
+  9. CPU and memory of the tracker while translating, with `tools/background_bench.py --tracker`. It must stay light,
+     because it runs while people play.
