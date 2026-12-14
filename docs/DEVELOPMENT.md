@@ -55,6 +55,12 @@ uv run python tools/readme_shots.py       # docs/assets/screens/*.png and docs/a
 It opens a real window on the simulated controller for about half a minute, because the 3D view only shows up in a
 real screen capture. Re-run it after UI changes.
 
+```sh
+uv run python tools/social_preview.py     # docs/assets/social-preview.png: the card GitHub shows when the link is shared
+```
+
+Upload it in the repo's Settings ▸ General ▸ Social preview (GitHub reads it from there, not from a file).
+
 ## Hardware tools
 
 ```sh
