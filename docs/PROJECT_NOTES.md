@@ -3999,3 +3999,38 @@ docs/notes-incoming/known_issues_and_light_cues.md):**
 - *Light-bar cues* (`diagnostics/light_cues.py`). They are optional (off by default) and offered only on a
   controller whose light bar a person confirmed in Sound & light (a later No locks them again). They are never used
   in the internal check. The light is always put back afterwards.
+
+## 83. Bluetooth taken for USB when Windows says "unknown" (2026-12-14)
+
+The owner played a match over Bluetooth; History said USB. Right after the controller reconnected (00:52), hidapi
+reported bus type 0 ("unknown"), and the code read anything but 2 as USB. The tracker therefore never read feature
+0x05, the controller stayed on its short 0x01 report, and Windows padded it to the 78-byte report size. Read with the
+USB layout, the sticks came out right (same bytes) but buttons, triggers and battery were garbage (fake Cross bounces).
+Fix: `device.transport_of()` decides an unknown bus by the path (the Bluetooth HID service IDs 0x1124 / 0x1812), used in
+discovery, the tracker and the platform check (3 traps). The 49 bad minutes, one false knock and their battery run
+were removed after a backup (`history-backup-before-usb-label-fix-2026-12-14.sqlite`).
+
+## 84. Release infrastructure: logs, one window, welcome, licences, uninstall, installer (2026-12-14)
+
+An audit of the whole repo for what a shippable app still lacked, besides the Xbox translator. Built:
+- **Error log** (`applog.py`): `<data>/logs/<role>.log`, rotating, ~2 MB max. It holds tracebacks from every thread,
+  Qt warnings (repeats capped) and stray stderr, and faulthandler for native crashes. A fatal error stops rumble and
+  trigger effects first.
+- **One app window** (`ui/single_instance.py`): a second launch brings the first forward and quits. Checked as the
+  owner's user.
+- **Welcome notice and About** (`about.py`): the words and the once-per-version flag. Traps keep the promises true
+  (no network client, nothing on by default, no drivers). The screens are the Mac UI's.
+- **Licences**: DualHealth is MIT. `THIRD_PARTY_NOTICES.md` covers Qt under LGPL-3.0 (dynamically linked and
+  replaceable) and the official LGPL/GPL texts. `tools/collect_licenses.py` bundles all 52 licence files, and the exe
+  has version details (checked in a real build).
+- **Uninstall**: `DualHealth.exe --uninstall [--remove-data]` stops the tracker, removes the login entry, and refuses
+  while the app is open. The app repairs a login entry that points at a moved program. `storage/wipe.everything()`
+  is the in-app "delete everything".
+- **Installer** (`packaging/windows/DualHealth.iss`): per user, no admin. Uninstalling asks whether to keep the
+  history. CI builds it (by hand or on a v* tag), smoke-tests the exe and uploads the installer with its SHA-256. CI
+  also lints the tests now, and the fast tests run on macOS too.
+- **Docs**: `PRIVACY.md`, plus install, uninstall and licence sections in the README.
+
+Still open: code signing, trying the installer on a real PC, the macOS .app, the icon licence and the "DualSense" in
+the project name, the Mac UI screens, and the Xbox translator, which will need its own notice and a new
+WELCOME_VERSION.

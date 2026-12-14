@@ -76,3 +76,20 @@ get ready, blue means do it, red means stop/hands off, green means done.
 - Windows keeps "Cross/Circle" words instead of ✕ ○ where the glyphs don't render.
 - `audio_lights` page: `page.hint` was removed with UX #17. The mute-button line it carried is gone, so check
   whether you want it back somewhere.
+
+## 4. More screens to build (added 2026-12-14, §84)
+
+All the logic is done and tested; only the look is yours.
+- **Welcome notice (first launch).** `about.welcome_due()` says when it's due; `about.welcome_seen()` is the
+  "Got it" button. The words are `WELCOME_TITLE`, `WELCOME_LEAD`, `WELCOME_POINTS` (title + text each),
+  `WELCOME_BUTTON` and `WELCOME_FOOT`. Show it after the intro and before the controller registration, as an opaque
+  sheet like `ui/register.py`. Keep the words as they are: tests check they're true.
+- **Settings ▸ About.** `about.facts()` gives the rows (version, system, data folder, logs, licence, trademarks).
+  Add a "Read the welcome again" link, an "Open licences" link to `about.licences_dir()`, and "Copy for a bug
+  report" (`about.support_text()`, which has nothing personal in it).
+- **Settings ▸ Your data ▸ Delete everything.** Call `storage.wipe.everything(store)`. Its confirmation must say
+  what goes: the history, the controller names, the saved calibrations Restore uses, settings, logs and backups.
+  Calibrations kept on the controller stay on the controller. Make "Keep" the default.
+- **Settings ▸ Your data ▸ Open logs**: the `applog.log_dir()` folder.
+- `ui/main_window.py` `main()` gained a few logic lines (the log, one window, the login-entry repair, the version).
+  Please keep them if you change it.

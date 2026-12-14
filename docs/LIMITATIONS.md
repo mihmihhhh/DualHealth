@@ -172,8 +172,9 @@ list at the end rather than deleting it.
 
 - **Background tracking is off by default**, and closing the window quits the app. There is no tray or menu-bar
   icon yet; a Windows tray icon is planned. *Gap* (§31, §56)
-- **If the app is killed or crashes, up to the last minute of history is lost**, and lights or trigger effects
-  aren't put back. *Known problem* (§56)
+- **If the app is killed, up to the last minute of history is lost.** A crash from an error now stops rumble and
+  trigger effects at once and is written to the log (§84); a forced kill (Task Manager) still can't clean up.
+  *Known problem* (§56, §84)
 - **macOS may slow a background tracker down** (0.7–13 % lost when it ran as a low-priority background process).
   The packaged app hasn't been re-checked. *Not explored* (§31, §56)
 - **Very large histories could make the daily backup cause lost reports on Windows** (a small input buffer, and the
@@ -189,8 +190,8 @@ list at the end rather than deleting it.
   explored* (§67)
 - **Still open on Windows 10**: headphones; uninstall and reinstall; games and coexistence (Steam Input, DSX,
   DS4Windows, HidHide); the UI pass (60 fps, display scaling, dark/light, reduced motion). *Not explored* (handover §7)
-- **Packaging**: the Windows build is large (~630 MB), has no installer and isn't signed (SmartScreen will warn). The
-  macOS .app hasn't been built, signed or notarised. *Gap* (§71)
+- **Packaging**: the Windows build is large (~630 MB) and isn't signed (SmartScreen will warn). An installer is
+  built by CI but not yet tried on a real PC. The macOS .app hasn't been built, signed or notarised. *Gap* (§71, §84)
 - **Windows draws a few symbols as empty boxes** (the menu pill's "⌃"), so Windows uses the words Cross/Circle
   instead of ✕ ○. *Known problem* (§71, §81)
 - **No firmware updates**: the app never flashes firmware, and there is no Sony updater on the Mac. *By design* (§14)
@@ -232,7 +233,10 @@ list at the end rather than deleting it.
 - **The full test suite is slow** (25–90 min) and can hang when every file runs in one go. Each file passes on its
   own. A few timing tests fail under load. *Known problem* (§70)
 - **The 3D view isn't in the app yet**, and it has known performance and fidelity limits. *Gap* (§32, §77)
-- **Before any public release**: confirm the icon licence and check Sony trademark use. *Gap* (§41, §55)
+- **Before any public release**: confirm the icon licence (SVG Repo) and check the use of "DualSense" in the project
+  name. DualHealth is MIT-licensed, with every third-party licence bundled. *Gap* (§41, §55, §84)
+- **Screens still to build** (Mac UI session): the welcome notice, About, "Delete everything", Known issues and the
+  light-cue switch. The logic is done. *Gap* (§82, §84)
 
 ---
 
@@ -247,3 +251,5 @@ list at the end rather than deleting it.
 - The Windows tracker died when its console window was closed. It now runs with no window. (§81)
 - The app → tracker hand-over used to split battery runs. (§64, §71)
 - Bluetooth "lost" counts of ~150,000 a minute. (§81)
+- A Bluetooth controller taken for USB when Windows briefly said "unknown", so a whole match was misread. (§83)
+- Errors vanished in the windowless app; the app could open twice. Now logged, and one window only. (§84)
