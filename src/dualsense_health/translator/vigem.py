@@ -24,6 +24,8 @@ ERROR_NONE = 0x20000000
 NOT_PLUGGED_IN = 0xE0000007  # the virtual device didn't come up in time (seen once, the first plug on the owner's PC)
 PLUG_TRIES = 3
 PLUG_RETRY_S = 0.5
+UNPLUG_SETTLE_S = 0.05
+_KEEP_ALIVE: list = []  # (rumble callback, target) of unplugged pads: see VirtualPad.close
 ERRORS = {
     0xE0000001: "The ViGEmBus driver isn't installed.",
     0xE0000002: "No free slot for another virtual controller (four are already in use).",
@@ -200,9 +202,18 @@ class VirtualPad:
             lib, client, target = self._lib, self._client, self._target
             try:
                 if self._callback is not None:
+                    # ViGEmClient's rumble listener is a detached thread that unregister doesn't wait for: when the
+                    # target is removed, its pending request completes and it reads the target (and may call the
+                    # callback) one last time. Freeing either first crashed the process (§86, Bluetooth stress
+                    # test, 2026-12-14). Both stay allocated for the life of the process: a few dozen bytes per
+                    # switch-off.
+                    _KEEP_ALIVE.append((self._callback, target))
                     lib.vigem_target_x360_unregister_notification(target)
-                lib.vigem_target_remove(client, target)
-                lib.vigem_target_free(target)
+                    lib.vigem_target_remove(client, target)
+                    time.sleep(UNPLUG_SETTLE_S)  # let the listener see it's closing before the client goes
+                else:
+                    lib.vigem_target_remove(client, target)
+                    lib.vigem_target_free(target)
                 lib.vigem_disconnect(client)
                 lib.vigem_free(client)
             except OSError:

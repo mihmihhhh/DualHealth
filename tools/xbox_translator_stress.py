@@ -22,6 +22,7 @@ Ends with the normal light, rumble off, the virtual pad unplugged. Exit code 0 =
 from __future__ import annotations
 
 import ctypes
+import faulthandler
 import random
 import statistics
 import subprocess
@@ -148,11 +149,11 @@ class Run:
         if tr is None or not self.feeding:
             return
         now = time.monotonic()
-        tr.feed(s, now)
         r = xusb.from_state(s)
-        if r != self.prev:
+        if r != self.prev:  # recorded BEFORE the pad gets it, or a fast reader sees it first ("never sent")
             self.changes.append((r, now))
             self.prev = r
+        tr.feed(s, now)
 
     def send(self, **changes) -> None:  # main thread only
         self.out = self.out.with_(**changes)
@@ -177,6 +178,7 @@ class Run:
 
 
 def main() -> int:
+    faulthandler.enable()  # a native crash prints where it happened
     play = next((int(a) for a in sys.argv[1:] if a.isdigit()), 30)
     run = Run()
     base_slots, base_hid, base_wgi = slots(), hid_x360(), wgi_gamepads()
@@ -250,6 +252,9 @@ def main() -> int:
                     if pkt != last_pkt:
                         last_pkt = pkt
                         for r, t in reversed(run.changes):
+                            if now - t > 1.0:  # only what was sent in the last second
+                                wrong += 1
+                                break
                             if r == x:
                                 lat.append((now - t) * 1000)
                                 break
@@ -257,7 +262,7 @@ def main() -> int:
                             wrong += 1  # XInput shows something the DualSense never sent
                 if gc is not None and now - last_sdl > 0.01:
                     last_sdl = now
-                    sdl2.SDL_GameControllerUpdate()
+                    sdl2.SDL_PumpEvents()  # SDL only takes in new input when pumped
                     sdl_a |= sdl2.SDL_GameControllerGetButton(gc, sdl2.SDL_CONTROLLER_BUTTON_A)
                     sdl_lx_min = min(sdl_lx_min, sdl2.SDL_GameControllerGetAxis(gc, sdl2.SDL_CONTROLLER_AXIS_LEFTX))
                 time.sleep(0.0005)

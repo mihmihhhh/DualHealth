@@ -434,3 +434,20 @@ def _qt_hub():
     return Hub()
 
 
+
+
+def test_unplugging_never_frees_what_the_drivers_rumble_thread_still_reads(fake_lib, monkeypatch):
+    """The Bluetooth stress test crashed (access violation) while unplugging and replugging: ViGEmClient's rumble
+    listener thread outlives unregister and reads the target (and calls the callback) after it. With a listener,
+    the target is never freed and the callback stays referenced; the client still goes."""
+    monkeypatch.setattr(vigem, "UNPLUG_SETTLE_S", 0)
+    monkeypatch.setattr(vigem, "_KEEP_ALIVE", [])
+    lib = fake_lib(register=vigem.ERROR_NONE)
+    for _ in range(3):
+        pad = vigem.VirtualPad.open(on_rumble=lambda a, b: None)
+        cb = pad._callback
+        pad.close()
+        assert (cb, 2) in vigem._KEEP_ALIVE
+    assert "vigem_target_free" not in lib.calls and lib.live["client"] == 0
+    calls = [c for c in lib.calls if c in ("vigem_target_x360_unregister_notification", "vigem_target_remove")]
+    assert calls[:2] == ["vigem_target_x360_unregister_notification", "vigem_target_remove"]
