@@ -14,8 +14,9 @@ import gc
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QEvent, QObject, QSettings
 from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtWidgets import QWidget
 
 from .. import i18n
 
@@ -310,3 +311,59 @@ def apply(app, mode: str | None = None) -> None:
     from . import apptip  # every tooltip of the app is drawn on the app's glass (apptip.py), not by the system
 
     apptip.install(app)
+
+
+class ScopedStyle(QObject):
+    """The theme switch without the app-wide repolish (owner notes 2026-12-14, item 11).
+
+    `QApplication.setStyleSheet` repolishes every widget of the process: 185-240 ms on the main thread, during which
+    the click sound, the waves and every animation stood still. Here the sheet lives on a handful of ROOTS instead
+    (the nav, the header, each page, each sheet: `roots()`, children of `stage`), because a sheet set on a widget
+    repolishes only that widget's subtree. A switch restyles the roots on screen at once and marks the hidden ones
+    stale; a stale root takes the new sheet the moment it is shown (its Show event), before its first painted frame.
+    The app-wide sheet from `apply()` stays under them untouched (the first look at start-up); a root's own sheet
+    overrides it rule for rule, and a root's earlier own sheet (`_dsh_base`, e.g. a scroll area's transparent
+    background) is kept after the theme's, so it still wins. While the window is not shown there is nothing to be
+    lazy about: every root is restyled at once (a grab() of a hidden window must look right)."""
+
+    def __init__(self, stage: QWidget, roots) -> None:
+        super().__init__(stage)
+        self._stage, self._roots = stage, roots
+        self._sheet = ""
+        self._active = False  # false until the first switch: before that the app-wide sheet is right
+        stage.installEventFilter(self)
+
+    def switch(self, mode: str) -> None:
+        """Make `mode` current (constants and sheet), and restyle the roots: visible now, hidden on their next Show."""
+        _set_constants(mode)
+        self._sheet, self._active = stylesheet(), True
+        lazy = self._stage.isVisible()
+        with repolishing():
+            for root in self._roots():
+                self._style(root, lazy)
+
+    def _style(self, root: QWidget, lazy: bool = True) -> None:
+        if not lazy or root.isVisible():
+            self._set(root)
+        else:
+            if not getattr(root, "_dsh_hooked", False):
+                root._dsh_hooked = True
+                root.installEventFilter(self)
+            root._dsh_stale = True
+
+    def _set(self, root: QWidget) -> None:
+        if not hasattr(root, "_dsh_base"):
+            root._dsh_base = root.styleSheet()
+        root._dsh_stale = False
+        root.setStyleSheet(self._sheet + root._dsh_base)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        kind = event.type()
+        if kind == QEvent.Type.Show and getattr(obj, "_dsh_stale", False):
+            with repolishing():
+                self._set(obj)
+        elif kind == QEvent.Type.ChildPolished and obj is self._stage and self._active:
+            child = event.child()  # a root made after the first switch (it was styled by the start-up sheet)
+            if isinstance(child, QWidget) and not child.isWindow() and not hasattr(child, "_dsh_base"):
+                self._style(child, lazy=self._stage.isVisible())
+        return False
