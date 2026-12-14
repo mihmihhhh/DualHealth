@@ -130,6 +130,8 @@ def test_game_rumble_comes_back_and_stop_switches_it_off():
     t, pads, rumble = _engine()
     t.start()
     pads[0].on_rumble(200, 40)
+    assert rumble == []  # the driver's thread only records it
+    t.pump(5.0)
     assert rumble == [(200, 40)]
     t.feed(State(l2=255), 1.0)
     t.stop()
@@ -232,12 +234,21 @@ def test_rumble_from_the_driver_thread_reaches_the_dualsense_on_the_window_threa
     app, hub, tr, pads = app_translator
     notice.accept()
     tr.set_enabled(True)
+    main = threading.get_ident()
+    sent_from = []
+    real_send = hub.send
+    hub.send = lambda s: sent_from.append(threading.get_ident()) or real_send(s)
     th = threading.Thread(target=lambda: pads[0].on_rumble(180, 60))
     th.start()
     th.join()
-    for _ in range(20):
+    import time
+
+    end = time.monotonic() + 2
+    while time.monotonic() < end and not sent_from:
         app.processEvents()
+        time.sleep(0.005)
     assert (hub.output.rumble_left, hub.output.rumble_right) == (180, 60)
+    assert set(sent_from) == {main}  # never sent from the driver's thread
 
 
 def test_switching_off_unplugs_and_is_remembered(app_translator):

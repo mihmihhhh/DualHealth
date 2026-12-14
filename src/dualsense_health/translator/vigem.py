@@ -81,9 +81,11 @@ def library():
         return lib
 
 
-# large motor, small motor, LED number: the game's rumble request (called on the driver's thread)
-RUMBLE_CALLBACK = ctypes.WINFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ubyte, ctypes.c_ubyte,
-                                     ctypes.c_ubyte, ctypes.c_void_p)
+def rumble_callback_type():
+    """large motor, small motor, LED number: the game's rumble request (called on the driver's thread). Built on
+    first use: ctypes.WINFUNCTYPE exists only on Windows, and this module is imported by the app on the Mac too."""
+    return ctypes.WINFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ubyte, ctypes.c_ubyte, ctypes.c_ubyte,
+                              ctypes.c_void_p)
 
 
 def _check(code: int, what: str) -> None:
@@ -120,7 +122,7 @@ class VirtualPad:
                 except Exception:  # noqa: BLE001 - never let an error cross back into the driver's thread
                     pass
 
-            self._callback = RUMBLE_CALLBACK(cb)  # kept referenced: freed, the driver would call into nothing
+            self._callback = rumble_callback_type()(cb)  # kept referenced: freed, the driver would call into nothing
             _check(lib.vigem_target_x360_register_notification(client, target, self._callback, None),
                    "Listening for rumble")
 

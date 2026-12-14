@@ -310,11 +310,13 @@ def check_native_windows() -> tuple[Layer, object]:
     present = sum(xinput.XInputGetState(i, ctypes.byref(_State())) == 0 for i in range(4))
     if present:
         return Layer("native", "good", "Xbox-only games (XInput): a controller is there",
-                     f"{present} Xbox-style controller(s) visible. If that's your DualSense, a translator (Steam "
-                     "Input, DSX, DS4Windows) is presenting it, so Xbox-only games will work."), xinput
+                     f"{present} Xbox-style controller(s) visible. If that's your DualSense, a translator "
+                     "(DualHealth's Xbox translator, Steam Input, DSX, DS4Windows) is presenting it, so Xbox-only "
+                     "games will work."), xinput
     return Layer("native", "info", "Xbox-only games (XInput): not visible (normal)",
                  "A DualSense is never an Xbox controller by itself. Games that only speak XInput need a translator.",
-                 "Launch those games through Steam with Steam Input on, or use DSX/DS4Windows. Games with native "
+                 "Turn on DualHealth's Xbox translator, launch them through Steam with Steam Input on, or use "
+                 "DSX/DS4Windows. Games with native "
                  "PlayStation support (most newer ones) don't need anything."), xinput
 
 

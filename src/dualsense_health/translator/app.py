@@ -1,6 +1,6 @@
-"""The Xbox translator inside the app (§85): starts and stops with the setting, follows the controller, and carries
-a game's rumble to the DualSense on the window's thread. Logic only; the switch and the notice screens are the Mac UI
-session's. They call:
+"""The Xbox translator inside the app (§85): starts and stops with the setting, follows the controller, and sends a
+game's rumble to the DualSense from the window's thread (engine.pump, rate-limited). Logic only; the switch and the
+notice screens are the Mac UI session's. They call:
 
     win.translator.set_enabled(True)    # after notice.accept(); returns (ok, plain words)
     win.translator.set_enabled(False)
@@ -18,23 +18,21 @@ from . import notice
 from .engine import Translator
 from .vigem import VigemError
 
-STALE_CHECK_MS = 100
+PUMP_MS = 15  # stale check + rumble (the engine limits rumble to RUMBLE_HZ)
 
 
 class AppTranslator(QObject):
     changed = Signal()
-    _rumble = Signal(int, int)  # from the driver's thread to the window's
 
     def __init__(self, hub, pad_factory=None) -> None:
         super().__init__(hub)
         self.hub = hub
         self.error = ""
-        self.engine = Translator(send_rumble=self._rumble.emit, pad_factory=pad_factory)
-        self._rumble.connect(self._apply_rumble)  # queued: the signal comes from another thread
+        self.engine = Translator(send_rumble=self._apply_rumble, pad_factory=pad_factory)
         self._listening = False
         self._timer = QTimer(self)
-        self._timer.setInterval(STALE_CHECK_MS)
-        self._timer.timeout.connect(self._check_stale)
+        self._timer.setInterval(PUMP_MS)
+        self._timer.timeout.connect(self.engine.pump)  # window thread: the only place rumble is sent from
         hub.connected.connect(self._on_connected)
         hub.disconnected.connect(self._on_disconnected)
 
@@ -95,9 +93,6 @@ class AppTranslator(QObject):
                 pass
             self._listening = False
         self.engine.stop()
-
-    def _check_stale(self) -> None:
-        self.engine.stale()
 
     def _on_connected(self, _info) -> None:
         self.changed.emit()
