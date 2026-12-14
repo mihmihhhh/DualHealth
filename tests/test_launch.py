@@ -60,7 +60,7 @@ def test_the_bundle_keeps_every_model_the_viewer_loads():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
-    spec = (root / "packaging" / "windows" / "DualHealth.spec").read_text(encoding="utf-8")
+    spec = (root / "packaging" / "bundle_data.py").read_text(encoding="utf-8")  # shared by both specs
     kept = ast.literal_eval(re.search(r"MODELS_KEPT = (\{[^}]*\})", spec).group(1))
     widget = (root / "src" / "dualsense_health" / "ui" / "view3d" / "widget.py").read_text(encoding="utf-8")
     loaded = set(re.findall(r'"(?:/model/)?([\w.-]+\.glb)"', widget))
@@ -99,6 +99,9 @@ def test_the_bundle_ships_the_2k_model_and_never_the_4k_one():
 
     assert biggest_texture(shipped) == 2048
     assert biggest_texture(hd) == 4096
-    spec = (root / "packaging" / "windows" / "DualHealth.spec").read_text(encoding="utf-8")
-    assert "model-hd" not in spec and "4k" not in spec.lower()
+    for spec_path in ("windows", "macos"):
+        spec = (root / "packaging" / spec_path / "DualHealth.spec").read_text(encoding="utf-8")
+        assert "model-hd" not in spec and "4k" not in spec.lower()
+    shared = (root / "packaging" / "bundle_data.py").read_text(encoding="utf-8")
+    assert "model-hd" not in shared and "4k" not in shared.lower()
     assert not list((shipped.parent).glob("*4k*"))
