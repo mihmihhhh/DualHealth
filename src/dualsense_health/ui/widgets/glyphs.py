@@ -294,7 +294,13 @@ class OrbitView(QWidget):
             self._watching = True
             activity().changed.connect(self._on_level)  # a bound slot: disconnected automatically with the widget
         if activity().level != AWAY:
-            self._timer.start(16)
+            self._timer.start(self._interval(activity().level))
+
+    @staticmethod
+    def _interval(level: str) -> int:
+        from ..activity import BEHIND
+
+        return 66 if level == BEHIND else 16  # another app in front: 15 fps, still alive, a quarter of the work
 
     def _on_level(self, level: str) -> None:
         from ..activity import AWAY
@@ -302,7 +308,7 @@ class OrbitView(QWidget):
         if level == AWAY:
             self._timer.stop()
         elif self.isVisible():
-            self._timer.start(16)
+            self._timer.start(self._interval(level))
 
     def hideEvent(self, e) -> None:  # noqa: N802
         self._timer.stop()

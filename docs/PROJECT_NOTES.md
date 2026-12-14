@@ -4286,3 +4286,33 @@ An independent read of all ~1,600 lines found real bugs; each is fixed with a tr
   - Not Windows 7, 8 or 8.1: Python 3.12 and Qt 6 don't run there.
   - Not 32-bit, and not ARM: the vendored ViGEmClient.dll is x64.
   - Windows 11 isn't tested yet.
+
+## 93. Light while someone plays: the background sweep (2026-12-14, the owner playing eFootball)
+
+All measured at low priority, with no controller tests while the owner played.
+- **Background tracker** (app closed): a separate process, no UI, reading in 100 ms batches. 15–17 MB and 1.7 %
+  of one core during a match. It steps aside while the app is open (checked once a second). Closing the window
+  quits the app completely; there's no tray icon. The translator then switches off and HidHide shows the DualSense
+  again.
+- **The open app, by state** (Overview):
+
+| State | Before | After |
+|---|---|---|
+| in front | 19 % | 15 % |
+| another app in front | **17 %** | **6 %** |
+| minimised | 1 % | 1 % |
+
+- **Why "another app in front" was heavy:** the Overview's OrbitView ring kept repainting at 60 fps (it only
+  stopped when minimised). It now runs at 15 fps when another app is in front.
+- **Windows never tells an app its window is covered** (macOS does: "not exposed"). So a full-screen game over the
+  open app counted as "visible, behind". `activity.covered_by_fullscreen()` now treats an app in front that fills
+  the same screen as AWAY. It's rechecked every 2 s while another app is active, on Windows only, and only while
+  DualHealth's window is visible and not in front.
+  - Checked live: eFootball full screen → covered = True.
+  - Tests in `tests/test_background_weight.py` (4, all fail on the old code).
+- **For the Mac agent:** the 3D view (view3d/widget.py on mac-overview-3d) pauses only when minimised or hidden. It
+  should also follow `activity()`:
+  - pause on AWAY (this now includes a full-screen game on Windows);
+  - throttle on BEHIND.
+  - It's also a Chromium (QtWebEngine) renderer, so measure its memory and CPU; on weak PCs OrbitView may be the
+    better default.
