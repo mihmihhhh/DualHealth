@@ -77,6 +77,16 @@ QA = (
      "DualHealth never takes the controller away from your games.\n\n"
      "If a test looks wrong while one of them runs (Steam Input can take over rumble, triggers or the light), close "
      "it and test again."),
+    ("Using the Xbox translator",
+     by_system("Windows only. Mac games already understand the DualSense, so there is nothing to switch on here.",
+               "Some games only understand Xbox controllers. Settings ▸ Xbox translator makes them see your DualSense "
+               "as one. It is off until you switch it on.\n\n"
+               "The risks: games with strict anti-cheat may block a virtual controller or flag your account, so switch "
+               "it off before playing them. Without HidHide, some games see two controllers.\n\n"
+               "What it needs: the ViGEmBus driver (required) and HidHide (optional), which you install yourself from "
+               "their makers' pages. DualHealth installs nothing: it only shows what is already on this PC and where "
+               "to get the rest.\n\n"
+               "On the virtual pad, PS is the Xbox Guide button. Windows may open the Game Bar.")),
     ("What does the History and the health notes do?",
      "While DualHealth is open, or with background tracking on, it quietly records drift, stuck or phantom "
      "buttons, knocks and battery health.\n\n"

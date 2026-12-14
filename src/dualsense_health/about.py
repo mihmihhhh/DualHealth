@@ -26,7 +26,7 @@ NOT_AFFILIATED = ("DualSense and PlayStation are trademarks of Sony Interactive 
                   "independent project, not affiliated with or endorsed by Sony.")
 
 # Raise when the promises change: everyone sees the notice again once.
-WELCOME_VERSION = 1
+WELCOME_VERSION = 2
 SETTING = "welcome_seen"  # the WELCOME_VERSION last acknowledged (0 = never)
 
 
@@ -44,7 +44,8 @@ WELCOME_POINTS = (
           "analytics, no ads."),
     Point("Changes only what you ask for",
           "Tests and calibrations are temporary until you choose Keep, and a permanent save only happens over the "
-          "USB cable. Background tracking and the Xbox translator are off until you switch them on."),
+          "USB cable. Background tracking and the Xbox translator are off until you switch them on. The "
+          "translator is optional and needs drivers you install yourself."),
     Point("Not made by Sony",
           "An independent app that talks to the controller over the same connection games use."),
 )
