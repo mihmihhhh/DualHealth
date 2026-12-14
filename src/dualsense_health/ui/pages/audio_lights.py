@@ -22,10 +22,13 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QStackedLayout, QVBoxLayout, 
 from ...diagnostics import audio, lights
 from ...diagnostics.sticks import Verdict
 from ...i18n import mark, store, tr
+from ...lights import palette
 from ...sound import player
 from .. import theme
 from ..design import Chip, Pill, StepDots, glow, mix
 from ..hub import ControllerHub
+from ..widgets.lightbar_row import LightBarRow
+from ..widgets.lightbar_row import bus as lightbar_bus
 from .common import actions_bar, menu_pill, status_slot
 from .haptics import RESULT_WORDS, StatusFlash
 
@@ -279,6 +282,24 @@ class AudioLightsPage(QWidget):
             chip_slot.setLayout(row)
             chip_slot.setFixedHeight(24)
             lay.addWidget(chip_slot)
+        # the light bar's colour, picked here too (the Overview has the same row): off, colours, two whites. Separate
+        # from the side-light TEST above and its question: that one still unlocks the light cues.
+        self.bar_row = LightBarRow(size=20, gap=11, pad=5)
+        bar_caption = QLabel(tr("Light bar colour"))
+        bar_caption.setObjectName("faint")
+        bar_caption.setFont(theme.ui_font(11))
+        bar_box = QHBoxLayout()
+        bar_box.setContentsMargins(0, 0, 0, 0)
+        bar_box.setSpacing(10)
+        bar_box.addStretch(1)
+        bar_box.addWidget(bar_caption)
+        bar_box.addWidget(self.bar_row)
+        bar_box.addStretch(1)
+        bar_slot = QWidget()
+        bar_slot.setLayout(bar_box)
+        bar_slot.setFixedHeight(self.bar_row.height())
+        lay.addWidget(bar_slot)
+        self.bar_row.picked.connect(self._pick_bar)
 
         self.check_btn = Pill(tr("Check sound"))
         audio_menu = [(tr("Speaker tone"), self.test_speaker), (tr("Headphone tone"), self.test_headphones),
@@ -352,6 +373,8 @@ class AudioLightsPage(QWidget):
         self.audio_btn.setEnabled(free)
         self.lights_btn.setEnabled(free)
         no_pad = self.hub.ds is None
+        self.bar_row.setEnabled(free and not no_pad)
+        self.bar_row.setToolTip(tr("Connect the controller first.") if no_pad else "")
         for act in self.lights_btn.menu_.actions():
             act.setEnabled(not no_pad)
             act.setToolTip(tr("Connect the controller first.") if no_pad else "")
@@ -655,6 +678,7 @@ class AudioLightsPage(QWidget):
             return
         self._clear_question()
         self._task = task
+        self.bar_row.setEnabled(False)  # a pick must not fight the test's own colours (back on when it ends)
         self._seq = lights.LightSequence(self.hub, steps)
         self._say_base = say
         many = len(steps) > 1
@@ -710,11 +734,22 @@ class AudioLightsPage(QWidget):
                          "players": tr("Did each light come on in turn?"),
                          "mute": tr("Did the orange light come on, then pulse?")}[task])
 
+    def _pick_bar(self, key: str) -> None:
+        """A light-bar colour from the row: remembered, sent to the controller, shown in the picture above."""
+        if self._task is not None or not self._need_controller():
+            return
+        palette.remember(key)
+        palette.apply(self.hub, key)
+        self._show_out()
+        self._say(tr("Light bar: {colour}.", colour=tr(palette.label_of(key))), flash=True)
+
     def reset_lights(self) -> None:
         if self._busy() or not self._need_controller():
             return
         self._clear_question()
         lights.reset_state(self.hub)
+        palette.remember(None)  # the defaults are the defaults: no colour of ours to put back
+        lightbar_bus().changed.emit(palette.DEFAULT)
         self._show_out()
         self._say(tr("Lights back to the defaults."), flash=True)
 

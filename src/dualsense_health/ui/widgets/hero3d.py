@@ -29,10 +29,13 @@ from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen, QR
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QMenu, QSizePolicy, QVBoxLayout, QWidget
 
 from ...i18n import mark, tr
+from ...lights import palette
 from .. import theme
 from ..apptip import Hint, attach
 from ..design import eased, fade_in, focus_ring, glass, mix, note_focus, run
 from .glyphs import OrbitView
+from .lightbar_row import LightBarRow
+from .lightbar_row import bus as lightbar_bus
 
 COLOURWAY_DIR = Path(__file__).resolve().parents[1] / "view3d" / "web" / "colourways"
 DEFAULT_COLOURWAY = "white"
@@ -268,19 +271,23 @@ class _Slot(QWidget):
 
 class ViewControls(QWidget):
     """Bottom right of the Overview: a small glass pill with the camera preset ("FRONT ⌃", like the page menu's own
-    pill) that opens the six views in the app's frosted glass, and, once the camera has left the front view, a round
-    reset next to it that flies back to it. A normal widget of the window, drawn over the 3D view, so it is never
-    hidden by the controller however close it is zoomed (and it answers the pointer and the keyboard like the rest of
-    the app)."""
+    pill) that opens the six views in the app's frosted glass; beside it a round switch for "tilt follows my
+    controller" (off until turned on), the light button, the light-bar colour button and, once the camera has left the
+    front view, a round reset that flies back to it. A normal widget of the window, drawn over the 3D view, so it is
+    never hidden by the controller however close it is zoomed (and it answers the pointer and the keyboard like the
+    rest of the app)."""
 
     picked = Signal(str)
     reset_clicked = Signal()
     light_picked = Signal(str)  # an illumination preset
     light_edit = Signal(bool)  # "Move light": the 3D view shows the light handle and a plain drag moves the light
     light_opened = Signal()  # the light list opened (the first-use hint has done its job)
+    tilt_toggled = Signal(bool)  # the tilt switch: the 3D controller leans with the real one (off by default)
+    bar_picked = Signal(str)  # a light-bar choice (lights.palette key)
     HEIGHT = 36
     GAP = 8
     CHEVRON_W = 30
+    SLOTS = 4  # round buttons left of the pill: reset, light bar, light, tilt
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -294,7 +301,14 @@ class ViewControls(QWidget):
         self._open_light = False
         self.light = "studio"  # the current illumination preset ("custom": the user dragged it somewhere else)
         self._editing = False  # Move light is on
+        self.tilt_on = False  # the tilt switch
+        self.bar = palette.DEFAULT  # the light bar's choice (lights.palette key)
+        self._open_bar = False
+        self._thover = 0.0  # the tilt switch
+        self._bhover = 0.0  # the light-bar button
         self._lhover = 0.0  # the light button
+        self._th = eased(self, lambda v: (setattr(self, "_thover", v), self.update()), theme.DURATION)
+        self._bh = eased(self, lambda v: (setattr(self, "_bhover", v), self.update()), theme.DURATION)
         self._lh = eased(self, lambda v: (setattr(self, "_lhover", v), self.update()), theme.DURATION)
         self._ha = eased(self, lambda v: (setattr(self, "_hover", v), self.update()), theme.DURATION)
         self._rh = eased(self, lambda v: (setattr(self, "_rhover", v), self.update()), theme.DURATION)
@@ -303,12 +317,12 @@ class ViewControls(QWidget):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         attach(self)  # hover text by place: tip_at()
-        self._seg = "pill"  # which of the three controls the keyboard / controller is on: "reset", "light" or "pill"
+        self._seg = "pill"  # which control the keyboard / controller is on: reset, bar, light, tilt or pill
         self.setAccessibleName(tr("Camera view and light"))
         self.font_ = theme.label_font(10)
         fm = QFontMetrics(self.font_)
         self._pill_w = max(fm.horizontalAdvance(tr(t).upper()) for t in self.names.values()) + 2 * self.CHEVRON_W
-        self.setFixedSize(2 * (self.HEIGHT + self.GAP) + self._pill_w, self.HEIGHT)
+        self.setFixedSize(self.SLOTS * (self.HEIGHT + self.GAP) + self._pill_w, self.HEIGHT)
 
     # ------------------------------------------------------------------------------------ model
     def set_current(self, name: str) -> None:
@@ -324,8 +338,25 @@ class ViewControls(QWidget):
     def _reset_rect(self) -> QRectF:
         return QRectF(0, 0, self.HEIGHT, self.HEIGHT)
 
-    def _light_rect(self) -> QRectF:
+    def _bar_rect(self) -> QRectF:
         return QRectF(self.HEIGHT + self.GAP, 0, self.HEIGHT, self.HEIGHT)
+
+    def _light_rect(self) -> QRectF:
+        return QRectF(2 * (self.HEIGHT + self.GAP), 0, self.HEIGHT, self.HEIGHT)
+
+    def _tilt_rect(self) -> QRectF:
+        return QRectF(3 * (self.HEIGHT + self.GAP), 0, self.HEIGHT, self.HEIGHT)
+
+    def set_bar(self, key: str) -> None:
+        key = key if key in palette.KEYS else palette.DEFAULT
+        if key != self.bar:
+            self.bar = key
+            self.update()
+
+    def set_tilt(self, on: bool) -> None:
+        if on != self.tilt_on:
+            self.tilt_on = on
+            self.update()
 
     def set_light(self, name: str) -> None:
         name = name if name in dict(LIGHT_ITEMS) else "custom"
@@ -347,11 +378,15 @@ class ViewControls(QWidget):
         run(self._rh, self._rhover, 1.0 if over else 0.0)
         run(self._ha, self._hover, 1.0 if self._pill_rect().contains(e.position()) else 0.0)
         run(self._lh, self._lhover, 1.0 if self._light_rect().contains(e.position()) else 0.0)
+        run(self._bh, self._bhover, 1.0 if self._bar_rect().contains(e.position()) else 0.0)
+        run(self._th, self._thover, 1.0 if self._tilt_rect().contains(e.position()) else 0.0)
 
     def leaveEvent(self, e) -> None:  # noqa: N802
         run(self._rh, self._rhover, 0.0)
         run(self._ha, self._hover, 0.0)
         run(self._lh, self._lhover, 0.0)
+        run(self._bh, self._bhover, 0.0)
+        run(self._th, self._thover, 0.0)
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
         if e.button() != Qt.MouseButton.LeftButton:
@@ -359,21 +394,29 @@ class ViewControls(QWidget):
         if self._over_reset(e.position()):
             self._seg = "reset"
             self.reset_clicked.emit()
+        elif self._bar_rect().contains(e.position()):
+            self._seg = "bar"
+            self.open_bar_menu()
         elif self._light_rect().contains(e.position()):
             self._seg = "light"
             self.open_light_menu()
+        elif self._tilt_rect().contains(e.position()):
+            self._seg = "tilt"
+            self.tilt_toggled.emit(not self.tilt_on)
         elif self._pill_rect().contains(e.position()):
             self._seg = "pill"
             self.open_menu()
 
     def _segments(self) -> list[str]:
-        return (["reset"] if self._reset_a > 0.5 else []) + ["light", "pill"]
+        return (["reset"] if self._reset_a > 0.5 else []) + ["bar", "light", "tilt", "pill"]
 
     def _seg_rect(self, seg: str) -> QRectF:
-        return {"reset": self._reset_rect(), "light": self._light_rect(), "pill": self._pill_rect()}[seg]
+        return {"reset": self._reset_rect(), "bar": self._bar_rect(), "light": self._light_rect(),
+                "tilt": self._tilt_rect(), "pill": self._pill_rect()}[seg]
 
     def _activate(self, seg: str) -> None:
-        {"reset": self.reset_clicked.emit, "light": self.open_light_menu, "pill": self.open_menu}[seg]()
+        {"reset": self.reset_clicked.emit, "bar": self.open_bar_menu, "light": self.open_light_menu,
+         "tilt": lambda: self.tilt_toggled.emit(not self.tilt_on), "pill": self.open_menu}[seg]()
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
         """The keyboard (and the controller's d-pad / ✕, which are sent as keys): ← → move between the reset, the light
@@ -416,6 +459,12 @@ class ViewControls(QWidget):
         """Hover text (apptip): what the control under the pointer does, in the app's plain words."""
         if self._over_reset(pos):
             return tr("Back to the front view")
+        if self._bar_rect().contains(QPointF(pos)):
+            return tr("Light bar: {now}. Turn it off or pick a colour.", now=tr(palette.label_of(self.bar)))
+        if self._tilt_rect().contains(QPointF(pos)):
+            if self.tilt_on:
+                return tr("Tilt is on: the 3D controller leans with your real one. Click to turn off.")
+            return tr("Tilt is off. Click to let the 3D controller lean with your real one.")
         if self._light_rect().contains(QPointF(pos)):
             now = tr(dict(LIGHT_ITEMS).get(self.light, mark("Custom")))
             return tr("Light: {now}. Pick a style, or move the light yourself.", now=now)
@@ -437,6 +486,35 @@ class ViewControls(QWidget):
         size = menu.sizeHint()
         top_right = self.mapToGlobal(self._pill_rect().topRight().toPoint())
         menu.popup(QPoint(top_right.x() - size.width(), top_right.y() - size.height() - 10))
+
+    def open_bar_menu(self) -> None:
+        """The light bar's colours, a compact row in the same frosted glass: off, colours, the two whites."""
+        from PySide6.QtWidgets import QWidgetAction
+
+        from ..pages.common import flat_menu
+
+        menu = flat_menu(QMenu(self))
+        row = LightBarRow(menu)
+        row.set_current(self.bar)
+        action = QWidgetAction(menu)
+        action.setDefaultWidget(row)
+        menu.addAction(action)
+
+        def chosen(key: str) -> None:
+            self.bar = key
+            self.bar_picked.emit(key)
+            menu.close()
+
+        row.picked.connect(chosen)
+        self._open_bar = True
+        self.light_opened.emit()  # (the first-use light hint has done its job)
+        self.update()
+        menu.aboutToHide.connect(self._closed)
+        size = menu.sizeHint()
+        r = self._bar_rect().toRect()
+        top_left = self.mapToGlobal(r.topLeft())
+        menu.popup(QPoint(top_left.x() + r.width() // 2 - size.width() // 2, top_left.y() - size.height() - 10))
+        row.setFocus()
 
     def open_light_menu(self) -> None:
         """The illumination presets and "Move light", in the same frosted glass as the view list."""
@@ -465,6 +543,7 @@ class ViewControls(QWidget):
     def _closed(self) -> None:
         self._open = False
         self._open_light = False
+        self._open_bar = False
         self.update()
 
     # ------------------------------------------------------------------------------------ paint
@@ -499,23 +578,69 @@ class ViewControls(QWidget):
             a = k * math.pi / 4
             p.drawLine(QPointF(c.x() + 6.4 * math.cos(a), c.y() + 6.4 * math.sin(a)),
                        QPointF(c.x() + 8.2 * math.cos(a), c.y() + 8.2 * math.sin(a)))
-        if self._reset_a > 0.01:  # the reset: a round glass button with a circular arrow
+        self._paint_bar(p)
+        self._paint_tilt(p)
+        if self._reset_a > 0.01:  # the reset: a round glass button, "bring the controller back to the middle"
             rr = self._reset_rect()
             p.save()
             p.setOpacity(self._reset_a)
             glass(p, rr, 1.0 + 0.7 * self._rhover)
             c = rr.center()
-            p.setPen(QPen(mix(theme.MUTED, theme.TEXT, self._rhover), 1.5, Qt.PenStyle.SolidLine,
-                          Qt.PenCapStyle.RoundCap))
-            p.drawArc(QRectF(c.x() - 6.5, c.y() - 6.5, 13, 13), 40 * 16, 280 * 16)
-            tip = QPointF(c.x() + 6.5 * 0.766, c.y() - 6.5 * 0.643)
-            arrow = QPainterPath()
-            arrow.moveTo(tip.x() - 0.5, tip.y() - 4.2)
-            arrow.lineTo(tip.x() + 0.2, tip.y() + 0.4)
-            arrow.lineTo(tip.x() + 4.4, tip.y() - 1.6)
+            ink = mix(theme.MUTED, theme.TEXT, self._rhover)
+            p.setPen(QPen(ink, 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawPath(arrow)
+            # four corner brackets (a frame) round a dot at the centre: the view returns to the middle of the frame
+            half, arm = 7.0, 3.6
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    x, y = c.x() + sx * half, c.y() + sy * half
+                    corner = QPainterPath(QPointF(x - sx * arm, y))
+                    corner.lineTo(x, y)
+                    corner.lineTo(x, y - sy * arm)
+                    p.drawPath(corner)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(ink)
+            p.drawEllipse(c, 1.9, 1.9)
             p.restore()
+
+    def _paint_bar(self, p: QPainter) -> None:
+        """The light-bar button: the two side strips either side of the touchpad, in the colour they now show."""
+        r = self._bar_rect()
+        glass(p, r, 1.0 + 0.7 * self._bhover + (0.6 if self._open_bar else 0.0))
+        c = r.center()
+        rgb = palette.rgb_for(self.bar)
+        lit = any(rgb)
+        ink = mix(theme.MUTED, theme.TEXT, self._bhover)
+        for side in (-1, 1):
+            strip = QPainterPath(QPointF(c.x() + side * 8.0, c.y() - 6.4))
+            strip.cubicTo(QPointF(c.x() + side * 9.2, c.y() - 2.0), QPointF(c.x() + side * 9.2, c.y() + 2.0),
+                          QPointF(c.x() + side * 6.8, c.y() + 6.4))
+            p.setPen(QPen(QColor(*rgb) if lit else ink, 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(strip)
+        p.setPen(QPen(ink, 1.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))  # the touchpad between them
+        p.drawRoundedRect(QRectF(c.x() - 2.8, c.y() - 4.2, 5.6, 8.4), 1.6, 1.6)
+
+    def _paint_tilt(self, p: QPainter) -> None:
+        """The tilt switch: a small pad that leans, with a swing arc either side, while it is on; flat and slashed
+        while it is off."""
+        r = self._tilt_rect()
+        glass(p, r, 1.0 + 0.7 * self._thover + (1.1 if self.tilt_on else 0.0))
+        c = r.center()
+        ink = mix(theme.MUTED, theme.TEXT, max(self._thover, 1.0 if self.tilt_on else 0.0))
+        p.setPen(QPen(ink, 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.save()
+        p.translate(c)
+        p.rotate(-22 if self.tilt_on else 0)
+        p.drawRoundedRect(QRectF(-5.2, -3.0, 10.4, 6.0), 3.0, 3.0)
+        p.restore()
+        if self.tilt_on:
+            rect = QRectF(c.x() - 11.0, c.y() - 11.0, 22.0, 22.0)
+            p.drawArc(rect, -30 * 16, 60 * 16)
+            p.drawArc(rect, 150 * 16, 60 * 16)
+        else:
+            p.drawLine(QPointF(c.x() - 7.0, c.y() + 6.4), QPointF(c.x() + 7.0, c.y() - 6.4))
 
 
 class ControllerHero(QWidget):
@@ -605,6 +730,9 @@ class ControllerHero(QWidget):
         self._editing = False  # "Move light" is on
         self._hint = Hint()  # the glass note over the light button: first use, and while "Move light" is on
         self._hint_armed = not cfg.get("light_hint_seen")
+        self._tilt = bool(cfg.get("overview_tilt", False))  # the 3D controller leans with the real one: off until asked
+        hub.connected.connect(self._on_connected)
+        lightbar_bus().changed.connect(self._on_bar_changed)
 
     # ------------------------------------------------------------------------------------ lifecycle
     def expects_3d(self) -> bool:
@@ -746,7 +874,8 @@ class ControllerHero(QWidget):
         parent = stage if stage is not None and hasattr(stage, "set_backdrop") else self.cell
         started = getattr(stage, "_t0", None)  # the page's wave lines run off the app's own clock
         view = DualSenseView3D(parent, theme=theme.MODE, reduced_motion=bool(theme.REDUCED_MOTION),
-                               idle=False, tilt=True, reveal=not theme.REDUCED_MOTION,  # idle=False: rest = no frames
+                               idle=False, tilt=self._tilt,  # idle=False: rest = no frames
+                               reveal=not theme.REDUCED_MOTION,
                                clock_offset=time.monotonic() - started if started is not None else 0.0,
                                # wall-clock moment of the ribbon's t = 0: the page keeps the phase however long it loads
                                wave_epoch=time.time() - (time.monotonic() - started) if started is not None else 0.0)
@@ -784,6 +913,10 @@ class ControllerHero(QWidget):
             self.controls.light_picked.connect(self._on_light_pick)
             self.controls.light_edit.connect(self._on_light_edit)
             self.controls.light_opened.connect(self._hint.hide)
+            self.controls.tilt_toggled.connect(self._on_tilt)
+            self.controls.bar_picked.connect(self._on_bar)
+            self.controls.set_tilt(self._tilt)
+            self.controls.set_bar(palette.current(self.hub))
             self.controls.set_light(light_name(self._studio))
             self.controls.set_current(self._camera)
             view.viewChanged.connect(self.controls.set_current)
@@ -927,6 +1060,34 @@ class ControllerHero(QWidget):
         settings.save("studio_light", keep)
         if self.controls is not None:
             self.controls.set_light(light_name(keep))
+
+    def _on_tilt(self, on: bool) -> None:
+        """The tilt switch: the 3D controller leans with the real one (remembered; off by default)."""
+        from ...monitor import settings
+
+        self._tilt = on
+        settings.save("overview_tilt", on)
+        if self.controls is not None:
+            self.controls.set_tilt(on)
+        if self.view is not None:
+            self.view.set_tilt_enabled(on)
+
+    def _on_bar(self, key: str) -> None:
+        """A light-bar colour was picked on the Overview: remembered, sent to the controller (the 3D model shows what
+        the controller shows), and the other picker (Sound & light) follows."""
+        palette.remember(key)
+        palette.apply(self.hub, key)
+        lightbar_bus().changed.emit(key)
+
+    def _on_bar_changed(self, key: str) -> None:
+        if self.controls is not None:
+            self.controls.set_bar(key)
+
+    def _on_connected(self, *_a) -> None:
+        """A controller (re)connected: the remembered light-bar colour goes back on (only if one was ever picked)."""
+        palette.reapply(self.hub)
+        if self.controls is not None:
+            self.controls.set_bar(palette.current(self.hub))
 
     def _on_light_pick(self, name: str) -> None:
         if self.view is not None:
