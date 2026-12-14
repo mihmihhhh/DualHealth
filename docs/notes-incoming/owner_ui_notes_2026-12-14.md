@@ -142,3 +142,34 @@ app. That covers:
 - checking every README claim against the finished UI, and rewording or explaining anything that changed;
 - the Mac and Lite download buttons;
 - the merge to main (the landing page), and the first release.
+
+**18. The translator stops when the window closes, and nothing warns about it (owner, 2026-12-14, important).**
+- The owner expected the translator to keep working after the window closes: "if they play a game and then close
+  the window, the controller still works". It doesn't today.
+  - `MainWindow.closeEvent` → `shutdown_once` → `AppTranslator.shutdown` unplugs the virtual pad.
+  - A game loses its controller mid-play.
+  - The background tracker keeps running, but it only reads.
+- The words say "only while DualHealth is open" (the notice's "Stays on this computer" point, the FAQ, `XBOX_SUB`
+  on the page), but nothing says it at the moment it matters.
+- **Minimum (do first):** closing the window while the translator is on asks first. For example: "Your game will
+  lose the controller. Keep the translator running in the background / Close anyway". Plain words; a test for both
+  answers.
+- **The full fix (recommended):** the background tracker runs the translator after the window closes.
+  - `translator/engine.py` is Qt-free on purpose ("in the app or, later, the background tracker").
+  - The tracker already reads every DualSense report (opened shared) and already undoes HidHide after a crash
+    (`monitor/tracker.py`, §87).
+  - Its needs:
+    - the notice accepted and the translator setting on;
+    - Xbox/PS4 from `notice.kind()`;
+    - rumble and light sent from the tracker, at the same RUMBLE_HZ limit, with `tools/_bt_common`-style care over
+      Bluetooth;
+    - a clean hand-over between window and tracker, so there are never two virtual pads or a gap a game would
+      notice;
+    - stopping when the person turns it off, or quits from the tracker.
+  - Traps: hand-over both ways, a crash in either process, the DualSense dropping while only the tracker runs, and
+    Bluetooth.
+  - Then every text changes from "only while DualHealth is open" to what's true, for example "keeps working after
+    you close the window, until you turn it off": the notice (raise NOTICE_VERSION), the FAQ, the page, the README
+    and LIMITATIONS.
+- Whichever is done, the wording must say clearly, in one place a player sees before playing, what happens to the
+  game's controller when the window closes.
