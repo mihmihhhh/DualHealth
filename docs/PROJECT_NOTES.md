@@ -4550,3 +4550,15 @@ Xbox 360 pad and a DualShock 4. This comes from nefarius/ViGEmClient `include/Vi
 
 **Limits, said on the page.** A virtual PS4 controller has no adaptive triggers and no HD haptics: classic rumble
 only. Anti-cheat is still the person's own choice (§97).
+
+**§98, over Bluetooth (same day, the owner pressing every button).** `tools/ps4_translator_check.py --live --wait`:
+- **PS4:** 16,987 of 16,987 reports reached the virtual pad (679/s on Bluetooth), every field matched, and the
+  delay stayed under 0.02 ms.
+  - A game saw Cross, Circle, Square, Triangle, L1, R1, L2, R2, L3, R3, the D-pad, a touchpad click and touch.
+  - Create, Options and PS weren't seen that run. The Xbox run below shows the DualSense reports all three over
+    Bluetooth, and the mapping is pinned by tests, so most likely they weren't pressed. A short rerun would settle
+    it.
+- **Xbox:** 16,866 reports (675/s). XInput showed 2,118 of the 2,125 distinct states sent; it's sampled, so it can't
+  catch every one. Nothing was made up.
+  - All 15 Xbox buttons came through, Back, Start and Guide included.
+- `--wait` was added because the first run ended before the owner saw "go": the run now starts at the first press.

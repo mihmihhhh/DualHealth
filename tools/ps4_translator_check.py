@@ -9,6 +9,7 @@ real DualSense.
     uv run python tools/ps4_translator_check.py --live --xbox   # the same through a virtual Xbox pad, read back
                                                                 # with XInput like an Xbox game
     --seconds N   how long the live run lasts (press buttons and move the sticks meanwhile)
+    --wait        the live run starts at the first button press (up to WAIT_S), not straight away
 
 Prints PASS / FAIL lines and a RESULT line. The virtual pad is unplugged at the end, whatever happens.
 """
@@ -30,6 +31,26 @@ from dualsense_health.translator.vigem import DS4, VirtualPad
 
 DS4_PID = 0x05C4
 LIVE_S = float(sys.argv[sys.argv.index("--seconds") + 1]) if "--seconds" in sys.argv else 4.0
+WAIT_S = 180.0
+
+
+def wait_for_press(ds) -> bool:
+    """--wait: hold the live run until someone presses a button, so it never ends before they start."""
+    if "--wait" not in sys.argv:
+        return True
+    print("waiting for the first button press...")
+    end = time.time() + WAIT_S
+    while time.time() < end:
+        s = ds.read_state(timeout_ms=50)
+        if s is not None and (int(s.buttons.hat) != 8 or any(
+                getattr(s.buttons, n) for n in ("cross", "circle", "square", "triangle", "l1", "r1", "options",
+                                                "create", "ps", "touchpad", "l3", "r3"))):
+            print("pressed: the run starts now")
+            return True
+    print("FAIL nobody pressed a button")
+    return False
+
+
 PS4_BUTTONS = {"Square": (4, 0x10), "Cross": (4, 0x20), "Circle": (4, 0x40), "Triangle": (4, 0x80), "L1": (5, 0x01),
                "R1": (5, 0x02), "L2": (5, 0x04), "R2": (5, 0x08), "Share": (5, 0x10), "Options": (5, 0x20),
                "L3": (5, 0x40), "R3": (5, 0x80), "PS": (6, 0x01), "Touchpad click": (6, 0x02)}
@@ -98,6 +119,9 @@ def live(pad, h) -> int:
     from dualsense_health.device import DualSense
 
     ds = DualSense.open_first()
+    if not wait_for_press(ds):
+        ds.close()
+        return 1
     sent: dict[int, tuple[float, bytes]] = {}
     delays, mismatches, n = [], 0, 0
     pressed: set[str] = set()
@@ -165,6 +189,10 @@ def live_xbox() -> int:
     slot = (pad.player() or 1) - 1
     print("PASS Windows gave the virtual Xbox pad player", slot + 1)
     ds = DualSense.open_first()
+    if not wait_for_press(ds):
+        ds.close()
+        pad.close()
+        return 1
     wanted, seen, n = set(), set(), 0
     buttons_seen = 0
     st = XINPUT_STATE()
