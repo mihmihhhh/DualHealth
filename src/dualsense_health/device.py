@@ -94,12 +94,46 @@ def discover() -> list[DeviceInfo]:
     return found
 
 
+def is_virtual(hid_path) -> bool:
+    """Windows: is this a virtual controller (ViGEmBus: our own PS4 translator, DS4Windows, DSX…) rather than a
+    real one? A real pad hangs off a USB port or Bluetooth; a virtual one off a ROOT\\ bus node (§98, seen
+    2026-12-14: HID → USB\\VID_054C&PID_05C4 → ROOT\\SYSTEM\\0002). False when unsure, and on other systems."""
+    import sys
+
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    from .translator.hidhide import instance_id
+
+    try:
+        cm = ctypes.WinDLL("cfgmgr32")
+    except OSError:
+        return False
+    dn = wintypes.DWORD(0)
+    if cm.CM_Locate_DevNodeW(ctypes.byref(dn), ctypes.c_wchar_p(instance_id(hid_path)), 0) != 0:
+        return False
+    buf = ctypes.create_unicode_buffer(512)
+    for _ in range(4):  # HID → its bus device → that one's parent → …
+        parent = wintypes.DWORD(0)
+        if cm.CM_Get_Parent(ctypes.byref(parent), dn, 0) != 0:
+            return False
+        if cm.CM_Get_Device_IDW(parent, buf, len(buf), 0) != 0:
+            return False
+        if buf.value.upper().startswith("ROOT\\"):
+            return True
+        dn = parent
+    return False
+
+
 def other_pads() -> list[tuple[str, str]]:
-    """PS4 / PS3 controllers that are connected: recognised, not supported yet. [(family, name)], no duplicates."""
+    """PS4 / PS3 controllers that are connected: recognised, not supported yet. [(family, name)], no duplicates.
+    Virtual ones (our own PS4 translator among them) don't count: they aren't a controller in someone's hands."""
     seen: list[tuple[str, str]] = []
     for info in hid.enumerate(SONY_VID):
         pad = OTHER_SONY_PADS.get(info["product_id"])
-        if pad and pad not in seen:
+        if pad and pad not in seen and not is_virtual(info.get("path", b"")):
             seen.append(pad)
     return seen
 

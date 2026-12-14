@@ -1,6 +1,6 @@
-"""What a person reads, and agrees to, before the Xbox translator is first switched on (§85). Words and state only;
-the screens are ui/translator_sheet.py and the PS to Xbox page's switch (ui/pages/xbox.py), which opens this notice
-first.
+"""What a person reads, and agrees to, before the translator (Xbox or PS4) is first switched on (§85, §98). Words
+and state only; the screens are ui/translator_sheet.py and the PS to Xbox page's switch (ui/pages/xbox.py), which
+opens this notice first.
 
 Every sentence must stay true (tests/test_translator.py checks the ones code can check).
 """
@@ -14,14 +14,16 @@ from ..i18n import tr
 SETTING = "xbox_translator"  # on/off, off by default
 HIDE_SETTING = "xbox_translator_hide"  # hide the DualSense from games while translating (HidHide)
 HIDE_DEFAULT = False  # opt-in (owner, 2026-12-14): HidHide is an extra you install and then confirm
+KIND_SETTING = "xbox_translator_kind"  # what games see: XBOX (default) or PLAYSTATION (a PS4 controller, §98)
+XBOX, PLAYSTATION = "xbox", "playstation"
 ACCEPTED = "xbox_translator_accepted"  # the NOTICE_VERSION last agreed to (0 = never)
-NOTICE_VERSION = 3  # 2: Steam games don't need it; HidHide is rarely needed (§90). 3: anti-cheat is your
-# own choice; HidHide is turned on from the PS to Xbox page (owner, 2026-12-14)
+NOTICE_VERSION = 4  # 2: Steam games don't need it; HidHide is rarely needed (§90). 3: anti-cheat is your
+# own choice; HidHide is turned on from the PS to Xbox page (owner, 2026-12-14). 4: it can be a PS4 controller (§98)
 
-TITLE = tr("Xbox translator")
-LEAD = tr("Some games only understand Xbox controllers. While this is on, they see your DualSense as an Xbox "
-          "controller, and their rumble comes back to the DualSense. Games started from Steam don't need it: Steam "
-          "Input already does this.")
+TITLE = tr("Controller translator")
+LEAD = tr("Some games don't understand the DualSense. While this is on, they see an Xbox or PS4 controller, and "
+          "their rumble (in PS4 mode, the light-bar colour too) comes back. Steam games don't need it: Steam Input "
+          "does this.")
 POINTS = (
     (tr("You choose what to install"),
      tr("DualHealth never installs drivers. The list below shows what's already on this PC and where to get the "
@@ -30,8 +32,8 @@ POINTS = (
      tr("Not fully tested. Online games with strict anti-cheat may block a virtual controller or flag your account. "
         "Using it with them is up to you.")),
     (tr("If a game shows two controllers"),
-     tr("Most games see only the Xbox one. If one shows both, install HidHide, then turn on \"Hide the DualSense from "
-        "games\" on the PS to Xbox page.")),
+     tr("Most games see only the translated one. If one shows both, install HidHide, then turn on \"Hide the "
+        "DualSense from games\" on the PS to Xbox page.")),
     (tr("Stays on this computer"),
      tr("Nothing is sent anywhere. It runs only while DualHealth is open.")),
 )
@@ -42,8 +44,10 @@ CANCEL = tr("Not now")
 UNSUPPORTED = tr("Windows only: Mac games already understand the DualSense.")
 NO_DRIVER = tr("Needs the ViGEmBus driver, which isn't on this PC. Switch on to see where to get it; DualHealth "
                "doesn't install drivers.")
-READY = tr("Off. Games that only understand Xbox controllers won't see the DualSense.")
+READY = tr("Off. Games that don't understand the DualSense won't see it.")
 RUNNING = tr("On: games see an Xbox controller")  # status() says "(player N)." with a sentence of its own
+RUNNING = tr("On: games see an Xbox controller")  # status() says "(player N)." with a sentence of its own
+RUNNING_PS4 = tr("On: games see a PS4 controller.")
 
 # HidHide is rarely needed (§89–90): only a game that also reads the DualSense shows two controllers. Calm words.
 HIDE_NOT_INSTALLED = tr("If a game shows two controllers, the optional HidHide fixes that.")
@@ -59,7 +63,7 @@ HIDE_BLOCKED_US = tr("HidHide didn't work with DualHealth here, so nothing is hi
 # didn't ask for; a person who never uses the translator never needs either).
 NEEDS_TITLE = tr("What it needs on this PC")
 NEEDS = (
-    ("vigembus", "ViGEmBus", tr("Required: makes the Xbox controller."),
+    ("vigembus", "ViGEmBus", tr("Required: makes the virtual Xbox or PS4 controller."),
      "https://github.com/nefarius/ViGEmBus/releases"),
     ("hidhide", "HidHide", tr("Optional, rarely needed: for games that show two controllers."),
      "https://github.com/nefarius/HidHide/releases"),
@@ -109,7 +113,15 @@ def accept() -> None:
     settings.save(ACCEPTED, NOTICE_VERSION)
 
 
-def status(running: bool = False, player: int | None = None) -> tuple[str, str]:
+def kind(cfg: dict | None = None) -> str:
+    """What games see while the translator is on: XBOX or PLAYSTATION."""
+    from ..monitor import settings
+
+    value = (cfg if cfg is not None else settings.load()).get(KIND_SETTING, XBOX)
+    return value if value in (XBOX, PLAYSTATION) else XBOX
+
+
+def status(running: bool = False, player: int | None = None, kind_: str = XBOX) -> tuple[str, str]:
     """(state, words): state is unsupported | no_driver | ready | running."""
     if sys.platform != "win32":
         return "unsupported", UNSUPPORTED
@@ -118,10 +130,13 @@ def status(running: bool = False, player: int | None = None) -> tuple[str, str]:
     if not driver_installed():
         return "no_driver", NO_DRIVER
     if running:
+        if kind_ == PLAYSTATION:
+            return "running", RUNNING_PS4
         return "running", (tr("On: games see an Xbox controller (player {n}).", n=player) if player
                            else tr("On: games see an Xbox controller."))
     return "ready", READY
 
 
-__all__ = ["ACCEPTED", "NEEDS", "NOTICE_VERSION", "POINTS", "SETTING", "accept", "accepted", "ready",
+__all__ = ["ACCEPTED", "KIND_SETTING", "NEEDS", "NOTICE_VERSION", "PLAYSTATION", "POINTS", "SETTING", "XBOX",
+           "accept", "accepted", "kind", "ready",
            "requirements", "status"]

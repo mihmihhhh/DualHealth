@@ -4491,3 +4491,140 @@ of Xbox to test if all Xbox features are working").**
 - The owner confirmed the theme switch freezes the whole app (sound and animations), which matches the
   240–280 ms restyle above. Handed to the Mac agent: owner_ui_notes_2026-12-14.md, item 11.
 - Remaining UI and wording work on the page also went to the Mac agent (items 9–12 of the same file).
+
+## 98. The PS4 translator: games can see a PS4 controller too (2026-12-14)
+
+The owner asked for a PlayStation translator next to the Xbox one: "PS3, PS4 and PS5". It's a switch on the PS to Xbox
+page: **Games see: Xbox / PS4**. It's off unless the translator is on, and Xbox is the default.
+
+**Why only PS4.** ViGEmBus (the one driver we use, never installed by us) can present exactly two controllers: an
+Xbox 360 pad and a DualShock 4. This comes from nefarius/ViGEmClient `include/ViGEm/Common.h`: `VIGEM_TARGET_TYPE` is
+`Xbox360Wired` or `DualShock4Wired`. It has no PS3 and no PS5 target, and ViGEmBus is retired, so none is coming.
+- A PS5 controller isn't needed anyway: games that support the DualSense read it directly.
+- PC games that know the PS3 controller also know the PS4 one or Xbox.
+- The PS4 mode is for games that know the PS4 controller but not the DualSense, which is common among PS4-era ports.
+
+**How it works.**
+- `translator/ds4.py` maps a ControllerState to ViGEm's `DS4_REPORT_EX`: 63 bytes, a real DS4 USB input report
+  without its ID. The layout comes from the official header above.
+  - The D-pad codes are the DualSense's own (0–7, 8 = none), and the sticks keep their direction (no Y flip, unlike
+    Xbox).
+  - Create maps to Share; Mute and the Edge paddles map to nothing.
+  - Motion is passed through raw: same sensor scale.
+  - The timestamp is converted from 0.33 µs to 5.33 µs units (÷16).
+  - Touch y is scaled 1080 → 943.
+  - Battery level, with the cable bit on USB.
+  - A report counter keeps games seeing new reports.
+- `vigem.VirtualPad(kind=DS4)` plugs it in, using `vigem_target_ds4_update_ex_ptr`.
+  - The bundled ViGEmClient.dll is an older build, without `ds4_await_output_report`, so a game's output comes
+    through the classic `vigem_target_ds4_register_notification` callback (large, small, DS4_LIGHTBAR_COLOR by value).
+    The same keep-alive rule as §86 applies on unplug.
+- The engine sends the game's rumble *and light-bar colour* to the DualSense, both rate-limited (RUMBLE_HZ) from the
+  window thread.
+  - When the translator stops, the person's own colour comes back, or the app's normal `DEFAULT_LIGHTBAR` if there
+    was none.
+  - A bug caught while writing its test: the game's first colour must never be remembered as "ours" (`_light_taken`).
+- Switching Xbox ↔ PS4 while on unplugs one virtual pad and plugs in the other. It's a single listener, never two
+  pads.
+- **Our own virtual pad isn't "another controller".** It shows up as a real-looking 054C:05C4 "Wireless Controller",
+  so without care, a dropped DualSense would make the app say "a PS4 controller is connected".
+  - `device.is_virtual(path)` walks the Windows device tree (cfgmgr32). A virtual pad's bus node sits on `ROOT\…`
+    (seen: HID → USB\VID_054C&PID_05C4 → ROOT\SYSTEM\0002); a real one sits on a USB port or Bluetooth.
+  - `other_pads()` skips virtual pads, so DS4Windows and DSX ones don't count either.
+  - Checked live: the owner's DualSense counts as real, the virtual DS4 as virtual.
+
+**Checked on the owner's PC** (tools/ps4_translator_check.py, normal user, nothing sent to the real DualSense):
+- Windows sees the virtual "Wireless Controller".
+- Made-up states read back through HID like a game would: every button, the D-pad, sticks, triggers, motion and two
+  fingers. All matched.
+- Acting as a game, an output report 0x05 sent rumble 220/40 and light bar 255/64/0, and both came back.
+- `--live`: the real DualSense at 250 reports/s for 4 s. 1,001 of 1,001 reached the virtual pad, with sticks and
+  motion matching every time. The translator adds well under a millisecond.
+- Unplugged cleanly every time, including after a killed process: ViGEm removes the pad when its handle closes.
+- One tool bug found on the way: hidapi's `read(64, 0)` means *wait forever*. The live loop now reads non-blocking.
+
+**Not done yet.**
+- A real PS4-only game test.
+- The games check still only advises about Xbox.
+- The page's PS4 view: the Mac agent draws a PS4 pad and does the wording and spacing (owner_ui_notes item 13).
+
+**Limits, said on the page.** A virtual PS4 controller has no adaptive triggers and no HD haptics: classic rumble
+only. Anti-cheat is still the person's own choice (§97).
+
+**§98, over Bluetooth (same day, the owner pressing every button).** `tools/ps4_translator_check.py --live --wait`:
+- **PS4:** 16,987 of 16,987 reports reached the virtual pad (679/s on Bluetooth), every field matched, and the
+  delay stayed under 0.02 ms.
+  - A game saw Cross, Circle, Square, Triangle, L1, R1, L2, R2, L3, R3, the D-pad, a touchpad click and touch.
+  - Create, Options and PS weren't in that run's list, though the owner says they pressed them. Checked:
+    - a step-by-step count (read from the DualSense → in the PS4 report → seen by a game) had all three at every
+      step (Create 822/822/901, Options 638/638/698, PS 488/488/540; the game's count is higher because the
+      virtual pad repeats reports);
+    - a 15 s rerun listed Share, Options and PS (10,199 of 10,199 reports, 0 mismatches).
+    So the translator and the check are both fine. Those first presses most likely fell outside that run's 25 s
+    window.
+- **Xbox:** 16,866 reports (675/s). XInput showed 2,118 of the 2,125 distinct states sent; it's sampled, so it can't
+  catch every one. Nothing was made up.
+  - All 15 Xbox buttons came through, Back, Start and Guide included.
+- `--wait` was added because the first run ended before the owner saw "go": the run now starts at the first press.
+
+**§98, traps (owner: "an entire new mode", so it gets the Xbox traps and more).**
+tests/test_ps4_translator_traps.py runs on fakes only: no driver, no HidHide, no controller.
+- **The report.**
+  - Our bytes are read back through ViGEm's own `DS4_REPORT_EX`, rebuilt field for field from the header with
+    `_pack_ = 1`.
+  - The header's DS4_BUTTONS values match ours.
+  - All 16,384 button combinations, each with a D-pad direction: exactly the pressed bits, nothing else.
+  - A garbage D-pad value means none; every stick and trigger value fits, including out-of-range ones; touch,
+    motion, battery, timestamp and counter extremes never overflow.
+- **The engine.**
+  - A game cycling light-bar colours every millisecond is sent at most RUMBLE_HZ a second, and the last colour wins.
+  - Light and rumble never go out from the driver's thread, and are ignored after stop.
+  - A crashing light handler doesn't block stopping.
+  - Five threads racing feed, light, rumble, pump and neutral never break.
+  - A frozen controller lets go in time with a PS4 neutral report.
+  - Start/stop 100 times leaves nothing plugged in.
+  - **A switch racing the reader thread never sends a report to the wrong kind of pad**: reports now follow the
+    pad's own `kind`, not the engine's.
+- **The driver binding** (fake ViGEmClient):
+  - every failure while plugging in a PS4 pad frees everything;
+  - a PS4 pad takes whole 63-byte reports only (**new guard**: a short one would leave the last report's buttons
+    held) and refuses an Xbox report;
+  - crashing handlers never reach the driver, and the callback hands over rumble, then colour;
+  - the §86 unplug order is kept for PS4 too;
+  - a slow first plug is retried with a new PS4 target;
+  - the Mac still starts with the PS4 parts.
+- **In the app** (fake hub, the real Cloak over a fake HidHide):
+  - the notice is needed first, and it never runs on the simulator;
+  - at start it resumes in PS4 mode, and a disconnect gives a PS4 neutral report;
+  - **50 flips while on leave one pad, one listener, and the person's own light-bar colour;**
+  - an unknown kind in the settings file means Xbox;
+  - HidHide keeps the DualSense hidden across a switch and shows it again after, and never hides our own virtual
+    pad;
+  - closing the app in PS4 mode unplugs, stops rumble, gives the light back and shows the DualSense.
+- **`is_virtual`** over scripted Windows device trees:
+  - true for our pad (as seen on the PC);
+  - false for a DualSense on USB or on Bluetooth, for the tree's top node, for a ROOT bus deeper than we look, and
+    when Windows can't say;
+  - a dropped DualSense with our PS4 pad still plugged in means "looking", not "PS4 controller connected".
+- **Found by the traps and fixed:** if switching to PS4 can't plug its pad in (four virtual slots in use), the
+  translator ends off with plain words. Switching back to Xbox now brings it back on, because the person never
+  turned it off.
+- **The traps bite:** four deliberate breaks (no size guard, virtual pads counted, the light memory bug back, no
+  recovery after a failed switch) were each caught by the matching trap.
+
+**§98, what the app says it is.** The owner asked to re-read the app's description now that it is also a controller
+adapter.
+- Welcome (WELCOME_VERSION 3, so everyone sees it once): on Windows the lead adds "It can also let games that don't
+  know the DualSense use it, as an Xbox or PS4 controller."
+- The notice (NOTICE_VERSION 4, so people agree again):
+  - titled "Controller translator", and its lead covers both modes;
+  - ViGEmBus "makes the virtual Xbox or PS4 controller";
+  - "the translated one" instead of "the Xbox one".
+- FAQ "Using the translator (Xbox or PS4)":
+  - it said "Settings ▸ Xbox translator", out of date since the page move;
+  - it said "switch it off before playing" anti-cheat games, against the owner's "your own choice". Both fixed.
+- Also updated: the README lead, the pyproject description, THIRD_PARTY_NOTICES, and LIMITATIONS (its translator
+  entry still said "no screen yet" and "HidHide not done"). It now has a "can't be a PS3 or PS5" entry.
+- Wording traps:
+  - no user-facing text promises a PS3 or PS5 controller;
+  - the notice covers both modes.

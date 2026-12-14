@@ -92,3 +92,53 @@ Keep the 30 ms delay so the click starts first.
 - Recommended (owner to confirm): **no extra switch.** One plain sentence instead, where people would worry (the welcome
   screen, and Settings ▸ Track in the background), for example: "DualHealth only reads your controller. Your
   games, Steam Input and other tools keep working as usual."
+
+**13. PS4 mode on the PS to Xbox page (new, §98).**
+- The translator now has a "Games see: Xbox / PS4" choice (`XboxPage.kind_row`, two pills, `_show_kind`).
+- In PS4 mode:
+  - the switch's title becomes "PS4 translator";
+  - the Xbox pad drawing and its count hide;
+  - a plain line ("A PS4 controller: games see your own buttons") shows instead.
+- Yours:
+  - draw a PS4 pad for that side, so people can test every input in PS4 mode too (the report is
+    `translator/ds4.py`; `ds4.unpack()` gives the fields);
+  - the page is now taller than an 820 px window, so the last two facts need room;
+  - there's a 2–4 px sideways shift between the two modes;
+  - the page's name: "PS to Xbox" no longer covers it all. Maybe "Translator"? Owner to decide.
+- Tests pinning the behaviour: tests/test_xbox_page.py (the last two) and tests/test_ps4_translator.py.
+
+**14. A crash in `theme.apply` (found 2026-12-14, existed before the PS4 work).**
+- Running `tests/test_explore_flows_help_settings.py` then `tests/test_intro.py` in one pytest process crashes Python
+  ("Windows fatal exception: access violation") inside `ui/theme.py` line 237, `apply`, called from test_intro.
+- Each file passes on its own. The same crash happens on commit 2bd5bbf, before the PS4 work.
+- Probably a widget from an earlier test's window is restyled after it's gone. It's worth a look together with the
+  theme-switch freeze (item 11), since both go through `apply`.
+- (13, continued) The texts you lay out changed for PS4 mode:
+  - the notice is now titled **"Controller translator"** (NOTICE_VERSION 4) and its lead covers both modes;
+  - the welcome lead has a translator sentence on Windows (WELCOME_VERSION 3);
+  - the FAQ entry is "Using the translator (Xbox or PS4)".
+  Check that they still fit the sheets at the smallest window.
+
+**15. History needs 6 px of scrolling at 1280 wide** (`tests/test_fix_history_settings_ui.py::
+test_history_fits_without_scrolling_at_1280`). It already failed on commit 2bd5bbf, before the PS4 work, probably
+after the latest History or Known issues layout changes.
+
+**16. A Mac download (new README, 2026-12-14).**
+- The README now has a one-click Windows download: the latest GitHub Release's `DualHealth-setup.exe`, published by
+  CI on a version tag.
+- For the Mac it says "a Mac download is on its way" and points to docs/DEVELOPMENT.md (run from source) until then.
+- Yours when you get to packaging:
+  - a `DualHealth.app` in a `.dmg`, built from the Mac, ideally signed and notarised;
+  - a matching "Download for Mac" button. `docs/assets/download-windows-*.svg` is the pattern: one for each GitHub
+    theme.
+- `tools/readme_shots.py` re-takes the README pictures after your UI pass (it needs a real screen, and supports the
+  Mac too).
+- DualHealth Lite (no 3D view) will want its own download button next to these, later.
+
+**17. The very last step: `docs/FINAL_PRESENTATION_PASS.md`.**
+After all of the above (and DualHealth Lite), work through that checklist, so the GitHub page matches the finished
+app. That covers:
+- re-taking the pictures (`tools/readme_shots.py`, `tools/social_preview.py`);
+- checking every README claim against the finished UI, and rewording or explaining anything that changed;
+- the Mac and Lite download buttons;
+- the merge to main (the landing page), and the first release.

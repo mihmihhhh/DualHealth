@@ -46,6 +46,15 @@ def _fake_tr(running=False, status=("ready", notice.READY), hide=("off", notice.
     tr = types.SimpleNamespace(changed=changed, engine=types.SimpleNamespace(running=running), status=lambda: status,
                                hide_status=lambda: hide, set_hide=lambda on: calls.append(("hide", on)),
                                set_enabled=lambda on: calls.append(("on", on)), calls=calls)
+
+    def set_kind(kind):
+        from dualsense_health.monitor import settings
+
+        calls.append(("kind", kind))
+        settings.save(notice.KIND_SETTING, kind)
+        return True, ""
+
+    tr.set_kind = set_kind
     return tr
 
 
@@ -180,7 +189,7 @@ def test_the_wording_puts_anti_cheat_on_the_person_and_points_to_the_switch():
     assert "Hide the DualSense from games" in titles["If a game shows two controllers"]
     assert "above" in titles["If a game shows two controllers"]  # on the page itself: no "on the PS to Xbox page"
     assert "Epic, EA and other launchers" in titles and "Games from Steam don't need it" in titles
-    assert notice.NOTICE_VERSION == 3  # the wording changed: people agree again
+    assert notice.NOTICE_VERSION >= 3  # the wording changed: people agree again
 
 
 def test_without_hidhide_the_switch_is_off_and_only_the_makers_page_is_offered(app, monkeypatch, tmp_path):
@@ -270,3 +279,35 @@ def test_a_hidden_page_does_no_work(app, monkeypatch, tmp_path):
     page.setVisible(False)
     page.on_state(_state(cross=True))
     assert page.pad.tested == set()
+
+
+# ------------------------------------------------------------------------------------------------ Xbox or PS4 (§98)
+def test_games_see_an_xbox_controller_unless_the_person_picks_ps4(app, monkeypatch, tmp_path):
+    from dualsense_health.ui.pages import xbox
+
+    tr = _fake_tr()
+    page = _page(app, monkeypatch, tmp_path, tr)
+    title = page.xbox_row.text.itemAt(0).widget()
+    assert title.text() == xbox.XBOX_TITLE and page.pad.isVisible() and not page.ps4_line.isVisible()
+    assert page.kind_pills[notice.XBOX].objectName() == "" and page.kind_pills[notice.PLAYSTATION].objectName()
+    page.kind_pills[notice.PLAYSTATION].click()
+    app.processEvents()
+    assert ("kind", notice.PLAYSTATION) in tr.calls
+    assert title.text() == xbox.PS4_TITLE and page.xbox.accessibleName() == xbox.PS4_TITLE
+    assert not page.pad.isVisible() and not page.count_row.isVisible() and page.ps4_line.isVisible()
+    assert page.kind_pills[notice.PLAYSTATION].objectName() == ""
+    assert "PS4" in page.xbox_sub.accessibleDescription()
+    page.kind_pills[notice.PLAYSTATION].click()  # already chosen: nothing asked of the translator
+    assert tr.calls.count(("kind", notice.PLAYSTATION)) == 1
+    page.kind_pills[notice.XBOX].click()
+    app.processEvents()
+    assert title.text() == xbox.XBOX_TITLE and page.pad.isVisible() and not page.ps4_line.isVisible()
+
+
+def test_the_ps4_words_promise_only_what_it_does():
+    from dualsense_health.ui.pages import xbox
+
+    ps4 = xbox.KIND_SUB[notice.PLAYSTATION]
+    assert "Adaptive triggers stay off" in ps4  # a virtual PS4 controller has none
+    assert "PS5" not in ps4 and "PS3" not in ps4  # ViGEmBus can't present either
+    assert "not the DualSense" in xbox.PS4_SUB

@@ -5,7 +5,8 @@ reads the DualSense would see two controllers). The screens (ui/translator_sheet
 
     win.translator.set_enabled(True)    # after notice.accept(); returns (ok, plain words)
     win.translator.set_enabled(False)
-    win.translator.set_hide(True)       # hiding on/off (on by default; no switch in the UI yet, kept for one)
+    win.translator.set_hide(True)       # hiding on/off (off by default; the page asks first)
+    win.translator.set_kind("playstation")  # what games see: "xbox" or "playstation" (a PS4 controller, §98)
     win.translator.status()             # (state, words) for the switch's line
     win.translator.hide_status()        # (state, words) for the hiding part of the switch's line
     win.translator.changed              # Signal: refresh the switches
@@ -17,12 +18,14 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from ..diagnostics.lights import DEFAULT_LIGHTBAR
 from ..i18n import tr
 from . import hidhide, notice
 from .engine import Translator
 from .vigem import VigemError
 
 PUMP_MS = 15  # stale check + rumble (the engine limits rumble to RUMBLE_HZ)
+LIGHT_BACK = DEFAULT_LIGHTBAR  # after a PS4 game coloured the light bar and nothing of ours was set
 
 
 class AppTranslator(QObject):
@@ -40,7 +43,10 @@ class AppTranslator(QObject):
         self._not_attached = not_attached or ((lambda _ids: []) if fake else hidhide.not_attached)
         self._can_still_see = can_still_see or ((lambda: True) if fake else hidhide.can_still_see)
         self.hide_pending: list[str] = []  # hidden in HidHide's list, but HidHide isn't on the device yet
-        self.engine = Translator(send_rumble=self._apply_rumble, pad_factory=pad_factory)
+        self.engine = Translator(send_rumble=self._apply_rumble, pad_factory=pad_factory, kind=self._engine_kind(),
+                                 send_light=self._apply_light)
+        self._light_before: tuple[int, int, int] | None = None  # our own light-bar colour, given back on stop
+        self._light_taken = False  # a game's colour is on the light bar (so _light_before is meaningful)
         self._listening = False
         self._timer = QTimer(self)
         self._timer.setInterval(PUMP_MS)
@@ -66,6 +72,8 @@ class AppTranslator(QObject):
                 return self._fail(tr("Not on a simulated controller."))
             if not notice.accepted():
                 return self._fail(tr("Read and accept the notice first."))
+            if not self.engine.running:
+                self.engine.kind = self._engine_kind()
             try:
                 self.engine.start()
             except VigemError as exc:
@@ -81,7 +89,27 @@ class AppTranslator(QObject):
         if save:
             settings.save(notice.SETTING, bool(on))
         self.changed.emit()
-        return True, notice.status(self.engine.running, self.engine.player())[1]
+        return True, self.status()[1]
+
+    def set_kind(self, kind: str) -> tuple[bool, str]:
+        """Xbox or PlayStation. While on, the virtual pad is swapped: the old one unplugged, the new one plugged in."""
+        from ..monitor import settings
+
+        if kind not in (notice.XBOX, notice.PLAYSTATION):
+            return False, tr("Unknown controller.")
+        settings.save(notice.KIND_SETTING, kind)
+        # on, or meant to be on but the last switch couldn't plug its pad in (the person never turned it off)
+        meant_on = self.engine.running or bool(self.error and settings.load().get(notice.SETTING))
+        if not meant_on:
+            self.engine.kind = self._engine_kind()
+            self.changed.emit()
+            return True, self.status()[1]
+        self._stop()
+        return self.set_enabled(True, save=False)
+
+    @staticmethod
+    def _engine_kind() -> str:
+        return "ds4" if notice.kind() == notice.PLAYSTATION else "x360"
 
     def set_hide(self, on: bool) -> None:
         from ..monitor import settings
@@ -111,7 +139,8 @@ class AppTranslator(QObject):
     def status(self) -> tuple[str, str]:
         if self.error:
             return "error", self.error
-        return notice.status(self.engine.running, self.engine.player())
+        kind = notice.PLAYSTATION if self.engine.kind == "ds4" else notice.XBOX
+        return notice.status(self.engine.running, self.engine.player(), kind)
 
     def shutdown(self) -> None:
         """App closing: unplug the virtual pad, stop the game's rumble."""
@@ -200,6 +229,19 @@ class AppTranslator(QObject):
     def _on_disconnected(self, _reason: str) -> None:
         self.engine.neutral()  # nothing held down in the game while the DualSense is gone
         self.changed.emit()
+
+    def _apply_light(self, colour: tuple[int, int, int] | None) -> None:
+        """A PS4 game's light-bar colour on the DualSense; None gives our own colour back (translator stopped)."""
+        if getattr(self.hub, "ds", None) is None:
+            return
+        if colour is None:
+            if self._light_taken:
+                back, self._light_before, self._light_taken = self._light_before, None, False
+                self.hub.send(self.hub.output.with_(lightbar=back or LIGHT_BACK))
+            return
+        if not self._light_taken:  # the first colour from the game: remember ours (only then, never the game's)
+            self._light_before, self._light_taken = self.hub.output.lightbar, True
+        self.hub.send(self.hub.output.with_(lightbar=colour))
 
     def _apply_rumble(self, large: int, small: int) -> None:
         if getattr(self.hub, "ds", None) is not None:

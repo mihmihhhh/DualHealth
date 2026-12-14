@@ -7,8 +7,8 @@ Every sentence here must stay TRUE. Checked 2026-12-14 against the code:
 - data lives in the data folder (storage/paths.py) and the logs in its logs/ folder;
 - the controller is changed permanently only by "Keep permanently", asked first, over the USB cable;
 - tracking at login only through the Settings switch (off by default);
-- no drivers installed and Windows settings never changed (the Xbox translator uses ViGEmBus only if it's already
-  there, after its own notice: translator/notice.py).
+- no drivers installed and Windows settings never changed (the translator, Xbox or PS4, uses ViGEmBus only if it's
+  already there, after its own notice: translator/notice.py).
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ NOT_AFFILIATED = tr("DualSense and PlayStation are trademarks of Sony Interactiv
                     "independent project, not affiliated with or endorsed by Sony.")
 
 # Raise when the promises change: everyone sees the notice again once.
-WELCOME_VERSION = 2
+WELCOME_VERSION = 3  # 3: the translator can also be a PS4 controller (§98)
 SETTING = "welcome_seen"  # the WELCOME_VERSION last acknowledged (0 = never)
 
 
@@ -39,14 +39,17 @@ class Point:
 
 WELCOME_TITLE = tr("Welcome to DualHealth")
 WELCOME_LEAD = tr("A health check for your DualSense: it tests, calibrates and keeps a record of how it's doing.")
+if sys.platform == "win32":
+    WELCOME_LEAD = tr("A health check for your DualSense: it tests, calibrates and keeps a record of how it's doing."
+                      " It can also let games that don't know the DualSense use it, as an Xbox or PS4 controller.")
 WELCOME_POINTS = (
     Point(tr("Stays on this computer"),
           tr("Your history, calibrations and settings are saved here only. Nothing is sent anywhere: no account, no "
              "analytics, no ads.")),
     Point(tr("Changes only what you ask for"),
           tr("Tests and calibrations are temporary until you choose Keep, and a permanent save only happens over the "
-             "USB cable. Background tracking and the Xbox translator are off until you switch them on. The "
-             "translator is optional and needs drivers you install yourself.")),
+             "USB cable. Background tracking and the translator are off until you switch them on. The translator is "
+             "optional and needs drivers you install yourself.")),
     Point(tr("Not made by Sony"),
           tr("An independent app that talks to the controller over the same connection games use.")),
 )
