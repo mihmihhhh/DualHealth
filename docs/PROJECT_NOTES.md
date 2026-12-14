@@ -4758,3 +4758,26 @@ conclusion line): tighter head spacing and row padding. `test_history_fits_witho
 lines) were removed; the glossaries have the new terms (Compatibility, light bar, translator, light cues, Share).
 **Fit audit** (`tools/i18n_audit.py`): 12 languages × 1280 × 820 and 900 × 600, plus History with data; new views: the
 Compatibility page's states (with its scroll range), the close-window question (both variants), and the cue menus.
+
+## 100. DualHealth Lite (owner, 2026-12-15): the same app without the 3D controller
+
+"For people who just want our features and not the aesthetics. Since we remove the 3D aspect, Lite doesn't need the
+Overview at all." One codebase, two build flavours; for Mac and Windows. The full story is `docs/RELEASE_LITE.md`.
+
+- **One switch:** `dualsense_health/edition.py` (`lite()`): a frozen build reads the `edition.txt` its spec wrote, from source
+  `DSH_EDITION=lite`. Nothing else decides.
+- **Pages:** no Overview; Lite opens on **Sticks** and gets a **Checkup** page (the Overview's chips, Checkup and Internals
+  only, without the hero; the same `DashboardPage`, `make_hero()` gives it `ui/lite_hero.py`'s stand-in, which also keeps the
+  "remembered light-bar colour comes back on connect" behaviour that lived in the hero). Ctrl+1.., L1/R1, the page menu,
+  Help's questions and the smoke test follow `main_window.PAGES`.
+- **Lights:** the light-bar row was already on Sound & light; **Lights ▸ Player lights / Mute light** are new there (both
+  editions); `PLAYER_PATTERNS` moved to `lights/palette.py`.
+- **No web engine:** Lite never imports `ui/widgets/hero3d.py`, `ui/view3d/widget.py` or QtWebEngine
+  (`tests/test_lite_ui.py` imports the whole app with them unimportable and runs the pages and the intro).
+- **Builds:** the Mac spec and `build.sh --lite`, the Windows spec / `.iss` (`/DLite=1`) / `build.ps1 -Lite`, CI on a tag
+  (both flavours on one release). The Mac spec is now tracked: `*.spec` in `.gitignore` had hidden it, so
+  `packaging/macos/DualHealth.spec` was never committed on mac-packaging.
+- **Side by side:** shared data folder, tracker, login entry and window lock; `autostart.repair` leaves an entry that points
+  at the other edition's program; see RELEASE_LITE.md for what the uninstallers do.
+- **Measured (Mac):** `.app` 384 → 105 MB, `.dmg` 115 → 32 MB, running memory 943 → 221 MB.
+
