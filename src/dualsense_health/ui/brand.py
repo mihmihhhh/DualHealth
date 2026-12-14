@@ -54,6 +54,7 @@ class BrandMark(QWidget):
     def __init__(self, parent: QWidget | None = None, size: float = 17) -> None:
         super().__init__(parent)
         self.size_ = size
+        self._lite = edition.lite()  # asked once: paintEvent must not read the edition marker on every repaint
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setToolTip(APP_NAME)
         self.setAccessibleName(APP_NAME)
@@ -69,7 +70,7 @@ class BrandMark(QWidget):
 
     def _lite_width(self) -> int:
         """Room for the "LITE" tag (0 in the full edition)."""
-        if not edition.lite():
+        if not self._lite:
             return 0
         return 7 + QFontMetrics(lite_font(self.size_)).horizontalAdvance("LITE")
 

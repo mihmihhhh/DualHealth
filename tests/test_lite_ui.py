@@ -1,5 +1,5 @@
-"""DualHealth Lite, the window: no Overview, the first page, shortcuts, the chips, the Checkup, the light pickers, the name,
-and that none of it needs QtWebEngine.
+"""DualHealth Lite, the window: no Overview, the first page, shortcuts, the chips, the Checkup, the light pickers, the
+name, and that none of it needs QtWebEngine.
 
 The page list is fixed when `ui.main_window` is imported, so each scenario runs in a fresh interpreter with
 DSH_EDITION=lite and the web engine made unimportable (a None entry in sys.modules makes `import` raise). The scripts
@@ -177,8 +177,8 @@ qs = [q for q, _a in faq.QA]
 out["faq_overview"] = any("Overview" in q or "Overview" in (a or "") for q, a in faq.QA)
 out["faq_has_checkup_q"] = "What does the Checkup page show?" in qs
 
-out["web_engine_loaded"] = sorted(n for n, m in sys.modules.items()
-                                  if m is not None and (n.startswith("PySide6.QtWebEngine") or n == "PySide6.QtWebChannel"))
+out["web_engine_loaded"] = sorted(n for n, m in sys.modules.items() if m is not None
+                                  and (n.startswith("PySide6.QtWebEngine") or n == "PySide6.QtWebChannel"))
 out["viewer_loaded"] = [n for n in ("dualsense_health.ui.view3d.widget", "dualsense_health.ui.widgets.hero3d")
                         if n in sys.modules]
 d.close()
@@ -216,7 +216,8 @@ out["intro_gone_at"] = gone_at
 out["chrome_in"] = bool(w._chrome_in)
 out["opacity_effects_left"] = sum(1 for x in w._bloom_targets if x.graphicsEffect() is not None)
 out["page"] = w.current_page_name()
-out["web_engine_loaded"] = sorted(n for n, m in sys.modules.items() if m is not None and n.startswith("PySide6.QtWebEngine"))
+out["web_engine_loaded"] = sorted(n for n, m in sys.modules.items()
+                                  if m is not None and n.startswith("PySide6.QtWebEngine"))
 w.close()
 print(json.dumps(out))
 '''
