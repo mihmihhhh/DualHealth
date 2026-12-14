@@ -34,6 +34,13 @@ def run(remove_data: bool = False) -> tuple[int, list[str]]:
         done.append("Stopped background tracking." if was else "Background tracking was not running.")
     except Exception as exc:  # noqa: BLE001
         done.append(f"Could not stop background tracking ({type(exc).__name__}).")
+    try:
+        from ..translator import hidhide
+
+        if hidhide.recover_quietly():  # the Xbox translator's hiding, if a crash left it (only DualHealth's entries)
+            done.append("Showed the DualSense to games again (HidHide).")
+    except Exception:  # noqa: BLE001
+        pass
     autostart.disable()  # again, in case the settings file was unreadable
     done.append("Removed the start-at-login entry." if not autostart.is_enabled()
                 else "Could not remove the start-at-login entry.")

@@ -168,6 +168,8 @@ class Tracker:
                     check_at = 0.0
                     self._wake.wait(IDLE_POLL_S)
                     continue
+                if _show_to_games_again():
+                    note("the app had hidden the controller from games and is gone: shown to games again")
             if self.dev is None and not self._open():
                 self._wake.wait(IDLE_POLL_S)  # no controller: sleep, poll rarely (a stop wakes it)
                 continue
@@ -180,6 +182,14 @@ class Tracker:
 
 
 LOG_KEEP = 200  # lines
+
+
+def _show_to_games_again() -> bool:
+    """The Xbox translator hides the DualSense from games (HidHide) while the app runs. If the app crashed, take that
+    back now rather than at its next start (translator/hidhide.py). A file check when there's nothing to do."""
+    from ..translator import hidhide
+
+    return hidhide.recover_quietly()
 
 
 def note(text: str) -> None:

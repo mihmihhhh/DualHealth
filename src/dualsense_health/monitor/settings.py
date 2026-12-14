@@ -12,7 +12,8 @@ DEFAULTS = {"background_tracking": False, "reduced_motion": False, "health_notic
             "sound_volume": 0.5, "music_volume": 0.5,
             "controller_nav": True, "light_cues": False,
             "welcome_seen": 0,  # about.WELCOME_VERSION last seen
-            "xbox_translator": False, "xbox_translator_accepted": 0}  # volumes: 50 % = the design level (§46)
+            "xbox_translator": False, "xbox_translator_accepted": 0,  # volumes: 50 % = the design level (§46)
+            "xbox_translator_hide": True}  # hide the DualSense from games while translating (HidHide)
 
 
 def is_scratch() -> bool:
