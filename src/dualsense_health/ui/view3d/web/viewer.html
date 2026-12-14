@@ -14,13 +14,27 @@
 <title>DualSense 3D</title>
 <style>
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
-  canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; cursor: grab; }
-  canvas:active { cursor: grabbing; }
+  #gl { position: fixed; inset: 0; display: block; width: 100%; height: 100%; outline: none; touch-action: none;
+        cursor: grab; transition: opacity var(--reveal, 1.4s) cubic-bezier(0.22, 0.7, 0.2, 1); }
+  #gl:active { cursor: grabbing; }
+  /* the opening: the controller is invisible until the app says "reveal", then it eases in (main.js "reveal") */
+  html.pre #gl { opacity: 0; }
 
-  /* model credit (CC BY 4.0): quiet, bottom-right */
+  /* The page paints its OWN background (the app's stage colour + the wave lines, js/bg.js): the view sits under
+     the app's UI in the window's stacking order, and the layer under a web view is opaque. */
+  html { background: var(--bg, #000); }
+  /* the wave lines: two pre-drawn layers, centred behind the controller; js/bg.js slides them with compositor animations */
+  #bg { position: fixed; left: 0; top: 0; width: 100%; overflow: hidden; pointer-events: none; opacity: 0;
+        transition: opacity 2.2s ease; }
+  #bg.on { opacity: 1; }
+  #bg .bgl { position: absolute; left: 0; top: 0; will-change: transform; }
+  /* leaving the Overview: the controller fades away first (main.js "away"), then the app hides the view */
+  html.away #gl { opacity: 0; }
+
+  /* model credit (CC BY 4.0): quiet, bottom-left */
   #credit { --fg: rgba(235, 238, 245, 0.42); --fg-hi: rgba(235, 238, 245, 0.85); --bg: rgba(18, 20, 26, 0.92);
             --bd: rgba(255, 255, 255, 0.08); --link: rgba(170, 190, 255, 0.9);
-            position: fixed; right: 12px; bottom: 10px; display: flex; align-items: center; gap: 8px;
+            position: fixed; left: 14px; bottom: 14px; display: flex; align-items: center; gap: 8px;
             font: 11px/1.35 -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif; color: var(--fg);
             user-select: none; -webkit-user-select: none; pointer-events: none; }
   :root[data-theme="light"] #credit { --fg: rgba(30, 34, 44, 0.45); --fg-hi: rgba(20, 24, 32, 0.85);
@@ -34,7 +48,7 @@
   .credit-line { display: none; }
   #credit[data-mode="line"] .credit-line { display: inline; }
   #credit[data-mode="line"] .credit-btn, #credit[data-mode="hidden"] { display: none; }
-  .credit-pop { pointer-events: auto; position: absolute; right: 0; bottom: 26px; width: 330px; padding: 10px 12px;
+  .credit-pop { pointer-events: auto; position: absolute; left: 0; bottom: 26px; width: 330px; padding: 10px 12px;
                 border-radius: 10px; background: var(--bg); border: 1px solid var(--bd); color: var(--fg-hi);
                 box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28); user-select: text; -webkit-user-select: text;
                 opacity: 0; transform: translateY(4px); visibility: hidden;
@@ -50,10 +64,13 @@
 <script type="importmap">
 { "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
 </script>
+<script>if (new URLSearchParams(location.search).get("reveal") === "1") document.documentElement.classList.add("pre");</script>
 <script src="qwebchannel.js"></script>
 </head>
 <body>
+<div id="bg"></div>
 <div id="credit" data-mode="button"></div>
+
 <script type="module" src="./js/main.js"></script>
 </body>
 </html>

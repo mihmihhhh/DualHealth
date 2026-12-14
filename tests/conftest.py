@@ -8,6 +8,8 @@ os.environ.setdefault("DSH_SILENT", "1")  # tests never play sounds on the compu
 # never a real window: a test that creates the QApplication before importing the simulator driver got the real
 # desktop platform, where an inactive window ignores focus moves (a test-order failure, 2026-12-13)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# the Overview keeps its 2D orbit: no web engine per test window (tests/test_overview_hero.py fakes the 3D view)
+os.environ.setdefault("DSH_NO_3D", "1")
 # and never read or write the owner's real data folder (settings, theme, history), even a test that forgets to
 os.environ.setdefault("DSH_DATA_DIR", tempfile.mkdtemp(prefix="dsh-tests-"))
 

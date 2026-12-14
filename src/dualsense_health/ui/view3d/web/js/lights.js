@@ -12,7 +12,9 @@
 //  3. four small tint lights (lightbar ×2, player-LED row, mute) so the light bleeds onto the touchpad edges and the
 //     nearby plastic. They always exist (intensity 0 when off), so switching lights never recompiles a shader;
 //  4. `<light>_glow` meshes from the model, when present, replace the billboards of that light (additive, soft rim).
-// Colour changes cross-fade over FADE_S; the mute pulse is a slow sine. Levels (v5, §32.9): LIGHT_STRENGTH / GLOW_GAIN.
+// Colour changes cross-fade over FADE_S; the mute pulse is a slow sine. A payload with light_anim (a light profile
+// evaluated per frame in Python, lights/profiles.py, §32.18) is applied AS-IS: no cross-fade, so a blink stays a
+// blink and a breathe follows the profile's own curve; the frame rate is then the sender's (static = 0 fps). Levels (v5, §32.9): LIGHT_STRENGTH / GLOW_GAIN.
 import * as THREE from "three";
 
 export const FX_LAYER = 1; // sprites/overlays: drawn by the main camera, skipped by the contact-shadow pass
@@ -38,14 +40,21 @@ export const GLOW_GAIN = { lightbar: 0.4, led: 0.42, mute: 0.05 };
 // visible start or stop), and the emission scales with p^2.2 (linear light), so the tone-mapped strip reads as one
 // long ambient gradient instead of ending on a 15 % floor (v5: sRGB ~42 % at the very end = the owner's "cut").
 // The top-edge onset keeps the v4 box-a shape (dark until top_dark_mm before the corner, full top_full_mm before).
-export const LIGHTBAR_FADE = { gamma: 2.2, tailStartAfterCorner: 0.12, tailEnd: 1.0, topDarkMm: 9.0, topFullMm: 1.5 };
+// v7 (§32.12, owner: "a longer line of light"): on the real photos (16/18-12/11) the strip is at >= 85 % of its
+// plateau over 0.82-0.97 of the visible strip (corner -> bottom end) and dies out at the very end. So the side leg
+// stays at full brightness to tailFrom = 0.85 of its length and the smoothstep tail spans the last 15 % (~3.8 mm):
+// 85 % at 0.88, half at 0.91, 0 exactly at the strip's end (v6: the tail spanned the whole leg, half at ~0.4).
+// v8 (§32.13, owner: "a harsh cut"): the emission reaches 0 BEFORE the end (tailEnd 0.98 of the strip's u, ~1.1 mm
+// short of it) so the last millimetre is the bare slot and the halo carries the light past the end; full to ~0.86 of
+// the leg (u 0.938), >= 80 % at 0.88, half-way at ~0.91 (v7's ~92 % line of light kept).
+export const LIGHTBAR_FADE = { gamma: 1.6, tailFrom: 0.9, tailEnd: 0.98, topDarkMm: 9.0, topFullMm: 1.5 };
 export function lightbarFadeParams(node) {
   const uv = node?.userData?.uv || {}, fd = node?.userData?.fade || {};
   const uc = Number.isFinite(uv.u_corner) ? uv.u_corner : Number.isFinite(fd.u_corner) ? fd.u_corner : 0.562;
   const L = Number.isFinite(uv.length_mm) ? uv.length_mm : 57.5;
   const F = LIGHTBAR_FADE;
   return [uc - (fd.top_dark_mm ?? F.topDarkMm) / L, uc - (fd.top_full_mm ?? F.topFullMm) / L,
-          Math.min(uc + F.tailStartAfterCorner, 0.9), F.tailEnd];
+          uc + F.tailFrom * (F.tailEnd - uc), F.tailEnd];
 }
 const _ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 // JS twin of DS_FADE_GLSL (tests + diagnostics): linear multiplier at u
@@ -62,18 +71,293 @@ float dsFadeP(float u) {
 }
 float dsFade(float u) { return pow(dsFadeP(u), ${LIGHTBAR_FADE.gamma.toFixed(2)}); }
 `;
-// the strip: its emissiveMap (the v2-v5 baked fade) only provides the UV varying; the fade is dsFade(u)
+// the strip: its emissiveMap (the v2-v5 baked fade) only provides the UV varying; the fade is dsFade(u). Where it
+// is lit, the diffuser's pale plastic gives way to its light (x (1 - 0.85 x fade x level)): the strip reads as
+// saturated light all along the fade instead of turning grey once the light drops under the plastic's own shade.
+const _stripMats = new WeakMap(); // material -> hook (a clone copies userData, never onBeforeCompile)
+export const STRIP_DIM = 0.85;
 function fadeStripMaterial(mat, params) {
-  if (!mat || mat.userData.dsFade) return;
-  mat.userData.dsFade = { value: new THREE.Vector4(...params) };
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uDsFade = mat.userData.dsFade;
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\n${DS_FADE_GLSL}`)
+  if (!mat || _stripMats.get(mat) === mat.onBeforeCompile) return false;
+  const u = { value: new THREE.Vector4(...params) };
+  const hook = (sh) => {
+    sh.uniforms.uDsFade = u;
+    sh.uniforms.uDsSlot = SLOT_U.uDsSlot;
+    sh.uniforms.uDsSlotRM = SLOT_U.uDsSlotRM;
+    sh.uniforms.uDsSlotEnd = SLOT_U.uDsSlotEnd;
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\n${DS_FADE_GLSL}${DS_SLOT_GLSL}`)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+  float dsEndK = 0.0;
+#ifdef USE_EMISSIVEMAP
+  dsEndK = dsSlotEnd(vEmissiveMapUv.x);
+#endif
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(uDsSlot.rgb, uDsSlotEnd.rgb * vDsEnd.rgb, dsEndK), uDsSlot.w); // v8: unlit, the strip IS the slot (SlotLink)
+#ifdef USE_EMISSIVEMAP
+  diffuseColor.rgb *= 1.0 - ${STRIP_DIM.toFixed(2)} * dsFade(vEmissiveMapUv.x) * clamp(max(emissive.r, max(emissive.g, emissive.b)), 0.0, 1.0);
+#endif`)
       .replace("#include <emissivemap_fragment>",
-               "#ifdef USE_EMISSIVEMAP\n  totalEmissiveRadiance *= dsFade(vEmissiveMapUv.x);\n#endif");
+               "#ifdef USE_EMISSIVEMAP\n  totalEmissiveRadiance *= dsFade(vEmissiveMapUv.x);\n#endif")
+      .replace("#include <roughnessmap_fragment>",
+               "#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, mix(uDsSlotRM.x, uDsSlotEnd.w * vDsEnd.w, dsEndK), uDsSlot.w);")
+      .replace("#include <metalnessmap_fragment>",
+               "#include <metalnessmap_fragment>\n  metalnessFactor = mix(metalnessFactor, uDsSlotRM.y, uDsSlot.w);")
+      .replace("#include <aomap_fragment>", `#include <aomap_fragment>
+  reflectedLight.indirectDiffuse *= mix(1.0, uDsSlotRM.z, uDsSlot.w);
+  reflectedLight.indirectSpecular *= mix(1.0, uDsSlotRM.z, uDsSlot.w);`);
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec4 dsEnd;\nvarying vec4 vDsEnd;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vDsEnd = dsEnd;");
   };
-  mat.customProgramCacheKey = () => "dsFade6";
+  mat.onBeforeCompile = hook;
+  mat.customProgramCacheKey = () => "dsFade8g";
+  mat.userData.dsFade = u;
+  _stripMats.set(mat, hook);
   mat.needsUpdate = true;
+  return true;
+}
+// v8 (§32.13): the slot's response at the strip's lower end (base_core_1011 texels within 1.5 mm of its last 10 %:
+// sRGB #32333E, roughness 0.47, metal 0, normal map flat to 0.3 deg). white.json's lightbar_diffuser = the same.
+export const SLOT_TONE = { color: "#32333E", roughness: 0.47, metalness: 0 };
+// the strip's normals follow the slot BAND it was cut from (§32.13, s16e). Probe (work/s16c/p_nb.js): along the leg
+// (u < 0.7) no slot vertex lies within 20 deg of the strip's normal (its sides are the slot floor, a wall and the
+// shell: other faces); the band exists only past the strip's end, where the seam's slot normals differ from the
+// strip's own by 2-8 deg. So: (1) SEAM = strip verts within SLOT_NRM.seam of a slot vertex whose normal is within
+// SLOT_NRM.cos (15 deg) of the strip's own; their mean rotation own -> slot is applied along the WHOLE leg, ramped
+// smoothly over u legFrom..legTo (a ~3 deg turn over ~50 mm: no visible bend); (2) the band itself turns 10-17 deg
+// away from the strip's end plane in its first 3 mm and its boundary verts are smoothed with the floor (p_band.js): a
+// lighter patch 0.7-3 mm past the end (35 vs 23/255, studio macro; not texture, not FX: p_tex2.js, NOFX pass).
+// Ramping the strip's end normals toward that zone made it darker (e4), so the end keeps the exact residual and the
+// MATERIAL ramps instead (SlotLink end texels = the band's boundary row, SLOT_NRM.zone; uDsSlotEnd over SLOT_END_U).
+// (v8a used every slot vertex, s16c cos 0.8 = 37 deg: both let the floor/walls tilt the end by up to 34 deg and the
+// end read darker than the band past it, owner: "a harsh cut".)
+export const SLOT_NRM = { k: 6, full: 1.0e-3, reach: 3.5e-3, soft: 5e-5, zone: 1.0e-3, seam: 0.3e-3, legFrom: 0.0, legTo: 0.9, cosSeam: 0.866, cos: 0.966 };
+export const SLOT_TEX_MM = [0.4, 3.0];
+export function matchSlot(model, node) {
+  const core = model.getObjectByName("body_core_black");
+  if (!core) return null;
+  const strips = meshes(node).filter((m) => !/glow/i.test(m.name) && !m.userData.glowMesh && m.geometry.attributes.normal);
+  const src = [];
+  core.traverse((o) => { if (o.isMesh && o.material && o.material.name === "base_core_1011") src.push(o); });
+  if (!strips.length || !src.length) return null;
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  for (const m of strips) box.expandByObject(m);
+  box.expandByScalar(SLOT_NRM.reach + 1e-3);
+  const P = [], N = [], UV = [];
+  const v = new THREE.Vector3(), n = new THREE.Vector3(), nw = new THREE.Vector3();
+  for (const o of src) {
+    const g = o.geometry, pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+    if (!nor) continue;
+    const nm = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      if (!box.containsPoint(v)) continue;
+      P.push(v.x, v.y, v.z);
+      n.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
+      N.push(n.x, n.y, n.z);
+      UV.push(uv ? uv.getX(i) : NaN, uv ? uv.getY(i) : NaN);
+    }
+  }
+  const nc = P.length / 3;
+  let matched = 0, total = 0, seamN = 0, legDeg = 0; const ends = [];
+  const texUv = [], zoneUv = []; // band texels for the strip's unlit tone: leg (SLOT_TEX_MM) and end (zone)
+  const best = new Float64Array(SLOT_NRM.k), bi = new Int32Array(SLOT_NRM.k);
+  const knn = (p, nrm) => { // k nearest same-surface slot verts (world)
+    best.fill(Infinity); bi.fill(-1);
+    for (let j = 0; j < nc; j++) {
+      const dx = P[3 * j] - p.x, dy = P[3 * j + 1] - p.y, dz = P[3 * j + 2] - p.z, d = dx * dx + dy * dy + dz * dz;
+      // a slot vertex ON the strip's vertex (<= 0.05 mm) is the band's own boundary split normal: up to 16 deg off the
+      // strip's (Blender smoothed it with the floor), and the band shades with it, so the end must take it (30 deg cap)
+      const cmin = d <= 2.5e-9 ? SLOT_NRM.cosSeam : SLOT_NRM.cos;
+      if (N[3 * j] * nrm.x + N[3 * j + 1] * nrm.y + N[3 * j + 2] * nrm.z < cmin) continue;
+      if (d >= best[SLOT_NRM.k - 1]) continue;
+      let k = SLOT_NRM.k - 1;
+      while (k > 0 && best[k - 1] > d) { best[k] = best[k - 1]; bi[k] = bi[k - 1]; k--; }
+      best[k] = d; bi[k] = j;
+    }
+    if (bi[0] < 0) return null;
+    const t = new THREE.Vector3();
+    for (let k = 0; k < SLOT_NRM.k && bi[k] >= 0; k++) {
+      const w = 1 / (best[k] + SLOT_NRM.soft * SLOT_NRM.soft);
+      t.x += w * N[3 * bi[k]]; t.y += w * N[3 * bi[k] + 1]; t.z += w * N[3 * bi[k] + 2];
+    }
+    return { t: t.normalize(), d0: Math.sqrt(best[0]) };
+  };
+  for (const m of strips) {
+    const g = m.geometry, pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+    const nmS = new THREE.Matrix3().getNormalMatrix(m.matrixWorld);
+    const toLocal = new THREE.Matrix3().getNormalMatrix(new THREE.Matrix4().copy(m.matrixWorld).invert());
+    const W = [], NW = [], hits = [], seamP = [], seamNr = new THREE.Vector3();
+    // (1) the seam's mean rotation (world), from the strip's own normals to the band's
+    const dq = new THREE.Vector4(); const q = new THREE.Quaternion();
+    for (let i = 0; i < pos.count; i++) {
+      W.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld));
+      NW.push(new THREE.Vector3().fromBufferAttribute(nor, i).applyMatrix3(nmS).normalize());
+      const h = knn(W[i], NW[i]); hits.push(h);
+      if (h && h.d0 < SLOT_NRM.seam) {
+        q.setFromUnitVectors(NW[i], h.t); // (w >= 0: every turn < 180 deg, so the sum is a fair mean)
+        dq.x += q.x; dq.y += q.y; dq.z += q.z; dq.w += q.w; seamN++; seamP.push(W[i]); seamNr.add(h.t);
+      }
+    }
+    // the band's texels for SlotLink: same-surface slot verts SLOT_NRM.texMm (0.4-3 mm) past the seam. The seam's own
+    // row is a lighter, rougher edge line (sRGB 62 / rough G 153 vs the band's ~48 / ~117, p_tex.js): averaging it in
+    // made the strip rougher (0.536 vs ~0.46) and it lost the band's sheen (macro: L 10.8 vs 13.9).
+    seamNr.normalize();
+    const zone = zoneUv; // texels of the band's boundary row (<= SLOT_NRM.zone past the seam): the strip's END tone
+    for (let j = 0; j < nc && seamP.length; j++) {
+      if (N[3 * j] * seamNr.x + N[3 * j + 1] * seamNr.y + N[3 * j + 2] * seamNr.z < SLOT_NRM.cosSeam) continue;
+      v.set(P[3 * j], P[3 * j + 1], P[3 * j + 2]);
+      let d = Infinity; for (const e of seamP) d = Math.min(d, e.distanceTo(v));
+      if (d <= SLOT_NRM.zone) zone.push(UV[2 * j], UV[2 * j + 1]);
+      if (d >= SLOT_TEX_MM[0] * 1e-3 && d <= SLOT_TEX_MM[1] * 1e-3) texUv.push(UV[2 * j], UV[2 * j + 1]);
+    }
+    const Q = new THREE.Quaternion(dq.x, dq.y, dq.z, dq.w || 1).normalize();
+    legDeg = THREE.MathUtils.radToDeg(2 * Math.acos(Math.min(1, Math.abs(Q.w))));
+    const out = new Float32Array(nor.array.length), I = new THREE.Quaternion();
+    for (let i = 0; i < pos.count; i++) {
+      total++;
+      const u = uv ? uv.getX(i) : 1;
+      nw.copy(NW[i]).applyQuaternion(I.clone().slerp(Q, _ss(SLOT_NRM.legFrom, SLOT_NRM.legTo, u)));
+      // (2) the exact residual at the end (same-surface slot verts; a coincident one is the band's boundary normal)
+      const h = hits[i];
+      const a = h ? 1 - _ss(SLOT_NRM.full, SLOT_NRM.reach, h.d0) : 0;
+      if (a > 0) { nw.lerp(h.t, a).normalize(); matched++; }
+      n.copy(nw).applyMatrix3(toLocal).normalize();
+      out[3 * i] = n.x; out[3 * i + 1] = n.y; out[3 * i + 2] = n.z;
+    }
+    g.setAttribute("normal", new THREE.BufferAttribute(out, 3));
+    if (g.attributes.tangent) g.deleteAttribute("tangent");
+    if (uv) { const e = endTexels(W, NW, uv, src); if (e) { g.userData.dsEnd = e; ends.push(g); } }
+    if (!g.attributes.dsEnd) g.setAttribute("dsEnd", new THREE.BufferAttribute(new Float32Array(4 * pos.count).fill(1), 4));
+  }
+  return { matched, verts: total, slotVerts: nc, texUv, texUvEnd: zoneUv, core: src[0], seam: seamN, legDeg: +legDeg.toFixed(2), ends };
+}
+// v8 (§32.13): the strip's UNLIT response follows the slot's LIVE material (any colourway, any texture): base colour
+// = the core's colour x the mean of its own texels under the strip's seam (sRGB -> linear), roughness / metalness =
+// factor x the ORM texels (G / B), AO = the core's aoMap there. Uniforms, read in the strip's shader (fadeStripMaterial),
+// so the colourway's own ease of the strip's colour (lightbar_diffuser) can never fight it. The texel means are cached
+// per texture; SLOT_TONE (session 16's read of the same texels) is the fallback when a texture can't be read.
+// v8 (s16g): the band past the end is NOT one tone. The core's texture has a lighter, rougher region there (albedo
+// sRGB 62 / rough G 153 vs the band proper 47 / 115, p_texpath.js), 0.5-4 mm long on the centre line and absent
+// 0.6 mm to one side: the "lighter patch" (diag.py: without textures the band is uniform, 181 vs 185; no light,
+// env, AO or clearcoat toggle moves it). So the strip's END samples the core's texels just past it, PER LATERAL
+// position (END_TEX: rays at END_TEX.mm past the end, END_TEX.n lanes across the strip), into a per-vertex
+// attribute dsEnd (linear albedo, roughness texel; x the core's live colour / roughness in uDsSlotEnd), ramped in over
+// SLOT_END_U: a gradient along the last stretch, continuous with whatever the band shows at the end.
+export const SLOT_END_U = [0.95, 1.0]; // u over which the strip's tone ramps from the band (leg) to the texels past its end
+export const END_TEX = { mm: [0.6, 1.2, 1.8], n: 9, uMin: 0.85 };
+function endTexels(W, NW, uv, src) {
+  const nb = 80, acc = Array.from({ length: nb }, () => [new THREE.Vector3(), new THREE.Vector3(), 0]);
+  for (let i = 0; i < W.length; i++) { const a = acc[Math.min(nb - 1, Math.floor(uv.getX(i) * nb))]; a[0].add(W[i]); a[1].add(NW[i]); a[2]++; }
+  const pts = acc.filter((a) => a[2]).map((a) => ({ p: a[0].divideScalar(a[2]), n: a[1].normalize() }));
+  if (pts.length < 8) return null;
+  const E = pts[pts.length - 1], d = E.p.clone().sub(pts[pts.length - 6].p).normalize();
+  const side = d.clone().cross(E.n).normalize();
+  let lo = Infinity, hi = -Infinity; const lat = new Float32Array(W.length).fill(NaN);
+  for (let i = 0; i < W.length; i++) if (uv.getX(i) >= END_TEX.uMin) { lat[i] = W[i].clone().sub(E.p).dot(side); lo = Math.min(lo, lat[i]); hi = Math.max(hi, lat[i]); }
+  if (!(hi > lo)) return null;
+  const ray = new THREE.Raycaster(), lanes = [];
+  for (let k = 0; k < END_TEX.n; k++) { const l = lo + ((k + 0.5) / END_TEX.n) * (hi - lo), uvs = [];
+    for (const mm of END_TEX.mm) { const q = E.p.clone().addScaledVector(d, mm * 1e-3).addScaledVector(side, l);
+      ray.set(q.addScaledVector(E.n, 2e-3), E.n.clone().negate()); ray.near = 0; ray.far = 5e-3;
+      const h = ray.intersectObjects(src, false)[0]; if (h && h.uv) uvs.push(h.uv.x, h.uv.y); }
+    lanes.push(uvs); }
+  const idx = new Int16Array(W.length).fill(-1);
+  for (let i = 0; i < W.length; i++) if (Number.isFinite(lat[i])) idx[i] = Math.min(END_TEX.n - 1, Math.max(0, Math.floor(((lat[i] - lo) / (hi - lo)) * END_TEX.n)));
+  return { idx, lanes, hits: lanes.reduce((s, x) => s + x.length / 2, 0) };
+}
+const _texData = new Map(); // texture uuid -> { w, h, px } | null
+function texelsAt(tex, uvs) { // mean raw texel (0..1) over a uv list, or null
+  if (!_texData.has(tex.uuid)) { let r = null; try { const img = tex.image, w = img && (img.width || img.naturalWidth), h = img && (img.height || img.naturalHeight);
+    if (w && h) { const cv = document.createElement("canvas"); cv.width = w; cv.height = h; const cx = cv.getContext("2d", { willReadFrequently: true }); cx.drawImage(img, 0, 0); r = { w, h, px: cx.getImageData(0, 0, w, h).data }; } } catch (e) { r = null; }
+    _texData.set(tex.uuid, r); }
+  const D = _texData.get(tex.uuid); if (!D || !uvs.length) return null;
+  const acc = [0, 0, 0]; let nn = 0; const q = new THREE.Vector2();
+  for (let i = 0; i < uvs.length; i += 2) { q.set(uvs[i], uvs[i + 1]); tex.transformUv(q);
+    const x = Math.min(D.w - 1, Math.max(0, Math.floor(q.x * D.w))), y = Math.min(D.h - 1, Math.max(0, Math.floor(q.y * D.h))); // (transformUv applies flipY)
+    const o = 4 * (y * D.w + x); acc[0] += D.px[o]; acc[1] += D.px[o + 1]; acc[2] += D.px[o + 2]; nn++; }
+  return nn ? acc.map((c) => c / nn / 255) : null;
+}
+const DS_SLOT_GLSL = `
+uniform vec4 uDsSlot;   // rgb: the slot's linear albedo, w: 1 = follow the slot
+uniform vec3 uDsSlotRM; // roughness, metalness, AO
+uniform vec4 uDsSlotEnd;   // the strip's end: the core's live colour (rgb) / roughness (w) factors, x vDsEnd texels
+varying vec4 vDsEnd;       // per vertex: linear albedo + roughness texel of the band just past the end (endTexels)
+float dsSlotEnd(float u) { return smoothstep(${SLOT_END_U[0].toFixed(3)}, ${SLOT_END_U[1].toFixed(3)}, u); }
+`;
+const SLOT_U = { uDsSlot: { value: new THREE.Vector4(0, 0, 0, 0) }, uDsSlotRM: { value: new THREE.Vector3(1, 0, 1) },
+                 uDsSlotEnd: { value: new THREE.Vector4(0, 0, 0, 1) } };
+const _texMeans = new Map(); // texture uuid + uv set -> [r, g, b] in 0..1 (raw texel values) | null
+function texelMean(tex, uvs, key) {
+  const id = `${tex.uuid}|${key}`;
+  if (_texMeans.has(id)) return _texMeans.get(id);
+  let res = null;
+  try {
+    const img = tex.image, w = img && (img.width || img.naturalWidth), h = img && (img.height || img.naturalHeight);
+    if (w && h && uvs.length) {
+      const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+      const cx = cv.getContext("2d", { willReadFrequently: true });
+      cx.drawImage(img, 0, 0);
+      const px = cx.getImageData(0, 0, w, h).data, acc = [0, 0, 0];
+      let nn = 0;
+      for (let i = 0; i < uvs.length; i += 2) {
+        if (!Number.isFinite(uvs[i])) continue;
+        const uv = new THREE.Vector2(uvs[i], uvs[i + 1]);
+        tex.transformUv(uv); // wrap/repeat + flipY exactly as the GPU samples it
+        const x = Math.min(w - 1, Math.max(0, Math.floor(uv.x * w)));
+        const y = Math.min(h - 1, Math.max(0, Math.floor((tex.flipY ? 1 - uv.y : uv.y) * h)));
+        const o = 4 * (y * w + x);
+        acc[0] += px[o]; acc[1] += px[o + 1]; acc[2] += px[o + 2]; nn++;
+      }
+      if (nn) res = acc.map((c) => c / nn / 255);
+    }
+  } catch (e) { res = null; }
+  _texMeans.set(id, res);
+  return res;
+}
+const _toLin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+const _toSrgb = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+export class SlotLink {
+  constructor(core, texUv) { this.core = core; this.uvs = texUv; this.uvsEnd = []; this.ends = []; this.key = `${texUv.length}`; this.info = {}; }
+  update() {
+    const m = this.core && this.core.material;
+    if (!m || !m.isMeshStandardMaterial) return; // (a debug/ID pass may swap in a basic material: keep the last values)
+    const U = SLOT_U.uDsSlot.value, RM = SLOT_U.uDsSlotRM.value;
+    let alb = m.map ? texelMean(m.map, this.uvs, this.key) : [1, 1, 1];
+    if (m.map && !alb) { const c = new THREE.Color().setStyle(SLOT_TONE.color, THREE.SRGBColorSpace); alb = null; U.set(c.r * m.color.r, c.g * m.color.g, c.b * m.color.b, 1); }
+    else {
+      const lin = m.map && m.map.colorSpace === THREE.SRGBColorSpace ? alb.map(_toLin) : alb;
+      U.set(m.color.r * lin[0], m.color.g * lin[1], m.color.b * lin[2], 1);
+    }
+    const rmap = m.roughnessMap ? texelMean(m.roughnessMap, this.uvs, this.key) : null;
+    const mmap = m.metalnessMap ? texelMean(m.metalnessMap, this.uvs, this.key) : null;
+    const ao = m.aoMap ? texelMean(m.aoMap, this.uvs, this.key) : null;
+    RM.set(m.roughness * (m.roughnessMap ? (rmap ? rmap[1] : SLOT_TONE.roughness) : 1),
+           m.metalness * (m.metalnessMap ? (mmap ? mmap[2] : SLOT_TONE.metalness) : 1),
+           ao ? 1 + (m.aoMapIntensity ?? 1) * (ao[0] - 1) : 1);
+    // the strip's END: the band's boundary row (lighter, rougher than the band: sRGB ~55 / rough G ~136, p_tex2.js)
+    const E = SLOT_U.uDsSlotEnd.value, ke = `${this.uvsEnd.length}e`;
+    const ae = m.map && this.uvsEnd.length ? texelMean(m.map, this.uvsEnd, ke) : null;
+    const re = m.roughnessMap && this.uvsEnd.length ? texelMean(m.roughnessMap, this.uvsEnd, ke) : null;
+    // uDsSlotEnd = the core's live colour / roughness FACTORS; the texels are per vertex (dsEnd, endTexels)
+    const srgb = m.map && m.map.colorSpace === THREE.SRGBColorSpace;
+    const fb = [...(ae ? (srgb ? ae.map(_toLin) : ae) : (m.map ? [U.x / (m.color.r || 1), U.y / (m.color.g || 1), U.z / (m.color.b || 1)] : [1, 1, 1])),
+                m.roughnessMap ? (re ? re[1] : RM.x / (m.roughness || 1)) : 1];
+    E.set(m.color.r, m.color.g, m.color.b, m.roughness);
+    const lanesOut = [];
+    for (const g of this.ends) {
+      const e = g.userData.dsEnd, at = g.attributes.dsEnd; if (!e || !at) continue;
+      const L = e.lanes.map((uvs) => { const a = m.map ? texelsAt(m.map, uvs) : [1, 1, 1], r = m.roughnessMap ? texelsAt(m.roughnessMap, uvs) : [1, 1, 1];
+        return a && r ? [...(m.map && srgb ? a.map(_toLin) : a), r[1]] : fb; });
+      lanesOut.push(L.map((x) => Math.round(255 * (m.map && srgb ? _toSrgb(x[0]) : x[0]))).join("/"));
+      for (let i = 0; i < at.count; i++) { const v = e.idx[i] >= 0 ? L[e.idx[i]] : fb; at.setXYZW(i, v[0], v[1], v[2], v[3]); }
+      at.needsUpdate = true;
+    }
+    const ec = [fb[0] * E.x, fb[1] * E.y, fb[2] * E.z, fb[3] * E.w];
+    this.info = { albedo: U.toArray().slice(0, 3).map((x) => +x.toFixed(4)), rough: +RM.x.toFixed(3),
+                  endAlbedo: ec.slice(0, 3).map((x) => +x.toFixed(4)), endRough: +ec[3].toFixed(3), endLanes: lanesOut,
+                  metal: +RM.y.toFixed(3), ao: +RM.z.toFixed(3), texels: this.uvs.length / 2,
+                  read: !!(alb || !m.map), clearcoat: m.clearcoat ?? 0 };
+  }
 }
 // (the mute halo also kept the pill's red channel over 1 where they overlap: red clipped, green kept rising, and the
 // amber read yellow. Pill ~0.8 + a faint halo keeps every channel under 1.)
@@ -86,6 +370,9 @@ const PILL = { mute: { lo: 0.62, from: 0.55 }, led: { lo: 0.28, from: 0.15 } };
 // player LEDs: pattern changes fade over LED_FADE_S, interpolated in a perceptual (gamma 2) space so a turn-off
 // doesn't drop to "nearly dark" in the first third of the fade and then linger (it read as a pop)
 const LED_FADE_S = 0.22;
+// player-LED brightness levels (payload player_brightness 0 low / 1 medium / 2 high): linear emission scale.
+// Our estimate of the controller's three settings; NOT measured on a real controller yet (§32.18).
+export const LED_LEVELS = [0.18, 0.45, 1.0];
 const PLAYER_TINT = 0.0022; // the row's white bleed onto the touchpad lip (0.006 lit a blob on the pad's face)
 
 let _glowTex = null, _ringTex = null;
@@ -382,7 +669,13 @@ class Light {
     this.perceptual = perceptual;
     this._c = new THREE.Color();
   }
-  set(color /* linear THREE.Color, 0..1 */) {
+  set(color /* linear THREE.Color, 0..1 */, instant = false) {
+    if (instant) { // animation stream: this frame IS the light (any fade still running is dropped)
+      if (color.equals(this.target) && this.fade >= 1) return;
+      this.cur.copy(color); this.from.copy(color); this.target.copy(color);
+      this.fade = 1; this.dirty = true;
+      return;
+    }
     if (color.equals(this.target)) return;
     this.from.copy(this.cur);
     this.target.copy(color);
@@ -400,7 +693,8 @@ class Light {
       moving = true;
     }
     const k = this.pulse ? 0.12 + 0.88 * (0.5 - 0.5 * Math.cos((2 * Math.PI * t) / MUTE_PULSE_S)) : 1;
-    if (moving || this.pulse || k !== this.k || this._themeK !== themeK) this.apply(k, themeK);
+    if (moving || this.dirty || this.pulse || k !== this.k || this._themeK !== themeK) this.apply(k, themeK);
+    this.dirty = false;
     return moving;
   }
   apply(k = this.k, themeK = this._themeK ?? 1) {
@@ -455,58 +749,253 @@ void main() {
   gl_FragColor.a = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
 }`;
 
-// v6 lightbar halo (§32.11): no baked COLOR_0. Per fragment from the halo's own UVs (u along = the strip's u,
-// v across: the strip lies at v ~0.25-0.5, 0 = touchpad-side edge, 1 = outer edge): a soft plateau over the strip,
-// gaussian tails (short on the outer side: the halo never reaches Create/Options), exactly 0 at the halo's border,
-// times the SAME dsFade(u) as the strip. The vertices are pulled ~0.3 mm toward the camera: where the conformal
-// shell dipped under the surface, the depth test cut hard, triangle-shaped holes in it (the "squares").
-const LB_GLOW_VS = `
-uniform float uCorner; uniform float uPull;
-varying vec2 vUv2; varying float vFacing; varying float vCornerK;
+// v6 lightbar halo (§32.11): the light the strips leave on the REAL surfaces around them. v2-v5 drew it on
+// `lightbar_*_glow`, a floating shell (32 x 15 quads, 1.2 mm steps, 0.25 mm off the surface) with the falloff in
+// COLOR_0: Gouraud blocks, and every quad that dipped under a convex surface or hung over a gap was depth-clipped
+// along its triangle edges: the owner's "small squares", and a hard end.
+// Now: the triangles of the slot's own surfaces (core, touchpad, shells; never a button) that lie within reach of a
+// lit stretch of strip are drawn a second time, on top of themselves (same vertices, depth-tested, a hair of
+// polygon offset), by one small additive shader. Per fragment, each strip is a LINE LIGHT along its centreline (a
+// polyline from the strip's own UVs: v5 and v6 models alike): per segment a gaussian across (a plateau over the
+// strip's half width) times the exact integral of a gaussian along it (erf) - a sum of smooth terms, so no seam at
+// the corner, no blocks, no cut where the patch ends (the light is < 0.1/255 there). Each segment carries the SAME
+// fade as the strip's emission (dsFade), so strip and halo fade out together. Computed in linear light, written
+// like the v5 glows (One/One, alpha = brightest channel; GLOW_GAIN.lightbar keeps its v5 meaning). The base
+// materials are never touched (colourways, ink and the highlight keep theirs), and only the fragments near the
+// strips pay for it.
+// shape: plateau half width, gaussian sigma across, sigma along (mm); awayFloor: share kept by surfaces turned away
+export const LB_HALO = { points: 33, halfWidthMm: 0.9, sigmaMm: 1.0, alongSigmaMm: 1.6, reachMm: 4.0, awayFloor: 0.2,
+                         gainK: 1.0 };
+const LB_HALO_RECEIVERS = /^(body_core_black|body_shell_white|back_shell|touchpad)$/;
+const LB_HALO_VS = `
+varying vec3 vW; varying vec3 vN;
 void main() {
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  vec3 n = normalize(normalMatrix * normal);
-  vFacing = abs(dot(n, normalize(-mv.xyz)));
-  vUv2 = uv;
-  vCornerK = uCorner > 0.0 ? 1.0 - smoothstep(uCorner - 0.1, uCorner, uv.x) : 0.0;
-  mv.xyz += normalize(-mv.xyz) * uPull;
-  gl_Position = projectionMatrix * mv;
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vW = wp.xyz;
+  vN = normalize(mat3(modelMatrix) * normal);
+  gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
-const LB_GLOW_FS = `
-uniform vec3 uColor; uniform float uGain; uniform vec4 uAcross;
-varying vec2 vUv2; varying float vFacing; varying float vCornerK;
-${DS_FADE_GLSL}
+const LB_HALO_FS = `
+#define DS_LB_N ${LB_HALO.points}
+uniform vec4 dsLbPts[${2 * LB_HALO.points}];   // world xyz + the strip's fade at that point (dsFade, linear)
+uniform vec3 dsLbCol[2];                         // live colour x gain per strip (0 = off: skipped)
+uniform vec4 dsLbShape;                          // halfWidth, 1/sigma across, 1/sigma along, away floor (metres)
+varying vec3 vW; varying vec3 vN;
+float dsErf(float x) { // Abramowitz-Stegun 7.1.27 (|err| < 5e-4), odd
+  float a = abs(x);
+  float t = 1.0 + a * (0.278393 + a * (0.230389 + a * (0.000972 + a * 0.078108)));
+  float r = 1.0 - 1.0 / (t * t * t * t);
+  return x < 0.0 ? -r : r;
+}
 void main() {
-  float v = vUv2.y;
-  // uAcross: x = strip's touchpad-side edge (v), y = its outer edge, z = sigma inside, w = sigma outside (in v)
-  float din = max(0.0, uAcross.x - v) / uAcross.z, dout = max(0.0, v - uAcross.y) / uAcross.w;
-  float a = exp(-din * din) * exp(-dout * dout);
-  a *= smoothstep(0.0, 0.08, v) * (1.0 - smoothstep(0.72, 0.9, v));      // 0 at the halo's border, never a cut
-  // along the TOP edge the touchpad-side half would lie on the pad's face as specks (v4 box a): keep the outer spill
-  a *= mix(1.0, 0.15, vCornerK * (1.0 - smoothstep(0.35, 0.6, v)));
-  float k = a * dsFade(vUv2.x) * mix(0.45, 1.0, smoothstep(0.05, 0.55, vFacing));
-  if (k < 1.0 / 2048.0) discard;
-  vec3 c = uColor * k * uGain;
-  gl_FragColor = vec4(c, 1.0);
+  vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0);
+  vec3 sum = vec3(0.0);
+  for (int s = 0; s < 2; s++) {
+    if (dsLbCol[s].r + dsLbCol[s].g + dsLbCol[s].b <= 0.0) continue;
+    float acc = 0.0;
+    for (int i = 0; i < DS_LB_N - 1; i++) {
+      vec4 a = dsLbPts[s * DS_LB_N + i], b = dsLbPts[s * DS_LB_N + i + 1];
+      float f = 0.5 * (a.w + b.w);
+      if (f <= 1e-4) continue;
+      vec3 ab = b.xyz - a.xyz;
+      float L = max(length(ab), 1e-6);
+      if (length(vW - 0.5 * (a.xyz + b.xyz)) > 0.5 * L + ${(LB_HALO.reachMm / 1000).toFixed(5)}) continue; // out of reach
+      vec3 dir = ab / L;
+      float t = dot(vW - a.xyz, dir);
+      vec3 p = a.xyz + dir * clamp(t, 0.0, L);
+      float dp = length(vW - (a.xyz + dir * t));
+      float x = max(0.0, dp - dsLbShape.x) * dsLbShape.y;
+      float across = exp(-x * x);
+      // along: the share of a unit gaussian (sigma along) that falls on this segment, seen from here
+      float along = 0.5 * (dsErf((L - t) * dsLbShape.z) - dsErf(-t * dsLbShape.z));
+      // surfaces turned away from the strip (the far side of a wall, the underside of the lip) keep the floor;
+      // within the strip's half width every surface gets it all (no direction there)
+      vec3 toS = p - vW;
+      float dl = length(toS);
+      float face = dot(n, toS / max(dl, 1e-7));
+      float k = mix(1.0, mix(dsLbShape.w, 1.0, smoothstep(-0.6, 0.5, face)), smoothstep(0.0, dsLbShape.x * 1.5, dl));
+      acc += f * across * along * k;
+    }
+    sum += dsLbCol[s] * acc;
+  }
+  gl_FragColor = vec4(sum, 1.0);
   #include <colorspace_fragment>
   gl_FragColor.a = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
 }`;
-export const LB_HALO = { across: [0.26, 0.5, 0.11, 0.075], pullMm: 0.3 };
+// centreline of a strip in its node's local space: vertices across the middle of the strip (v 0.25-0.75) binned by u,
+// resampled to n points evenly in u and lightly smoothed (the halo's sigma smooths the rest)
+export function stripCentreline(node, n = LB_HALO.points, nb = 48) {
+  const acc = Array.from({ length: nb }, () => ({ p: new THREE.Vector3(), u: 0, c: 0 }));
+  node.updateWorldMatrix(true, true);
+  const inv = new THREE.Matrix4().copy(node.matrixWorld).invert(), m = new THREE.Matrix4(), v = new THREE.Vector3();
+  node.traverse((o) => {
+    if (!o.isMesh || !o.geometry.attributes.uv) return;
+    m.multiplyMatrices(inv, o.matrixWorld);
+    const P = o.geometry.attributes.position, U = o.geometry.attributes.uv;
+    for (let i = 0; i < P.count; i++) {
+      const u = U.getX(i), vv = U.getY(i);
+      if (vv < 0.25 || vv > 0.75 || u < 0 || u > 1) continue;
+      const k = Math.min(nb - 1, Math.floor(u * nb));
+      acc[k].p.add(v.fromBufferAttribute(P, i).applyMatrix4(m)); acc[k].u += u; acc[k].c++;
+    }
+  });
+  const bins = acc.filter((a) => a.c).map((a) => ({ p: a.p.divideScalar(a.c), u: a.u / a.c }));
+  if (bins.length < 3) return null;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const u = bins[0].u + (bins[bins.length - 1].u - bins[0].u) * (i / (n - 1));
+    let j = 0;
+    while (j < bins.length - 2 && bins[j + 1].u < u) j++;
+    const a = bins[j], b = bins[j + 1], t = Math.min(1, Math.max(0, (u - a.u) / Math.max(1e-6, b.u - a.u)));
+    out.push({ p: a.p.clone().lerp(b.p, t), u });
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    const q = out.map((x) => x.p.clone());
+    for (let i = 1; i < n - 1; i++) out[i].p.copy(q[i - 1]).add(q[i + 1]).addScaledVector(q[i], 2).multiplyScalar(0.25);
+  }
+  return out;
+}
+const _segDist = (() => { // distance point -> segment (world)
+  const ab = new THREE.Vector3(), ap = new THREE.Vector3();
+  return (p, a, b) => {
+    ab.subVectors(b, a); ap.subVectors(p, a);
+    const t = Math.min(1, Math.max(0, ap.dot(ab) / Math.max(1e-12, ab.lengthSq())));
+    return ap.addScaledVector(ab, -t).length();
+  };
+})();
+export class LightbarHalo {
+  constructor(model, gain) {
+    this.model = model;
+    this.gain = gain;
+    this.sides = [];
+    this.patches = [];
+    this.info = { receivers: 0, tris: 0, points: LB_HALO.points };
+    const S = LB_HALO;
+    this.uniforms = {
+      dsLbPts: { value: Array.from({ length: 2 * S.points }, () => new THREE.Vector4()) },
+      dsLbCol: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] },
+      dsLbShape: { value: new THREE.Vector4(S.halfWidthMm / 1000, 1000 / S.sigmaMm, 1000 / S.alongSigmaMm, S.awayFloor) },
+    };
+    const mk = (side) => new THREE.ShaderMaterial({
+      name: "lightbar_halo", uniforms: this.uniforms, vertexShader: LB_HALO_VS, fragmentShader: LB_HALO_FS, side,
+      transparent: true, depthTest: true, depthWrite: false, depthFunc: THREE.LessEqualDepth, toneMapped: false,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
+      blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
+    });
+    this.material = { [THREE.FrontSide]: mk(THREE.FrontSide), [THREE.DoubleSide]: mk(THREE.DoubleSide), [THREE.BackSide]: mk(THREE.BackSide) };
+  }
+  // one strip (slot 0 = left, 1 = right); returns the per-light handle Light drives like a glow mesh
+  add(node, fadeP) {
+    const slot = /right/.test(node.name) ? 1 : 0;
+    const line = stripCentreline(node);
+    if (!line) return null;
+    const side = { node, slot, line, fadeP, fades: line.map((x) => lightbarFade(x.u, fadeP)), world: line.map(() => new THREE.Vector3()) };
+    side.meshes = [];
+    node.traverse((o) => { if (o.isMesh) side.meshes.push(o); });
+    this.sides.push(side);
+    this._place(side);
+    const halo = this;
+    return {
+      node, gain: this.gain, slot, line,
+      set(c, k) {
+        halo.uniforms.dsLbCol.value[slot].copy(c).multiplyScalar(k * halo.gain * LB_HALO.gainK);
+        halo._visible();
+      },
+    };
+  }
+  _place(side) {
+    const base = side.slot * LB_HALO.points;
+    side.node.updateWorldMatrix(true, false);
+    side.line.forEach((x, i) => {
+      const w = side.world[i].copy(x.p).applyMatrix4(side.node.matrixWorld);
+      this.uniforms.dsLbPts.value[base + i].set(w.x, w.y, w.z, side.fades[i]);
+    });
+    side.matrix = side.node.matrixWorld.clone();
+  }
+  // after the strips: the receiver triangles within reach of a lit segment become the halo's patches
+  build() {
+    const t0 = performance.now(), segs = [];
+    for (const s of this.sides) {
+      for (let i = 0; i < s.world.length - 1; i++) if (0.5 * (s.fades[i] + s.fades[i + 1]) > 1e-4) segs.push([s.world[i], s.world[i + 1]]);
+    }
+    if (!segs.length) return;
+    const reach = LB_HALO.reachMm / 1000;
+    const box = new THREE.Box3();
+    for (const [a, b] of segs) box.expandByPoint(a).expandByPoint(b);
+    box.expandByScalar(reach + 0.01);
+    const recv = [];
+    this.model.traverse((o) => {
+      if (!o.isMesh || o.userData.glowMesh || o.userData.lbHalo) return;
+      const m = o.material;
+      if (!m || Array.isArray(m) || m.transparent || m.blending !== THREE.NormalBlending) return;
+      for (let p = o; p && p !== this.model.parent; p = p.parent) if (LB_HALO_RECEIVERS.test(p.name || "")) { recv.push(o); break; }
+    });
+    const pw = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], q = new THREE.Vector3();
+    const near = (p, lim) => {
+      if (!box.containsPoint(p)) return false;
+      for (const [a, b] of segs) if (_segDist(p, a, b) <= lim) return true;
+      return false;
+    };
+    for (const o of recv) {
+      o.updateWorldMatrix(true, false);
+      const g = o.geometry, P = g.attributes.position, N = g.attributes.normal, I = g.index;
+      if (!N) continue;
+      const nt = (I ? I.count : P.count) / 3, keep = [];
+      for (let t = 0; t < nt; t++) {
+        const ids = [0, 1, 2].map((k) => (I ? I.getX(3 * t + k) : 3 * t + k));
+        ids.forEach((id, k) => pw[k].fromBufferAttribute(P, id).applyMatrix4(o.matrixWorld));
+        const e = Math.max(pw[0].distanceTo(pw[1]), pw[1].distanceTo(pw[2]), pw[2].distanceTo(pw[0]));
+        const lim = reach + 0.5 * e; // a big triangle can pass within reach between its vertices
+        if (near(pw[0], lim) || near(pw[1], lim) || near(pw[2], lim) || near(q.copy(pw[0]).add(pw[1]).add(pw[2]).divideScalar(3), lim)) keep.push(...ids);
+      }
+      if (!keep.length) continue;
+      const pos = new Float32Array(keep.length * 3), nor = new Float32Array(keep.length * 3);
+      keep.forEach((id, k) => {
+        pos[3 * k] = P.getX(id); pos[3 * k + 1] = P.getY(id); pos[3 * k + 2] = P.getZ(id);
+        nor[3 * k] = N.getX(id); nor[3 * k + 1] = N.getY(id); nor[3 * k + 2] = N.getZ(id);
+      });
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+      const mesh = new THREE.Mesh(geo, this.material[o.material.side] || this.material[THREE.FrontSide]);
+      mesh.name = `${o.name}_lightbar_halo`;
+      mesh.userData.glowMesh = true; // not a part: highlight/colourways leave it alone
+      mesh.userData.lbHalo = true;
+      mesh.renderOrder = 9;
+      mesh.layers.set(FX_LAYER);
+      mesh.frustumCulled = o.frustumCulled;
+      mesh.visible = false;
+      o.add(mesh); // follows its surface (the touchpad's click too)
+      this.patches.push(mesh);
+      this.info.tris += keep.length / 3;
+    }
+    this.info.receivers = this.patches.length;
+    this.info.buildMs = +(performance.now() - t0).toFixed(1);
+  }
+  _visible() {
+    const on = this.uniforms.dsLbCol.value.some((c) => Math.max(c.r, c.g, c.b) > 0.002);
+    for (const m of this.patches) m.visible = on;
+  }
+  // per frame: follow the model if it moved; a colourway swapping a strip material keeps the fade
+  update() {
+    for (const s of this.sides) {
+      if (!s.node.matrixWorld.equals(s.matrix)) this._place(s);
+      for (const m of s.meshes) fadeStripMaterial(m.material, s.fadeP); // no-op unless a material was swapped
+    }
+  }
+}
 
-function glowMeshFor(model, name, gain = 1, uCorner = 0, fade = null) {
+function glowMeshFor(model, name, gain = 1, uCorner = 0) {
   const node = model.getObjectByName(`${name}_glow`);
   if (!node) return null;
   let hasColor = false;
   node.traverse((o) => { if (o.isMesh && o.geometry.attributes.color) hasColor = true; });
   if (!hasColor) return null; // not a v2 glow helper (no baked falloff): keep the billboards
-  let analytic = false;
-  if (fade) node.traverse((o) => { if (o.isMesh && o.geometry.attributes.uv) analytic = true; });
   const uniforms = { uColor: { value: new THREE.Color(0, 0, 0) }, uGain: { value: gain }, uCorner: { value: uCorner } };
-  if (analytic) Object.assign(uniforms, { uDsFade: { value: new THREE.Vector4(...fade) }, uPull: { value: LB_HALO.pullMm / 1000 },
-                                          uAcross: { value: new THREE.Vector4(...LB_HALO.across) } });
   const mat = new THREE.ShaderMaterial({
     uniforms,
-    vertexShader: analytic ? LB_GLOW_VS : GLOW_MESH_VS, fragmentShader: analytic ? LB_GLOW_FS : GLOW_MESH_FS,
+    vertexShader: GLOW_MESH_VS, fragmentShader: GLOW_MESH_FS,
     transparent: true, depthTest: true,
     depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor,
@@ -557,8 +1046,24 @@ export class Lights {
       const node = model.getObjectByName(name);
       if (!node) continue;
       const mat = meshes(node)[0]?.material;
-      // the diffuser itself is a pale neutral (the GLB ships it tinted blue): the colour comes from the emissive
-      if (mat) { mat.color.setRGB(0.62, 0.64, 0.68, THREE.SRGBColorSpace); mat.roughness = 0.35; }
+      // v8 (§32.13): UNLIT, the strip is the slot it sits in: the slot's tone + the slot's own normals (matchSlot);
+      // lit, the emission (and the STRIP_DIM dimming) still carries the colour. v2-v7: a pale neutral / #30323D with
+      // the strip's own normals read as a darker insert with a shading edge at its end (owner, v7).
+      const slot = matchSlot(model, node);
+      if (slot && slot.texUv.length) {
+        if (!this.slotLink) this.slotLink = new SlotLink(slot.core, []);
+        this.slotLink.uvs.push(...slot.texUv);
+        this.slotLink.uvsEnd.push(...slot.texUvEnd);
+        this.slotLink.ends.push(...slot.ends);
+        this.slotLink.key = `${this.slotLink.uvs.length}`;
+      }
+      this.info.stripSlot = this.info.stripSlot || [];
+      this.info.stripSlot.push(slot ? `${name}:${slot.matched}/${slot.verts} seam ${slot.seam} leg ${slot.legDeg} deg` : `${name}:none`);
+      if (mat) {
+        mat.color.setStyle(SLOT_TONE.color, THREE.SRGBColorSpace);
+        mat.roughness = SLOT_TONE.roughness;
+        mat.metalness = SLOT_TONE.metalness;
+      }
       const strength = extraOf(node).emissive_strength ?? mat?.emissiveIntensity ?? 3;
       const parts = lightVerts(node, model);
       const sp = stripParam(parts);
@@ -577,7 +1082,15 @@ export class Lights {
       const uCorner = Number.isFinite(uv.u_corner) ? uv.u_corner : model.userData?.lights?.lightbar_u_corner ?? 0;
       const fadeP = lightbarFadeParams(node);
       if (baked) for (const m of new Set(parts.map((x) => x.mesh.material))) fadeStripMaterial(m, fadeP);
-      const gm = glowMeshFor(model, name, GLOW_GAIN.lightbar, uCorner, baked ? fadeP : null);
+      // v6: the halo is light on the slot's own surfaces (LightbarHalo); the v2-v5 `<name>_glow` shell stays hidden
+      let gm = null;
+      if (baked) {
+        this.halo = this.halo || new LightbarHalo(model, GLOW_GAIN.lightbar);
+        gm = this.halo.add(node, fadeP);
+        const shell = gm && model.getObjectByName(`${name}_glow`);
+        if (shell) shell.traverse((o) => { o.userData.glowMesh = true; o.visible = false; });
+      }
+      if (!gm) gm = glowMeshFor(model, name, GLOW_GAIN.lightbar, uCorner);
       const glows = [];
       if (!gm) {
         for (const s of spreadSamples(sp.all, 20, (i) => sp.tAll[i])) {
@@ -587,7 +1100,7 @@ export class Lights {
           const lum = stripLum(s.t);
           glows.push({ field: this.field, i: this.field.add(s.p.clone().addScaledVector(s.q, 0.0012), s.q, 0.0088, PULL.lightbar), k: 0.13 * lum });
         }
-      } else this.info.glowMeshes.push(gm.node.name);
+      } else this.info.glowMeshes.push(gm.line ? `${name}:surface-halo` : gm.node.name);
       // the tint light sits over the upper part of the side leg (the brightest stretch), a few mm out
       const upper = sp.all.filter((_, i) => sp.tAll[i] > 0.12 && sp.tAll[i] < 0.45);
       const c = centroid(upper.length ? upper : sp.all);
@@ -599,6 +1112,8 @@ export class Lights {
       this.lightbar.push(l);
       this.list.push(l);
     }
+
+    if (this.halo) { this.halo.build(); this.info.halo = this.halo.info; }
 
     // ---- player LEDs: soft white dashes under the touchpad lip that merge into a band when several are lit
     const rowVerts = [];
@@ -677,9 +1192,12 @@ export class Lights {
     const live = p.live !== false;
     const lb = live && Array.isArray(p.lightbar) ? p.lightbar : [0, 0, 0];
     const c = srgb(lb[0] | 0, lb[1] | 0, lb[2] | 0);
-    for (const l of this.lightbar) l.set(c);
+    const anim = live && !!p.light_anim;
+    for (const l of this.lightbar) l.set(c, anim);
     const mask = live ? (p.player_leds | 0) : 0;
-    this.players.forEach((l, i) => l.set(this._c.copy(l.onColor).multiplyScalar((mask >> i) & 1)));
+    const lvl = LED_LEVELS[Number.isInteger(p.player_brightness) ? Math.min(2, Math.max(0, p.player_brightness)) : 2];
+    this.ledLevel = lvl;
+    this.players.forEach((l, i) => l.set(this._c.copy(l.onColor).multiplyScalar(((mask >> i) & 1) * lvl), anim));
     if (this.mute) {
       const mode = live ? (p.mute_led | 0) : 0;
       this.mute.pulse = mode === 2;
@@ -701,6 +1219,8 @@ export class Lights {
       for (const l of this.players) s += l.cur.r * l.k;
       this.playerTint.intensity = PLAYER_TINT * Math.min(3, s) * (this.themeK < 1 ? 0.6 : 1);
     }
+    if (this.halo) this.halo.update();
+    if (this.slotLink) { this.slotLink.update(); this.info.slotLink = this.slotLink.info; }
     this.field.flush();
     return [fast, slow];
   }

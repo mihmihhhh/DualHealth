@@ -17,7 +17,7 @@ import os
 import sys
 import time
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -35,6 +35,7 @@ from ..storage import registry
 from . import theme
 from .ambient import AmbientStage
 from .brand import APP_NAME, BrandMark
+from .chrome_fade import ChromeFader
 from .design import FadeStack, RoundButton, fade_in
 from .hub import ControllerHub
 from .notice import NoticeBar, NoticeWatcher
@@ -62,6 +63,10 @@ DENSITY = ({"margin": 44, "top": 34, "bottom": 28, "side": 180},
            {"margin": 32, "top": 26, "bottom": 22, "side": 150},
            {"margin": 20, "top": 20, "bottom": 16, "side": 140})
 SIDE_W = 180  # brand (left) and the theme button (right) frame the centred menu pill; never squeezed below them
+# the opening, after the controller has faded in: the rest of the UI comes in slowly, one piece after another
+CHROME_STAGGER_MS = 200
+CHROME_FADE_MS = 1100
+CHROME_GIVE_UP_MS = 9000  # the UI never waits longer than this for a 3D controller
 
 
 class _MoreBelow(QWidget):
@@ -120,6 +125,30 @@ class _FitArea(QScrollArea):
         self.more.sync()
 
 
+class _WheelRelay(QObject):
+    """A page that fits has nothing to scroll, and a scroll area still swallows the wheel then (it never reaches the
+    stage behind it). On the Overview the wheel belongs to the 3D controller behind the page (zoom): this filter on the
+    area's viewport hands it to the stage, which owns that view. Pages that do scroll keep their wheel."""
+
+    def __init__(self, area: QScrollArea) -> None:
+        super().__init__(area)
+        self.area = area
+
+    def eventFilter(self, obj, ev) -> bool:  # noqa: N802
+        if ev.type() != QEvent.Type.Wheel:
+            return False
+        bar = self.area.verticalScrollBar()
+        if bar.maximum() > bar.minimum():
+            return False
+        w = self.area.parentWidget()
+        while w is not None:
+            forward = getattr(w, "_forward", None)
+            if forward is not None and forward(ev):
+                return True
+            w = w.parentWidget()
+        return False
+
+
 def _centred(bar: QWidget) -> QWidget:
     """A page's action row, centred: `actions_bar` puts its stretch first (right-aligned), so one is added after the
     pills too. Done here, once, so every page's row centres the same way (UX explore #3)."""
@@ -139,6 +168,7 @@ def fit(page: QWidget) -> QScrollArea:
     area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     area.setWidget(page)
     area.viewport().setAutoFillBackground(False)
+    area.viewport().installEventFilter(_WheelRelay(area))
     area.setStyleSheet("QScrollArea { background: transparent; }")
     area.more = _MoreBelow(area)
     return area
@@ -296,6 +326,12 @@ class MainWindow(QMainWindow):
         cfg = app_settings.load()
         self.sound = player()
         self._bloom_targets = [brand_w, self.nav, right_w, self.stack, self.hints, self.actions]
+        self.hero = self.pages[0].hero  # the Overview's 3D controller: it arrives first, the UI follows (_bloom)
+        self._chrome_in = False
+        # the 3D view fills the window behind everything: while it is zoomed in on, the chrome steps back (fades, and
+        # lets the mouse through), and returns as the camera comes out
+        self.fader = ChromeFader([brand_w, self.nav, right_w, self.stack, self.actions], self)
+        self.hero.zoomChanged.connect(self.fader.set_level)
         self._intro_due = (cfg.get("intro", True) and not self.stage.reduced_motion
                            and (simulate is None or os.environ.get("DSH_INTRO") == "1"))
         # the opening titles bring their own music; without them, a soft bloom as the app opens
@@ -319,7 +355,10 @@ class MainWindow(QMainWindow):
 
                 self.intro = IntroOverlay(self.stage)
                 self._hide_chrome()  # under the titles; it blooms in as they leave
-                self.intro.revealing.connect(lambda: self._bloom(delay_ms=0))
+                self.intro.preload.connect(self.hero.preload)  # the 3D controller is made as the titles end
+                self.hero.hold_reveal(True)  # the controller's entrance waits for the titles to leave...
+                self.intro.revealing.connect(lambda: self.hero.hold_reveal(False))
+                self.intro.revealing.connect(lambda: self._bloom(delay_ms=0))  # ...and the UI for the entrance
                 self.intro.finished.connect(lambda: setattr(self, "intro", None))
                 self.intro.start()
             else:
@@ -379,6 +418,10 @@ class MainWindow(QMainWindow):
         from .activity import FRONT
 
         self.sound.set_active(level == FRONT)
+        # nobody is looking at the 3D view (another app in front, minimised, covered): it draws nothing, gets no pushes
+        view = getattr(getattr(self, "hero", None), "view", None)
+        if view is not None and view.isVisible():
+            view.set_paused(level != FRONT)
 
     def _hide_chrome(self) -> None:
         from PySide6.QtWidgets import QGraphicsOpacityEffect
@@ -389,24 +432,50 @@ class MainWindow(QMainWindow):
             w.setGraphicsEffect(eff)
 
     def _bloom(self, delay_ms: int = 350) -> None:
-        """The app opening, in step with the opening sound: the space fades up, then the brand, the navigation,
-        the corner buttons, the page and its actions arrive one after another (soft, ~100 ms apart). Nothing
-        moves with reduced motion on."""
+        """The app opening. The 3D controller comes first (it fades in on its own, see ControllerHero); only then the
+        rest arrives, slowly and one piece after another: brand, navigation, the theme button, the page and its actions,
+        then the view pill. Nothing moves with reduced motion on. If 3D is not coming (off, unavailable, failed), the UI
+        does not wait."""
+        if self._chrome_in:
+            return
         if self.stage.reduced_motion:
+            self._chrome_in = True
             for w in self._bloom_targets:
                 w.setGraphicsEffect(None)
+            self._chrome_arrived()
             return
+        hero = self.hero
+        if hero.expects_3d() and not hero.has_entered:
+            self._hide_chrome()  # still hidden: the controller is on its way
+            hero.entered.connect(lambda: self._bloom_chrome(250), Qt.ConnectionType.SingleShotConnection)
+            QTimer.singleShot(CHROME_GIVE_UP_MS, lambda: self._bloom_chrome(0))
+            return
+        self._bloom_chrome(delay_ms)
+
+    def _bloom_chrome(self, delay_ms: int) -> None:
+        if self._chrome_in:
+            return
+        self._chrome_in = True
         from PySide6.QtCore import QEasingCurve, QPropertyAnimation
         from PySide6.QtWidgets import QGraphicsOpacityEffect
 
+        last = 0
         for k, w in enumerate(self._bloom_targets):
             eff = QGraphicsOpacityEffect(w)
             eff.setOpacity(0.0)
             w.setGraphicsEffect(eff)
-            anim = QPropertyAnimation(eff, b"opacity", w, duration=int(theme.BLOOM * 0.6), startValue=0.0,
-                                      endValue=1.0, easingCurve=QEasingCurve.Type.OutCubic)
+            anim = QPropertyAnimation(eff, b"opacity", w, duration=CHROME_FADE_MS, startValue=0.0, endValue=1.0,
+                                      easingCurve=QEasingCurve.Type.OutCubic)
             anim.finished.connect(lambda w=w: w.setGraphicsEffect(None))
-            QTimer.singleShot(delay_ms + 110 * k, anim.start)
+            QTimer.singleShot(delay_ms + CHROME_STAGGER_MS * k, anim.start)
+            last = delay_ms + CHROME_STAGGER_MS * k + CHROME_FADE_MS
+        QTimer.singleShot(delay_ms + CHROME_STAGGER_MS * len(self._bloom_targets), self.hero.show_chrome)
+        QTimer.singleShot(last + 50, self._chrome_arrived)
+
+    def _chrome_arrived(self) -> None:
+        """The opening is over: the chrome may now step back for a close-up."""
+        self.hero.show_chrome(True)
+        self.fader.enabled = True
 
     def toggle_all_sound(self) -> None:
         """Ctrl+M: everything quiet in one go (or back on); the Settings switches follow."""
@@ -567,8 +636,12 @@ class MainWindow(QMainWindow):
         battery = f"{s.battery_label} low" if low else s.battery_label
         name = getattr(self, "_controller_name", "")
         short = "BT" if self._transport == "Bluetooth" else self._transport
-        fm = self.subtitle.fontMetrics()
         room = max(60, self.brand_w.width() - 4)
+        key = (battery, charge, name, self._transport, room, low)
+        if key == getattr(self, "_status_key", None):  # nothing the line says has changed: skip the text measuring
+            return
+        self._status_key = key
+        fm = self.subtitle.fontMetrics()
         text = ""
         # a named controller keeps its name (the link is in the tooltip); only the name is shortened if it must be
         first = name.split()[0] if name else ""  # "Main controller" → "Main": a whole word, never "Mai…"
@@ -605,6 +678,10 @@ class MainWindow(QMainWindow):
     def set_reduced_motion(self, on: bool) -> None:
         self.stage.set_reduced_motion(on)
         theme.REDUCED_MOTION = on
+        for page in self.pages:  # the 3D controller on the Overview: no idle float, no camera glides
+            hook = getattr(page, "set_reduced_motion", None)
+            if callable(hook):
+                hook(on)
 
     def set_theme(self, mode: str) -> None:
         if mode != theme.MODE:
@@ -617,6 +694,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(30, lambda: self._apply_theme(mode))
 
     def _apply_theme(self, mode: str) -> None:
+        self._status_key = None  # the status line is re-coloured for the new theme on the next state
         if mode == theme.MODE:
             return
         theme.apply(QApplication.instance(), mode)
@@ -626,6 +704,8 @@ class MainWindow(QMainWindow):
         theme.save_mode(mode)  # the settings write (fsync) after the visible change, not before it
 
     def closeEvent(self, event) -> None:  # noqa: N802
+        self.fader.enabled = False
+        self.fader.reset()  # no opacity effects left on the chrome while the window comes down (it crashed Qt)
         self.sound.shutdown()
         for page in self.pages:  # a test still running (tone, lights) puts the controller back first
             stop = getattr(page, "shutdown", None)
@@ -683,6 +763,11 @@ def auto_scale_factor(app: QApplication) -> float:
 def main() -> None:
     import os
 
+    if os.environ.get("DSH_NO_3D") != "1":
+        try:  # registers the dsh3d:// scheme the 3D view is served from: Qt wants it before the QApplication
+            from .view3d import widget as _view3d  # noqa: F401
+        except Exception:  # noqa: BLE001 - no QtWebEngine: the Overview keeps its 2D orbit
+            pass
     app = QApplication(sys.argv)
     if "QT_SCALE_FACTOR" not in os.environ and os.environ.get("DSH_NO_AUTOSCALE") != "1":
         factor = auto_scale_factor(app)

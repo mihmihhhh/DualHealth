@@ -9,16 +9,19 @@ from __future__ import annotations
 from PySide6.QtCore import (
     Property,
     QEasingCurve,
+    QEvent,
+    QObject,
     QPoint,
     QPointF,
     QPropertyAnimation,
+    QRect,
     QRectF,
     QSize,
     Qt,
     QVariantAnimation,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import (
     QGraphicsOpacityEffect,
     QLabel,
@@ -137,6 +140,106 @@ def glass(p: QPainter, rect: QRectF, strength: float = 1.0) -> None:
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(255, 255, 255, round(16 * strength)) if dark else QColor(0, 0, 0, round(10 * strength)))
     p.drawRoundedRect(rect, radius, radius)
+
+
+# ---------------------------------------------------------------------------------------------- frosted glass
+# One look for every list that opens over the page (the page menu, the Fix / Audio / Lights / Feel menus, drop-downs):
+# the window behind the list, grabbed once as it opens and blurred (a still picture is enough for a list that is open
+# for a moment, and costs nothing per frame), a veil so the words always read, a faint sheen, a fine edge. No colour
+# tint: the veil is the stage's own black / white.
+def frosted(window: QWidget, rect: QRect, margin: int = 24) -> tuple[QRect, QImage] | None:
+    """The part of `window` (its coordinates) under `rect`, blurred by shrinking it a lot and scaling it back up
+    smoothly (no blur filter). Returns (where it was taken, the image). Includes the 3D view: it is a widget of the
+    window, so a grab sees it."""
+    area = rect.adjusted(-margin, -margin, margin, margin).intersected(QRect(0, 0, window.width(), window.height()))
+    if area.isEmpty():
+        return None
+    img = window.grab(area).toImage()
+    small = img.scaled(QSize(max(1, img.width() // 14), max(1, img.height() // 14)),
+                       Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    for _ in range(2):  # twice through a tiny size: a soft, even blur
+        small = small.scaled(QSize(max(1, small.width() // 2), max(1, small.height() // 2)),
+                             Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    blurred = small.scaled(img.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    blurred.setDevicePixelRatio(img.devicePixelRatio())
+    return area, blurred
+
+
+def paint_glass_sheet(p: QPainter, shape: QPainterPath, frost: tuple[QRect, QImage] | None,
+                      origin: QPoint | None = None) -> None:
+    """The glass: `frost` (taken by frosted(); `origin` = where the painter's (0, 0) is in the window's coordinates),
+    the veil, the sheen and the edge, inside `shape`."""
+    dark = theme.MODE == "dark"
+    if frost is not None:
+        at, img = frost
+        p.save()
+        p.setClipPath(shape)
+        p.drawImage(at.topLeft() - (origin or QPoint(0, 0)), img)
+        p.restore()
+    veil = QColor(theme.BG)
+    veil.setAlphaF(0.55 if dark else 0.62)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(veil)
+    p.drawPath(shape)
+    p.setBrush(QColor(255, 255, 255, 14) if dark else QColor(255, 255, 255, 60))
+    p.drawPath(shape)
+    edge = QColor(theme.TEXT)
+    edge.setAlphaF(0.16 if dark else 0.14)
+    p.setPen(QPen(edge, 1.0))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(shape)
+
+
+class _GlassFilter(QObject):
+    """Paints the glass under a popup's own content (a QMenu's items, a combo box's list), which are transparent. Takes
+    the frost the moment the popup is shown (its place is known then), from the window it belongs to."""
+
+    popup: QWidget | None = None  # class defaults: an event can reach the filter while it is still being built
+    source: QWidget | None = None
+    radius = 16.0
+    frost: tuple[QRect, QImage] | None = None
+
+    def __init__(self, popup: QWidget, source: QWidget | None, radius: float) -> None:
+        super().__init__(popup)
+        self.popup, self.source, self.radius = popup, source, radius
+
+    def _window(self) -> QWidget | None:
+        if self.popup is None:
+            return None
+        w = self.source or self.popup.parentWidget()
+        while w is not None and (w.windowFlags() & Qt.WindowType.Popup) == Qt.WindowType.Popup:
+            w = w.parentWidget()  # a sub-menu belongs to the window its menu does
+        return w.window() if w is not None else None
+
+    def eventFilter(self, obj, ev) -> bool:  # noqa: N802
+        if self.popup is None or obj is not self.popup:
+            return False
+        t = ev.type()
+        if t == QEvent.Type.Show:
+            win = self._window()
+            self.frost = None
+            if win is not None:
+                top_left = win.mapFromGlobal(self.popup.mapToGlobal(QPoint(0, 0)))
+                self.frost = frosted(win, QRect(top_left, self.popup.size()), 0)
+        elif t == QEvent.Type.Paint:
+            p = QPainter(self.popup)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            shape = QPainterPath()
+            shape.addRoundedRect(QRectF(self.popup.rect()).adjusted(0.5, 0.5, -0.5, -0.5), self.radius, self.radius)
+            win = self._window()
+            origin = win.mapFromGlobal(self.popup.mapToGlobal(QPoint(0, 0))) if win is not None else QPoint(0, 0)
+            paint_glass_sheet(p, shape, self.frost, origin)
+            p.end()
+        return False
+
+
+def glassify(popup: QWidget, source: QWidget | None = None, radius: float = 16) -> QWidget:
+    """Make a popup (QMenu, a combo box's list container) the app's frosted glass. The popup needs a translucent
+    background (flat_menu / flat_combo set it) and transparent own fill (set here)."""
+    popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    popup.setAutoFillBackground(False)
+    popup.installEventFilter(_GlassFilter(popup, source, radius))
+    return popup
 
 
 def contact_shadow(p: QPainter, centre: QPointF, width: float, height: float, strength: float = 1.0) -> None:

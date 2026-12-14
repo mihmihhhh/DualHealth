@@ -44,7 +44,11 @@ export const GROUPS = {
   dpad: [DPAD, ["dpad_1011"]],
   dpad_symbols: [DPAD, ["dpad_core"]],
   dpad_caps: [DPAD, ["dpad_glass"]],
-  small_buttons: [["btn_create", "btn_options", "btn_ps"], ["small_button_gloss_1011", "small_button_gloss_core"]],
+  // v8 (§32.13): Create/Options follow the shell plate's colour on every official colourway (white on White, black on
+  // Midnight Black, red on Cosmic Red ...: playstation.com product photos, docs/3d/COLOURWAYS.md); own group, before
+  // small_buttons (a mesh joins the FIRST matching group)
+  create_options: [["btn_create", "btn_options"], ["small_button_gloss_1011", "small_button_gloss_core"]],
+  small_buttons: [["btn_ps"], ["small_button_gloss_1011", "small_button_gloss_core"]], // the PS button (logo)
   mute_button: [["btn_mute"], ["base_core_1011", "base_parts_1001"]],
   lightbar_diffuser: [["lightbar_left", "lightbar_right"], ["lightbar_left", "lightbar_right"]], // unlit colour only
   back_label: [["back_label"], ["back_label_ink"]],

@@ -19,7 +19,11 @@ Payload (JSON-serialisable dict, ~600 bytes; the viewer only needs the LATEST on
       "touch": [{"active": false, "x": 0, "y": 0}, {...}],   # x 0..1919, y 0..1079
       "lightbar": [0, 0, 255],                    # RGB 0..255 (what the app last sent, else the firmware blue)
       "player_leds": 0,                           # 5-bit mask, bit 0 = leftmost LED (assumption, PROJECT_NOTES §33.4)
+      "player_brightness": 2,                     # player-LED brightness level 0 low / 1 medium / 2 high (from
+                                                  #   OutputState.player_brightness via lights.profiles; default high)
       "mute_led": 0,                              # 0 off / 1 on / 2 pulse
+      "light_anim": false,                        # True = the lights are an animation stream (a light profile
+                                                  #   evaluated per frame): the viewer applies them as-is, no fade
       "tilt": {"ax": 0.0, "ay": 1.0, "az": 0.0} | null,   # gravity in g, in MODEL axes (+Y face, -Z toward the TV)
       "rumble": {"left": 0, "right": 0},          # 0..255
       "theme": "dark"
@@ -36,6 +40,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from ...lights.profiles import player_brightness_level
 from ...protocol import trigger_effects as te
 from ...protocol.constants import ACC_RES_PER_G
 from ...protocol.input_report import ControllerState
@@ -149,7 +154,9 @@ def _rest_payload(theme: str) -> dict[str, Any]:
         "touch": [{"active": False, "x": 0, "y": 0}, {"active": False, "x": 0, "y": 0}],
         "lightbar": [0, 0, 0],
         "player_leds": 0,
+        "player_brightness": 2,
         "mute_led": 0,
+        "light_anim": False,
         "tilt": None,
         "rumble": {"left": 0, "right": 0},
         "theme": theme,
@@ -191,10 +198,12 @@ def build_payload(
     calibration: Any = None,
     theme: str = "dark",
     tilt: bool = True,
+    light_anim: bool = False,
 ) -> dict[str, Any]:
     """One payload from the latest ControllerState (+ the OutputState the app last sent, for lights/rumble).
 
     accel_g wins over calibration; with neither, raw counts / 8192 are used. tilt=False sends "tilt": null.
+    light_anim=True marks the lights as a per-frame animation (a light profile, lights.profiles): no cross-fade.
     """
     if state is None:
         return _rest_payload(theme)
@@ -217,7 +226,9 @@ def build_payload(
         "touch": [{"active": bool(t.active), "x": int(t.x), "y": int(t.y)} for t in state.touch[:2]],
         "lightbar": [_clamp_byte(v) for v in (out.lightbar if out.lightbar is not None else DEFAULT_LIGHTBAR)],
         "player_leds": int(out.player_leds or 0) & 0x1F,
+        "player_brightness": player_brightness_level(out.player_brightness),
         "mute_led": mute if mute in (0, 1, 2) else 0,
+        "light_anim": bool(light_anim),
         "tilt": None,
         "rumble": {"left": _clamp_byte(out.rumble_left), "right": _clamp_byte(out.rumble_right)},
         "theme": theme,
@@ -243,6 +254,7 @@ class StateAdapter:
 
     theme: str = "dark"
     tilt_enabled: bool = True
+    light_anim: bool = False  # set while a light profile animates (lights.profiles.LightDriver.animated)
     _last_json: str | None = None
     _last: dict[str, Any] | None = None
     _tilt: dict[str, float] | None = None
@@ -261,7 +273,7 @@ class StateAdapter:
         accel_g: tuple[float, float, float] | None = None,
     ) -> dict[str, Any] | None:
         p = build_payload(state, output, accel_g=accel_g, calibration=calibration, theme=self.theme,
-                          tilt=self.tilt_enabled)
+                          tilt=self.tilt_enabled, light_anim=self.light_anim)
         new = p["tilt"]
         if new is None:
             self._tilt = None
@@ -286,13 +298,15 @@ class StateAdapter:
 # The viewer's movable key light (web/js/studio.js, PROJECT_NOTES §32.9). Same presets as STUDIO_PRESETS in studio.js
 # (a test keeps them equal). The app stores the dict studio_light_settings() returns (or the one the view reports
 # after an Option-drag) and hands it back to DualSenseView3D.set_studio_light(**saved).
-# Angles in degrees: azimuth 0 = from the player's side, +90 = from the right; elevation 0 = level, 90 = above.
+# Angles in degrees: azimuth 0 = from the player's side (screen DOWN in the home view), +90 = from the right, -134 = the
+# upper left of the home view; elevation 0 = level, 90 = above (the light's position: key, soft accent and drop shadow).
 # intensity 1 = the preset's level (0..2, 0 = no key light); warmth -1 cool .. 0 neutral .. +1 warm.
 STUDIO_LIGHT_PRESETS: dict[str, dict[str, float]] = {
-    "studio": {"azimuth": 28.0, "elevation": 52.0, "intensity": 1.0, "warmth": 0.08},
-    "dramatic": {"azimuth": 78.0, "elevation": 24.0, "intensity": 1.15, "warmth": 0.22},
-    "soft": {"azimuth": 0.0, "elevation": 62.0, "intensity": 0.9, "warmth": 0.0},
-    "top": {"azimuth": 0.0, "elevation": 88.0, "intensity": 1.0, "warmth": -0.12},
+    "studio": {"azimuth": -134.0, "elevation": 52.0, "intensity": 1.0, "warmth": 0.08},
+    "top": {"azimuth": -162.0, "elevation": 88.0, "intensity": 1.0, "warmth": -0.12},
+    "dramatic": {"azimuth": -84.0, "elevation": 24.0, "intensity": 1.15, "warmth": 0.22},
+    "soft": {"azimuth": -162.0, "elevation": 62.0, "intensity": 0.9, "warmth": 0.0},
+    "low": {"azimuth": -104.0, "elevation": 14.0, "intensity": 1.05, "warmth": 0.16},
 }
 DEFAULT_STUDIO_LIGHT = "studio"
 STUDIO_ELEVATION_RANGE = (5.0, 90.0)

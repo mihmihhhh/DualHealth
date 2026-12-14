@@ -19,7 +19,7 @@ from ..checkup import CheckupRunner
 from ..design import Chip, Pill, StepDots, fade_in
 from ..hub import ControllerHub, ControllerInfo
 from ..internal_check import InternalCheckRunner
-from ..widgets.glyphs import OrbitView
+from ..widgets.hero3d import ControllerHero
 from .common import VerdictRow, actions_bar, label
 
 FAIL_NOTE_MS = 6000  # a one-off message fades back to the chips (brief rule 4)
@@ -65,8 +65,11 @@ class DashboardPage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 10, 0, 10)
         lay.setSpacing(12)
-        self.orbit = OrbitView()  # space reserved for the 3D DualSense; tilts with the real controller
-        lay.addWidget(self.orbit, 1)
+        # the live 3D DualSense with its colour swatches; the 2D orbit stands in until it has drawn (or for good if
+        # 3D is unavailable)
+        self.hero = ControllerHero(hub)
+        self.orbit = self.hero.orbit
+        lay.addWidget(self.hero, 1)
 
         chips = QHBoxLayout()
         chips.setSpacing(36)
@@ -166,6 +169,9 @@ class DashboardPage(QWidget):
         hub.state.connect(self.on_state)
         hub.stats.connect(self._on_stats)
 
+    def set_reduced_motion(self, on: bool) -> None:
+        self.hero.set_reduced_motion(on)
+
     # compatibility for older tests: the old dashboard had a "Saved calibration" label
     @property
     def calib(self):
@@ -184,8 +190,7 @@ class DashboardPage(QWidget):
     # ------------------------------------------------------------------------------------- checkup
     def _compact(self, on: bool) -> None:
         """While a check runs or its results show, the orbit steps back so the results have the room."""
-        self.orbit.setMinimumHeight(96 if on else 240)
-        self.orbit.setMaximumHeight(170 if on else 16777215)
+        self.hero.set_compact(on)
 
     def _show_status(self, checking: bool) -> None:
         """Chips (idle) or the check's words, in the same fixed slot."""
@@ -361,7 +366,7 @@ class DashboardPage(QWidget):
         self._frame = getattr(self, "_frame", 0) + 1
         cal = self._cal
         if cal is not None:
-            self.orbit.set_accel(*cal.accel_g(s.accel_raw))
+            self.hero.set_accel(*cal.accel_g(s.accel_raw))
         for side, buf, x, y, pressed in (("left", self._rest_l, s.left_x, s.left_y, s.buttons.l3),
                                          ("right", self._rest_r, s.right_x, s.right_y, s.buttons.r3)):
             if abs(x - 128) < 20 and abs(y - 128) < 20 and not pressed:

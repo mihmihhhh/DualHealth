@@ -1,8 +1,12 @@
-// The stage: a soft contact shadow under the floating model and, on the black stage, a faint cool light pool instead
-// of a grey floor (HANDOFF §6, PROJECT_NOTES §28). The studio environment map (generated in code, no HDR files) and
-// the key light moved to studio.js in v5 (PROJECT_NOTES §32.9): the same room, now turning with a movable key.
+// The stage: a soft drop shadow under the floating model, so it has depth. It answers to the studio light (studio.js,
+// the user can move it): the shadow is the controller projected onto the floor ALONG the light's direction, so it falls
+// opposite the light, longer the lower the light, and it is a real projection of the controller, so it turns with every
+// camera move and follows the controller's tilt. (Default light: the upper left, so the shadow falls down and right.) On the black stage a black shadow cannot show, so there it falls on a
+// faintly lit floor: one wide NEUTRAL pool of light (grey, a few percent; no colour, no glow: the controller stands alone,
+// owner 2026-12-13). Both are baked once per pose change, never per frame: two flat quads, no shadow maps.
+// The studio environment map (generated in code, no HDR files) and the key light live in studio.js.
 import * as THREE from "three";
-import { additive, FX_LAYER } from "./lights.js";
+import { FX_LAYER } from "./lights.js";
 
 // ---------------------------------------------------------------------------------------- contact shadow
 // three.js "contact shadows" technique: render the model's depth from below into a small target (darker = nearer
@@ -21,8 +25,30 @@ void main(){
   gl_FragColor = s;
 }`;
 
+// How far a point's shadow lands from the point straight below it, as a share of the physical shadow (height x cot(elevation)):
+// the controller floats ~5 cm above the floor, so the true shadow would be far from it; this keeps it close and soft.
+export const REACH = 0.5;
+export const REACH_MAX = 1.3; // cot(elevation) is capped: a very low light lengthens the shadow only so far
+export const DROP = { x: 0, z: 0 }; // the shadow plane's own offset (the shear of the projection does the moving)
+const BLUR = [3.4, 1.7]; // px of the 256 px shadow target: wide and soft
+
+// the neutral floor pool (dark stage only): a radial falloff, drawn once into a small canvas
+function poolTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d"), grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, "rgba(255,255,255,1)");
+  grd.addColorStop(0.45, "rgba(255,255,255,0.55)");
+  grd.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export class ContactShadow {
-  constructor(renderer, scene, { width = 0.26, depth = 0.2, floorY = -0.047, height = 0.085, res = 256 } = {}) {
+  constructor(renderer, scene, { width = 0.38, depth = 0.3, floorY = -0.047, height = 0.085, res = 256 } = {}) {
     this.renderer = renderer;
     this.scene = scene;
     this.floorY = floorY;
@@ -58,16 +84,62 @@ export class ContactShadow {
     // scale makes texture v follow +Z, which is how the shadow camera (looking up) lays the image out
     this.plane.rotation.x = -Math.PI / 2;
     this.plane.scale.y = -1;
-    this.plane.position.y = floorY;
+    this.plane.position.set(DROP.x, floorY, DROP.z);
+    this.shade = 1;
     this.plane.renderOrder = -2;
     this.plane.layers.set(FX_LAYER);
     scene.add(this.plane);
+    // the neutral pool of light on the floor (dark stage): under the shadow, centred on the controller
+    this.poolMat = new THREE.MeshBasicMaterial({ map: poolTexture(), transparent: true, depthWrite: false, opacity: 0,
+                                                 toneMapped: false });
+    this.pool = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.5), this.poolMat);
+    this.pool.rotation.x = -Math.PI / 2;
+    this.pool.position.set(0, floorY - 0.0004, 0);
+    this.pool.renderOrder = -3;
+    this.pool.layers.set(FX_LAYER);
+    scene.add(this.pool);
+    this.mode = "dark";
+    this.k = 1; // 0..1: how much of the floor is seen (camera above it) x the entrance fade
     this._lastQ = new THREE.Quaternion(2, 0, 0, 0);
     this._lastT = -1;
+    this.width = width;
+    this.depth = depth;
+    this.light = { x: 0, z: 0, el: 52 }; // horizontal shear per metre of height (toward the light), elevation (deg)
+    this._lightDirty = true;
   }
 
+  // The light the shadow answers to (unit vector toward it, scene space). Sets the shear of the projection: a point h m
+  // above the floor lands at -(Lx, Lz) / Ly * h * REACH from the point below it. Cheap: the next bake uses it.
+  setLight(dir) {
+    const ly = Math.max(0.05, dir.y), cot = Math.min(REACH_MAX, Math.hypot(dir.x, dir.z) / ly);
+    const k = (cot * REACH) / Math.max(1e-6, Math.hypot(dir.x, dir.z));
+    const lx = dir.x * k, lz = dir.z * k;
+    const el = (Math.asin(Math.min(1, Math.max(0, dir.y))) * 180) / Math.PI;
+    if (Math.abs(lx - this.light.x) + Math.abs(lz - this.light.z) + Math.abs(el - this.light.el) * 0.01 > 2e-4) {
+      this.light.x = lx; this.light.z = lz; this.light.el = el;
+      this._lightDirty = true;
+      this._shade();
+    }
+  }
+  // a low light casts a longer, fainter shadow; the white stage shows it more than the black one
+  _shade() {
+    const s = Math.sin((this.light.el * Math.PI) / 180);
+    this.shade = 0.45 + 0.55 * s * s;
+    this.setVisible(this.k);
+  }
+
+  // strength of the shadow per stage, and of the pool (dark only); k = visibility 0..1 (set every frame)
   setStyle(mode) {
-    this.planeMat.opacity = mode === "light" ? 0.5 : 0.75;
+    this.mode = mode;
+    this.setVisible(this.k);
+  }
+  setVisible(k) {
+    this.k = k;
+    const light = this.mode === "light";
+    this.plane.visible = this.pool.visible = k > 0.004;
+    this.planeMat.opacity = (light ? 0.4 : 0.85) * k * this.shade;
+    this.poolMat.opacity = light ? 0 : 0.085 * k;
+    this.pool.visible = !light && k > 0.004;
   }
 
   _blur(amount) {
@@ -87,9 +159,16 @@ export class ContactShadow {
   // is posed with exactly that quaternion for the pass and restored afterwards.
   maybeUpdate(model, poseQ, now, force = false) {
     if (!force) {
-      if (Math.abs(this._lastQ.dot(poseQ)) > 0.999994) return false;
+      if (Math.abs(this._lastQ.dot(poseQ)) > 0.999994 && !this._lightDirty) return false;
       if (now - this._lastT < 0.05) return true; // ask for one more frame later
     }
+    this._lightDirty = false;
+    // shear the projection toward the light: x_clip += e8 * z_view (z_view = -height above the floor), y_clip likewise
+    const cam = this.cam;
+    cam.updateProjectionMatrix();
+    cam.projectionMatrix.elements[8] = (2 / (cam.right - cam.left)) * this.light.x;
+    cam.projectionMatrix.elements[9] = (2 / (cam.top - cam.bottom)) * this.light.z;
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
     this._lastQ.copy(poseQ);
     this._lastT = now;
     const keepQ = model.quaternion.clone();
@@ -106,8 +185,8 @@ export class ContactShadow {
     r.clear();
     r.render(sc, this.cam);
     sc.overrideMaterial = ov;
-    this._blur(2.2);
-    this._blur(1.1);
+    this._blur(BLUR[0]);
+    this._blur(BLUR[1]);
     r.setRenderTarget(rt);
     r.setClearAlpha(clear);
     r.toneMapping = tm;
@@ -116,31 +195,4 @@ export class ContactShadow {
     model.updateMatrixWorld(true);
     return false;
   }
-}
-
-// ---------------------------------------------------------------------------------------- light pool (dark)
-// A very faint cool ellipse of light on the "floor" under the model: the HANDOFF's "light-ring under it instead of
-// a grey contact shadow". Additive, so it is invisible on the white stage (where the shadow does the work).
-export function lightPool(scene, floorY) {
-  const c = document.createElement("canvas");
-  c.width = c.height = 256;
-  const g = c.getContext("2d");
-  const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-  grd.addColorStop(0, "rgba(70,110,255,0.55)");
-  grd.addColorStop(0.35, "rgba(40,70,200,0.22)");
-  grd.addColorStop(0.7, "rgba(20,35,120,0.06)");
-  grd.addColorStop(1, "rgba(0,0,0,0)");
-  g.fillStyle = grd;
-  g.fillRect(0, 0, 256, 256);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const m = additive(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.55,
-                                                   toneMapped: false }));
-  const p = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.24), m);
-  p.rotation.x = -Math.PI / 2;
-  p.position.y = floorY - 0.0005;
-  p.renderOrder = -3;
-  p.layers.set(FX_LAYER);
-  scene.add(p);
-  return p;
 }

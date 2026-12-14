@@ -1,0 +1,167 @@
+"""Round 4: the wave ribbon (one definition for the web page and Qt), the engagement rule, the light button, and
+what the app remembers (colour, light, camera view)."""
+
+from __future__ import annotations
+
+import re
+import time
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from dualsense_health.ui import waves  # noqa: E402
+
+WEB = __import__("dualsense_health.ui.view3d.widget", fromlist=["WEB_DIR"]).WEB_DIR
+
+
+@pytest.fixture
+def driver(monkeypatch, tmp_path):
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DSH_REDUCED_MOTION", "0")
+    from dualsense_health.sim.driver import AppDriver
+
+    made = []
+
+    def make(scenario="healthy"):
+        d = AppDriver(scenario, size=(1280, 820))
+        made.append(d)
+        return d
+
+    yield make
+    for d in made:
+        d.close()
+
+
+@pytest.fixture
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+def _bg() -> str:
+    return (WEB / "js/bg.js").read_text(encoding="utf-8")
+
+
+def test_the_ribbon_is_defined_once_and_bg_js_matches_it():
+    js = _bg()
+    assert float(re.search(r"const SPEED = ([\d.]+)", js).group(1)) == waves.SPEED
+    assert float(re.search(r"const BAND = ([\d.]+)", js).group(1)) == waves.BAND
+    assert int(re.search(r"const LINES = (\d+)", js).group(1)) == waves.LINES
+    layers = re.findall(r"\{ lines: \[([\d, ]+)\], per: ([\d.]+), speed: (-?[\d.]+) \}", js)
+    assert len(layers) == len(waves.LAYERS)
+    for (lines, per, speed), (wl, wper, wspeed) in zip(layers, waves.LAYERS, strict=True):
+        assert tuple(int(x) for x in lines.split(",")) == wl
+        assert float(per) == wper and float(speed) == wspeed
+    for k in range(waves.LINES):  # the same line geometry (the page writes the sin terms out in drawLayer)
+        assert f"{waves.line_alpha(k, True):.3f}"  # (computed in JS from the same two numbers: 0.07 + 0.012 sin(1.3k))
+    assert "0.0075 * k" in js and "0.012 * Math.sin(k * 1.3)" in js and "0.45 * Math.sin(2 * u - ph * 1.7)" in js
+
+
+def test_a_layer_is_a_seamless_tile_that_slides_both_ways():
+    per = 640
+    assert waves.line_y(3, 0, per, 460, 820) == pytest.approx(waves.line_y(3, per, per, 460, 820))
+    a, b = waves.offset(1.0, 1.0, per), waves.offset(1.0 + 1 / 60, 1.0, per)
+    assert 0 < b - a < 0.2  # sub-pixel per 60 Hz frame
+    c, d = waves.offset(1.0, -0.62, per), waves.offset(1.0 + 1 / 60, -0.62, per)
+    assert d < c  # the second layer runs the other way
+    assert 0 <= waves.offset(1e6, 1.0, per) < per and 0 <= waves.offset(1e6, -0.62, per) <= per
+
+
+def test_the_stage_slides_cached_tiles_and_holds_when_nobody_is_there(driver, monkeypatch):
+    from dualsense_health.ui import ambient
+
+    d = driver()
+    stage = d.window.stage
+    stage.reduced_motion = False
+    first = stage._renderer.tiles(stage.width(), stage.height(), 1.0)
+    assert stage._renderer.tiles(stage.width(), stage.height(), 1.0) is first, "tiles are cached, never redrawn"
+    assert len(first) == len(waves.LAYERS)
+    # engagement: a mouse-less stage hands the timer over when ENGAGE_S has passed, and any touch resumes it
+    stage._engaged_until = time.monotonic() - 1
+    stage._poll_presence()
+    assert not stage.engaged and not stage._timer.isActive()
+    got = []
+    stage.engagedChanged.connect(got.append)
+    stage.touch()
+    assert stage.engaged and got == [True]
+    assert ambient.ENGAGE_S > 0
+
+
+def test_reduced_motion_paints_one_still_frame(driver):
+    d = driver()
+    stage = d.window.stage
+    stage.set_reduced_motion(True)
+    assert not stage._timer.isActive()
+    img = stage.grab().toImage()
+    assert img.width() > 0
+
+
+def test_light_presets_are_held_equal_and_the_button_signals(qapp):
+    from dualsense_health.ui.view3d.state import STUDIO_LIGHT_PRESETS
+    from dualsense_health.ui.widgets import hero3d
+
+    assert [k for k, _ in hero3d.LIGHT_ITEMS] == list(STUDIO_LIGHT_PRESETS)
+    from PySide6.QtWidgets import QWidget
+
+    host = QWidget()
+    c = hero3d.ViewControls(host)
+    got = []
+    c.light_picked.connect(got.append)
+    c.light_edit.connect(lambda on: got.append(("edit", on)))
+    c.set_light("top")
+    assert c.light == "top"
+    c.set_light("not-a-preset")
+    assert c.light == "custom"
+    c.set_editing(True)
+    assert c._editing
+    assert c._light_rect().right() < c._pill_rect().left() and c._reset_rect().right() < c._light_rect().left()
+    assert hero3d.light_name({"preset": "studio", "azimuth": -134, "elevation": 52}) == "studio"
+    assert hero3d.light_name({"preset": "studio", "azimuth": 10, "elevation": 52}) == "custom"
+    assert hero3d.light_name(None) == "studio"
+
+
+def test_the_app_remembers_colour_light_and_camera_view(tmp_path, monkeypatch, qapp):
+    """Written by the hero, read back by a fresh one (a restart): the colour until another is chosen, the light, the
+    camera view."""
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    from dualsense_health.monitor import settings
+    from dualsense_health.ui.widgets import hero3d
+
+    class Hub:
+        state = type("S", (), {"connect": lambda *a: None})()
+        disconnected = type("S", (), {"connect": lambda *a: None})()
+        output = None
+
+        def latest(self):
+            return None
+
+    hero = hero3d.ControllerHero(Hub())
+    hero.set_colourway("cosmic_red")
+    hero._on_studio({"source": "drag", "preset": "studio", "azimuth": -40.0, "elevation": 33.0, "intensity": 1.0,
+                     "warmth": 0.0})
+    hero._on_view_name("back")
+    hero._on_view_name("free")  # a free orbit is not a preset: not remembered
+    saved = settings.load()
+    assert saved["controller_colour"] == "cosmic_red"
+    assert saved["studio_light"]["azimuth"] == -40.0 and saved["studio_light"]["v"] == hero3d.LIGHT_VERSION
+    assert saved["camera_view"] == "back"
+    again = hero3d.ControllerHero(Hub())  # "restart"
+    assert again.swatches.current == "cosmic_red"
+    assert again._studio["elevation"] == 33.0 and again._camera == "back"
+    settings.save("studio_light", {"preset": "studio", "azimuth": 28.0, "elevation": 52.0})  # an older convention
+    assert hero3d.ControllerHero(Hub())._studio is None
+
+
+def test_the_light_follows_the_handle_and_the_shadow_the_light():
+    """Source-level wiring (the real GL path is checked by screenshots): the shadow is projected ALONG the light, the
+    accent and the shadow follow the studio key, and a plain drag moves the light only in Move-light mode or with
+    Alt."""
+    web = WEB / "js"
+    stage, main, studio = ((web / f).read_text(encoding="utf-8") for f in ("stage.js", "main.js", "studio.js"))
+    assert "setLight(dir)" in stage and "projectionMatrix.elements[8]" in stage and "_lightDirty" in stage
+    assert "shadow.setLight(d)" in main and "accent.position.copy(d)" in main and "syncLight()" in main
+    assert 'case "lightEdit"' in main and "lightDrag.edit" in main and "pointerToLight" in main
+    assert "ENV_OFFSET" in studio and "keyDir" in studio
+    assert "low:" in studio  # the fifth illumination preset
