@@ -285,7 +285,7 @@ def test_the_help_answer_has_the_three_facts():
     try:
         monkey.setattr(sys, "platform", "win32")
         faq = importlib.reload(faq)
-        answer = dict(faq.QA)["Using the translator (Xbox or PS4)"]
+        answer = dict(faq.QA)["Compatibility: playing as Xbox or PS4"]
     finally:
         monkey.undo()
         importlib.reload(faq)
@@ -293,7 +293,7 @@ def test_the_help_answer_has_the_three_facts():
     assert "Xbox Guide" in answer and "PS4 controller" in answer and "Compatibility page" in answer
     assert "up to you" in answer and "switch it off before" not in answer  # anti-cheat is the person's choice
     assert "Settings ▸" not in answer  # it moved to its own page
-    mac = dict(faq.QA)["Using the translator (Xbox or PS4)"] if sys.platform != "win32" else ""
+    mac = dict(faq.QA)["Compatibility: playing as Xbox or PS4"] if sys.platform != "win32" else ""
     assert not mac or mac.startswith("Windows only")
 
 
