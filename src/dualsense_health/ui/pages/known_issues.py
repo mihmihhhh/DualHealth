@@ -302,14 +302,17 @@ class IssueRow(QWidget):
         self.latest.setObjectName("muted")
         self.latest.setFont(theme.ui_font(12))
         self.latest.setWordWrap(True)
-        self.latest.setVisible(bool(self.latest.text()) and not self.resolved)
+        if not self.latest.text() or self.resolved:  # hide only: showing a not-yet-placed widget opens a window
+            self.latest.hide()
         col.addWidget(self.latest, 0, Qt.AlignmentFlag.AlignLeft)
         self.quiet_note = QLabel(f"Not seen since {day(issue.last_seen, now)}")
         self.quiet_note.setObjectName("faint")
-        self.quiet_note.setVisible(self.quiet)
+        if not self.quiet:
+            self.quiet_note.hide()
         col.addWidget(self.quiet_note, 0, Qt.AlignmentFlag.AlignLeft)
         self.toggle = Toggle("Timeline")
-        self.toggle.setVisible(bool(issue.log) or bool(issue.detail))
+        if not (issue.log or issue.detail):
+            self.toggle.hide()
         col.addWidget(self.toggle, 0, Qt.AlignmentFlag.AlignLeft)
         self.timeline = _Timeline(issue, now)
         self.timeline.setVisible(False)
