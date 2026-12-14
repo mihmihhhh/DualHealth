@@ -119,7 +119,8 @@ def test_every_licence_text_is_found_for_the_build():
         # built from do), so on a dev machine only those four Qt-family "no licence file" gaps are tolerated. Everything
         # the repo ships (own files, the LGPL/GPL texts) and every other dependency must still be present, and the
         # Windows/CI run keeps the strict check below.
-        qt = {f"{n}: no licence file in its package" for n in ("PySide6", "PySide6_Essentials", "PySide6_Addons", "shiboken6")}
+        qt = {f"{n}: no licence file in its package"
+      for n in ("PySide6", "PySide6_Essentials", "PySide6_Addons", "shiboken6")}
         gaps = [g for g in gaps if g not in qt]
     else:
         assert any(d.startswith(str(Path("licenses") / "PySide6")) for d in dests)

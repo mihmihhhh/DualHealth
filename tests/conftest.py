@@ -85,7 +85,8 @@ def _track_runners() -> None:
 
 def _reset_activity() -> None:
     """The app's activity (front / behind / away) is a process-wide singleton: a test that forces another state and
-    does not put it back made the next tests start "away" (test_mac_optimising's presence-poll test, order-dependent)."""
+    does not put it back made the next tests start "away" (test_mac_optimising's presence-poll test, order-dependent).
+    """
     from dualsense_health.ui import activity as act
 
     act.activity().force(act.FRONT)

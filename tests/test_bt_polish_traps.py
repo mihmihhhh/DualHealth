@@ -734,7 +734,8 @@ def _pretend_windows_11(monkeypatch):
     import types
 
     monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setattr(sys, "getwindowsversion", lambda: types.SimpleNamespace(major=10, minor=0, build=22631), raising=False)
+    win11 = types.SimpleNamespace(major=10, minor=0, build=22631)
+    monkeypatch.setattr(sys, "getwindowsversion", lambda: win11, raising=False)
 
 
 @pytest.mark.parametrize("platform", ["win32", "darwin"])
@@ -764,7 +765,6 @@ def test_sticks_menu_offers_range_over_bluetooth_only_where_tested(monkeypatch, 
 def test_range_flow_over_bluetooth_ends_with_keep_asking_for_the_cable(monkeypatch, tmp_path):
     """The whole flow over Bluetooth in the app (Windows): measure, store (temporary), and Keep says to plug in
     instead of opening the "Keep permanently" question."""
-    import dualsense_health.device as dev
     from dualsense_health.protocol.constants import Transport
     from dualsense_health.sim import device as simdev
     from dualsense_health.sim.driver import AppDriver
