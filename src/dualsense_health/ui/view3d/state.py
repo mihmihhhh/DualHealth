@@ -304,8 +304,8 @@ class StateAdapter:
 STUDIO_LIGHT_PRESETS: dict[str, dict[str, float]] = {
     "studio": {"azimuth": -134.0, "elevation": 52.0, "intensity": 1.0, "warmth": 0.08},
     "top": {"azimuth": -162.0, "elevation": 88.0, "intensity": 1.0, "warmth": -0.12},
-    "dramatic": {"azimuth": -84.0, "elevation": 24.0, "intensity": 1.15, "warmth": 0.22},
-    "soft": {"azimuth": -162.0, "elevation": 62.0, "intensity": 0.9, "warmth": 0.0},
+    "dramatic": {"azimuth": -150.0, "elevation": 22.0, "intensity": 1.3, "warmth": -0.2},
+    "soft": {"azimuth": -162.0, "elevation": 62.0, "intensity": 0.8, "warmth": 0.04},
     "low": {"azimuth": -104.0, "elevation": 14.0, "intensity": 1.05, "warmth": 0.16},
 }
 DEFAULT_STUDIO_LIGHT = "studio"

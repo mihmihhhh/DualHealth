@@ -235,3 +235,6 @@ def apply(app, mode: str | None = None) -> None:
     _set_constants(mode or saved_mode())
     app.setFont(ui_font(13))
     app.setStyleSheet(stylesheet())
+    from . import apptip  # every tooltip of the app is drawn on the app's glass (apptip.py), not by the system
+
+    apptip.install(app)

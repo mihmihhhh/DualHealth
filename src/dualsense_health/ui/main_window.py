@@ -429,6 +429,8 @@ class MainWindow(QMainWindow):
         if self.nav.is_open():
             self.menu_panel.close_menu()
             return
+        if self.hero.stop_light_edit():  # "Move light" is on: Esc puts the drag back to the camera
+            return
         for card in (getattr(page, "calibrate", None), getattr(page, "range_fix", None)):
             if card is not None and card.isVisible() and card.cancellable():
                 card.cancel()

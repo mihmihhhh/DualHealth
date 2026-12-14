@@ -166,3 +166,37 @@ Owner's verdict on r4c: "pretty bad" (thick glowing bundles on a navy gradient, 
 - Not mine, already failing before: tests/test_motion.py::test_nav_ink_travels_with_the_pill + ::test_reduced_motion_dissolves_instead_of_sliding (PageMenu has no `_x`).
 - tools/intro_capture.py now also logs handoff/revealing times; DSH_CAP_NO_ENTRANCE=1 films the lines without the controller.
 - Output: <local media folder>/dualsense-round5/{intro-dark.mp4,intro-light.mp4,intro-dark-sheet.jpg,history-dark.png,history-light.png}
+
+# ROUND 6 (worker r6, 2026-12-14) - light source in the Overview UI, every tooltip on the app's glass, final page sweep
+## 1. Light source (verified present + working on the merged branch, then made visible and distinct)
+- Present and working after the merge: Light button (sun, left of the camera pill) -> list Studio / Top / Rim / Soft / Low side + Move light; Move light = plain drag on the controller shows the dome
+  handle (Option/Alt-drag does the same); choice + position saved (studio_light in settings.json, now LIGHT_VERSION 3) and restored.
+- ViewControls (widgets/hero3d.py) is now one keyboard / controller stop with three segments (reset, light, view): Left/Right move between them (passed on at the ends, so the d-pad walks on to the
+  next widget), Enter/Space/Up/Down open the one in focus, L opens the light list from anywhere, Esc ends Move light (also from anywhere in the window: MainWindow._escape -> hero.stop_light_edit()),
+  else flies back to the front view. The focus ring (it was never drawn: note_focus was not called) now sits on the focused segment. Chrome fade unchanged: the pill + sun stay while the rest fades.
+- Discoverability without clutter: (a) hover text per control (apptip), (b) preset rows carry one-line tips, (c) a first-use note on the app's glass above the sun ("Tap the sun to change the light.
+  Or hold Option and drag.", 9 s, once ever: settings light_hint_seen), (d) while Move light is on a note says how to drag and finish.
+- Presets visibly distinct from the front view (studio.js STUDIO_PRESETS got three more per-preset keys: panel = the reflected key panel, amb = room / horizon / floor, env = scene.environmentIntensity; no
+  per-frame work added: all are eased with the others and only baked on change, env is a uniform):
+  Rim = light from behind-left (az -150, el 22), cool, no front panel / fill / scrim, dim room, strong edge strips: darker front + lit edges (light theme: dark front, bright rim). Soft = wide, flat, low contrast.
+  Low side and Top unchanged apart from the new keys. state.py presets + labels ("Top light" -> "Top") kept in step (tests hold JS == Python).
+- Learned: the reflected key panel sits ENV_OFFSET (162 deg) round from the light handle, so "a light from behind" needs the panel switched off, not just a behind azimuth; and strong rim strips light the
+  front diffusely (bright) - Rim stays at strip level 3.0 with env 0.6.
+## 2. Tooltips = the app's glass (ui/apptip.py, new; installed by theme.apply)
+- Every tooltip is drawn by TipWindow: frameless, translucent, click-through, the same frosted glass as the menus (design.paint_glass_sheet: blurred window behind it incl. the 3D view, veil, fine edge), app font 12,
+  TEXT colour, radius 12, padding 12x8, max 300 px, fades in 120 ms (not with reduced motion), hides on leave / click / key / wheel / app inactive. Replaces the system tooltip in both themes (the QToolTip stylesheet rule
+  stays only as a fallback). QMenu rows with their own text (setToolTipsVisible) and drawn controls (tip_at(pos): ViewControls) use it too; apptip.Hint = the same glass shown on purpose.
+- NOT an app-wide event filter: even a no-op Python filter on QApplication segfaulted PySide while Qt objects were built (QWidget/QMenu setToolTip(sVisible) are wrapped once instead, the widget that gets text gets the
+  one shared filter). Web view: the only `title` attribute (credit "i") removed (aria-label stays) so Chromium draws nothing; tests/test_apptip.py holds that.
+- Audit: 62 setToolTip sites in 19 files (brand, main_window subtitle x2, RoundButton, link chip, dashboard x4, sticks x7, calibrate/range cards x7, haptics x7, sensors x5, triggers x5, audio_lights x6, buttons x2,
+  history x3, settings x4, troubleshoot x2, games_check, common) + 5 preset rows + Move light + 3 ViewControls places + 1 web title. All now on the glass. Wording follows the copy rules (short, plain, calm,
+  sentence case); two changes: "...rest at exactly 128" -> "...rest dead centre" (sticks.py, calibrate_card.py). Left on purpose: the numbers-for-those-who-ask tips (mg readings, "Starts at point N"), the Windows-side
+  light-cue text. Tried and reverted: unifying "Connect a controller to use this." with "Connect the controller first." (test_fix_help_readability holds the first).
+## 3. Page sweep (10 pages + History end + Checkup entry, dark + light, 1280x820 and 900x600; sheets in dualsense-round6/)
+- Programmatic audit at 900x600 (any visible widget outside the window horizontally / label text wider than its box): 0 findings; visual pass: no misalignment, clipping or old-style widgets found; waves centred
+  on every page (CENTRE test passes); Known issues block in History reads well (with and without history). No small UI fixes were needed beyond the above.
+- Listed, not fixed: Up/Down in ViewControls open menus, so a controller user cannot move focus past it with the d-pad's vertical axis (pre-existing); the Soft preset is flat by design - a fifth look that reads less
+  from a distance; saved lights from before v3 are dropped (one-off).
+## Bench (tools/presented_bench.py r6 dark, Overview): idle 7.7 % CPU (r4b settled 8.0), RSS 1239 MB (1243), drag CPU 32.6 % (41.7), drag captures 384/384 changed, 0 dup, event-loop lag p99 1.73 ms (1.7).
+## Tests: test_apptip (6, new) + test_overview_hero + test_view3d_* + test_waves_light + test_intro + test_page_menu: 178 passed; history/settings/motion/gamepad/explore/fix_history: 105 passed, 1 failed
+(test_explore_flows_help_settings::test_the_usb_bluetooth_answer_fits_a_default_window: fails on the untouched HEAD too); audio_lights/light_cues_ui/fix_sticks/fix_testpages/brand_intro/fix_help_readability pass after the revert above. ruff src tests: clean.

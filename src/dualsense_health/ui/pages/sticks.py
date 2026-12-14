@@ -171,7 +171,7 @@ class SticksPage(QWidget):
         menu.setToolTipsVisible(True)
         items = [a for a in menu.actions() if not a.isSeparator()]
         self._fix_items = {"centre": items[0], "range": items[1]}
-        fine_tip = ("Adjusts the stored centre until both sticks rest at exactly 128. Use it when a stick rests "
+        fine_tip = ("Nudges the stored centre until both sticks rest dead centre. Use it when a stick rests "
                     "a little off.")
         flick_tip = ("Teaches the centre from a few flicks. Use it when a stick rests somewhere different after you "
                      "have used it.")

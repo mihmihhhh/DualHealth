@@ -43,7 +43,7 @@ export function initCredit({ openUrl }) {
                  el("p", { class: "credit-mod", text: "Viewer: three.js r170 (MIT)." }));
   // the head line needs live links too (cloneNode drops listeners)
   pop.firstChild.replaceChildren(s.pre, link("model", s.title), s.by, link("author", s.author), s.sep, link("license", s.license));
-  const btn = el("button", { class: "credit-btn", type: "button", "aria-label": "3D model credit", title: "3D model credit", text: "i" });
+  const btn = el("button", { class: "credit-btn", type: "button", "aria-label": "3D model credit", text: "i" }); // no `title`: Chromium would draw its own tooltip
   root.append(pop, line, btn);
   let isOpen = false;
   const open = (on) => { isOpen = on; root.classList.toggle("open", on); };

@@ -82,7 +82,7 @@ class CalibrateCard(Card):
         self.go = Pill("Start")
         self.fine = Pill("Fine-tune centre automatically (~10 s, hands off)")
         self.fine.setObjectName("secondary")
-        self.fine.setToolTip("Adjusts the controller's stored centre values until both sticks rest at exactly 128. "
+        self.fine.setToolTip("Nudges the stored centre until both sticks rest dead centre. "
                              "Use it after a calibration, or any time a stick rests slightly off.")
         self.keep = Pill("Keep")
         self.undo = Pill("Undo")
