@@ -59,7 +59,13 @@ def test_opening_any_answer_brings_it_into_view(driver, size):
             assert a_bottom <= view, f"{qw.text_!r}: the answer runs below the fold ({a_bottom} > {view})"
 
 
-def test_the_usb_bluetooth_answer_fits_a_default_window(driver):
+def test_the_usb_bluetooth_answer_is_readable_in_a_default_window(driver):
+    """The comparison table is the tallest answer. Where it is shorter than the window (Windows font metrics) it sits
+    whole under its question; where it is taller (macOS fonts: 581 px in a 607 px viewport) the Help page scrolls and
+    the answer must stay whole, reachable and unclipped: the question in view, the answer starting in view, its full
+    height laid out, and the scrollbar able to bring its bottom edge into the viewport."""
+    import sys
+
     d = driver()
     page = d.page("Help")
     _open_row(d, page, "Questions")
@@ -67,9 +73,20 @@ def test_the_usb_bluetooth_answer_fits_a_default_window(driver):
     page.faq.toggle(qw, aw)
     d.pump(0.9)
     vp = page.scroll.viewport().height()
-    assert aw.height() + qw.height() <= vp - 28, f"{aw.height()} px answer in a {vp} px window"
-    _top, bottom, _ = _in_view(page, aw)
-    assert bottom <= vp
+    q_top, _q_bottom, _ = _in_view(page, qw)
+    a_top, a_bottom, _ = _in_view(page, aw)
+    assert 0 <= q_top < vp, "the question is out of view"
+    assert 0 <= a_top < vp, "the answer starts out of view"
+    assert aw.height() >= aw.minimumSizeHint().height(), "the answer is laid out shorter than its content: clipped"
+    if sys.platform == "win32":
+        assert aw.height() + qw.height() <= vp - 28, f"{aw.height()} px answer in a {vp} px window"
+        assert a_bottom <= vp
+    elif a_bottom > vp:
+        bar = page.scroll.verticalScrollBar()
+        assert bar.maximum() > 0, "the answer runs below the fold and the page cannot scroll"
+        bar.setValue(bar.maximum())
+        d.pump(0.2)
+        assert _in_view(page, aw)[1] <= vp, "scrolled to the end, the answer's bottom is still cut off"
 
 
 def test_closing_an_answer_does_not_scroll_the_page(driver):

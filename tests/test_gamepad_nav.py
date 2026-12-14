@@ -51,6 +51,8 @@ def test_dpad_moves_focus_and_cross_presses(d):
     w.pages[0].controller_busy = lambda: False  # keep the test about the press itself
     tap(d, "cross")
     assert clicked == [1]
+    w.pages[0].checkup.stop()  # the press also started a real Checkup: it must not outlive the test
+    d.pump(0.3)
 
 
 def test_never_while_another_app_is_in_front(d):

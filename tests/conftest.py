@@ -51,3 +51,62 @@ def _no_real_login_item():
                 winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
             except OSError:
                 pass
+
+
+# A Checkup / internal check a test started and never stopped keeps running on the shared QApplication's timers and
+# worker threads, and finishes during a LATER test, writing its findings into that test's data folder (the flaky
+# test_issues_pages::test_a_retest_is_not_a_finding: "checkup:internals" found, 2026-12-14). So every runner made during
+# a test is stopped when the test ends.
+_RUNNERS: list = []
+_RUNNER_PATCHED = False
+
+
+def _track_runners() -> None:
+    global _RUNNER_PATCHED
+    if _RUNNER_PATCHED:
+        return
+    import weakref
+
+    from dualsense_health.ui.checkup import CheckupRunner
+    from dualsense_health.ui.internal_check import InternalCheckRunner
+
+    for cls in (CheckupRunner, InternalCheckRunner):
+        original = cls.__init__
+
+        def tracked(self, *a, _original=original, **k):
+            _original(self, *a, **k)
+            _RUNNERS.append(weakref.ref(self))
+
+        cls.__init__ = tracked
+    _RUNNER_PATCHED = True
+
+
+def _reset_activity() -> None:
+    """The app's activity (front / behind / away) is a process-wide singleton: a test that forces another state and
+    does not put it back made the next tests start "away" (test_mac_optimising's presence-poll test, order-dependent)."""
+    from dualsense_health.ui import activity as act
+
+    act.activity().force(act.FRONT)
+
+
+@pytest.fixture(autouse=True)
+def _no_checkup_outlives_its_test():
+    try:
+        _track_runners()
+        _reset_activity()
+    except ImportError:  # no PySide6 here: no runners either
+        yield
+        return
+    yield
+    try:
+        _reset_activity()
+    except Exception:  # noqa: BLE001
+        pass
+    for ref in _RUNNERS:
+        runner = ref()
+        if runner is not None:
+            try:
+                runner.stop()
+            except Exception:  # noqa: BLE001 - already deleted with its window, or nothing running
+                pass
+    _RUNNERS.clear()

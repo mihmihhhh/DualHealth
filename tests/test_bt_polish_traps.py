@@ -728,6 +728,15 @@ def test_range_over_usb_is_sent_unchanged(monkeypatch):
     assert sent[0] == cal.payload(cal.REPORT_CALIB, cal.RANGE_BEGIN)
 
 
+def _pretend_windows_11(monkeypatch):
+    """Patch sys.platform to win32 AND give sys.getwindowsversion a plausible Windows 11 value: the code reads the
+    build number, and the attribute does not exist on macOS/Linux (raising=False makes the test portable)."""
+    import types
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "getwindowsversion", lambda: types.SimpleNamespace(major=10, minor=0, build=22631), raising=False)
+
+
 @pytest.mark.parametrize("platform", ["win32", "darwin"])
 def test_sticks_menu_offers_range_over_bluetooth_only_where_tested(monkeypatch, tmp_path, platform):
     import dualsense_health.device as dev
@@ -736,7 +745,10 @@ def test_sticks_menu_offers_range_over_bluetooth_only_where_tested(monkeypatch, 
     from dualsense_health.sim.driver import AppDriver
 
     monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(dev.sys, "platform", platform)
+    if platform == "win32":
+        _pretend_windows_11(monkeypatch)
+    else:
+        monkeypatch.setattr(dev.sys, "platform", platform)
     simdev.SIM_NVM.clear()
     d = AppDriver("offset")
     try:
@@ -759,7 +771,7 @@ def test_range_flow_over_bluetooth_ends_with_keep_asking_for_the_cable(monkeypat
     from dualsense_health.ui.pages import range_card
 
     monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(dev.sys, "platform", "win32")
+    _pretend_windows_11(monkeypatch)
     asked = []
     monkeypatch.setattr(range_card, "ask", lambda *a, **k: asked.append(a) or True)
     simdev.SIM_NVM.clear()
