@@ -84,7 +84,14 @@ if ARGS.seeded:  # the simulator's controller with 30 days of history and a few 
     _issues.note(_st, _CID, "stick:right:range", "watch", "Right stick doesn't reach the edge", "", "sticks_test", _ago(10))
     _issues.passed(_st, _CID, "stick:right:range", "sticks_test", "", _ago(6))
     _st.close()
-from dualsense_health.ui.main_window import PAGES  # noqa: E402
+import dualsense_health.sim.driver as _drv  # noqa: E402
+import dualsense_health.ui.main_window as _mw  # noqa: E402
+
+if _mw.XBOX not in _mw.PAGES:  # the audit is the Windows window: the PS to Xbox page is in the list, before Help
+    _pages = list(_mw.PAGES)
+    _pages.insert(_pages.index("Help"), _mw.XBOX)
+    _mw.PAGES = _drv.PAGES = tuple(_pages)
+PAGES = _mw.PAGES
 
 W, H = (int(v) for v in ARGS.size.split("x"))
 PSEUDO = ARGS.lang == "pseudo"
@@ -376,6 +383,35 @@ class Audit:
             self.scroll_state(f"page:{name}", page)
             self.check(f"page:{name}")
 
+    def v_xbox_states(self):
+        """The PS to Xbox page with a live translator: running, HidHide missing / hidden / waiting for a replug."""
+        import types
+
+        from dualsense_health.translator import notice
+
+        page = self.page(_mw.XBOX)
+        changed = types.SimpleNamespace(connect=lambda fn: None, emit=lambda: None)
+        real_wanted = notice.hide_wanted
+        real_tr = getattr(self.w, "translator", None)
+        try:
+            for name, running, status, hide, wanted in (
+                ("missing", True, ("running", notice.RUNNING + " (player 1)."), ("not_installed", notice.HIDE_NOT_INSTALLED), False),
+                ("hidden", True, ("running", notice.RUNNING + " (player 1)."), ("hidden", notice.HIDE_ON), True),
+                ("replug", True, ("running", notice.RUNNING + " (player 1)."), ("replug", notice.HIDE_REPLUG), True),
+                ("blocked", True, ("running", notice.RUNNING + " (player 1)."), ("error", notice.HIDE_BLOCKED_US), True),
+                ("nodriver", False, ("no_driver", notice.NO_DRIVER), ("off", notice.HIDE_OFF), False),
+            ):
+                notice.hide_wanted = lambda cfg=None, w=wanted: w
+                self.w.translator = types.SimpleNamespace(
+                    changed=changed, engine=types.SimpleNamespace(running=running), status=lambda s=status: s,
+                    hide_status=lambda h=hide: h, set_hide=lambda on: None, set_enabled=lambda on: None)
+                page.refresh()
+                self.check(f"xbox:{name}", page)
+        finally:
+            notice.hide_wanted = real_wanted
+            self.w.translator = real_tr
+            page.refresh()
+
     def v_page_menu(self):
         self.page("Overview")
         self.w.nav.toggle()
@@ -541,6 +577,7 @@ class Audit:
 
 VIEWS = [
     "pages",
+    "xbox_states",
     "page_menu",
     "language_menu",
     "running",

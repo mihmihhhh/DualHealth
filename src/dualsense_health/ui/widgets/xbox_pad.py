@@ -107,13 +107,14 @@ class XboxPadView(QWidget):
         p.setFont(f)
         colour = QColor(theme.BG) if key in self._on else QColor(theme.TEXT if key in self.tested else theme.GLYPH)
         p.setPen(colour)
-        p.drawText(QRectF(c.x() - 30, c.y() - 15, 60, 30), Qt.AlignmentFlag.AlignCenter, text)
+        # the rect is taller than the ink so the font's whole line box fits (the fit audit measures it)
+        p.drawText(QRectF(c.x() - 30, c.y() - 24, 60, 48), Qt.AlignmentFlag.AlignCenter, text)
 
     def _caption(self, p: QPainter, text: str, c: QPointF) -> None:
         f = QFont(theme.ui_font(19))
         p.setFont(f)
         p.setPen(QColor(theme.MUTED))
-        p.drawText(QRectF(c.x() - 70, c.y() - 14, 140, 28), Qt.AlignmentFlag.AlignCenter, text)
+        p.drawText(QRectF(c.x() - 70, c.y() - 20, 140, 40), Qt.AlignmentFlag.AlignCenter, text)
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
