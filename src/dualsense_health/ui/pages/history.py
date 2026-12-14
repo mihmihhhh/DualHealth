@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QPointF, QRectF, QRunnable, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -32,7 +32,7 @@ from ...health.analysis import ORDER, Summary
 from ...i18n import mark, tr, trn
 from ...storage.history import HistoryStore
 from ...storage.paths import data_dir
-from .. import theme
+from .. import history_conclusion, issue_advice, theme
 from ..design import Pill, eased, fade_in, glow, mix, run
 from ..hub import ControllerHub
 from .common import VerdictDot, actions_bar, hint, label, prose, prose_html, set_prose
@@ -123,6 +123,52 @@ class _Word(QWidget):
         p.setFont(self._font)
         p.setPen(QColor(theme.VERDICT_COLOURS.get(self.level, theme.MUTED)))
         p.drawText(self.rect(), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text)
+
+
+class _Conclusion(QWidget):
+    """The calm line at the top of the page: a small dot in the level's colour and one sentence
+    (ui/history_conclusion.py). Painted dot, wrapping text; hidden when there is nothing true to say."""
+
+    DOT = 8
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.level = "info"
+        self.dot = QWidget()
+        self.dot.setFixedSize(self.DOT + 4, 20)
+        self.dot.paintEvent = self._paint_dot  # a tiny painted widget: no class of its own
+        self.text = QLabel("")
+        self.text.setFont(theme.ui_font(13))
+        self.text.setWordWrap(True)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 2, 0, 2)
+        lay.setSpacing(8)
+        lay.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignTop)
+        lay.addWidget(self.text, 1)
+        self.kind = ""
+        self.set(None)
+
+    def _paint_dot(self, _e) -> None:
+        p = QPainter(self.dot)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(theme.VERDICT_COLOURS.get(self.level, theme.MUTED)))
+        p.drawEllipse(QRectF(2, 7, self.DOT, self.DOT))
+
+    def set(self, c) -> None:
+        self.kind = c.kind if c else ""
+        self.level = c.level if c else "info"
+        self.text.setText(c.text if c else "")
+        self.setAccessibleName(self.text.text())
+        self.setVisible(bool(c))
+        self.dot.update()
+
+    def fit(self, width: int) -> None:
+        w = max(120, width)
+        self.text.setMinimumSize(0, 0)
+        self.text.setMaximumSize(16777215, 16777215)
+        self.text.setFixedWidth(max(60, w - self.DOT - 12 - 8))
+        self.text.setFixedHeight(max(0, self.text.heightForWidth(self.text.width())))
 
 
 class _Finding(QWidget):
@@ -561,6 +607,31 @@ class HistoryPage(QWidget):
         self.empty_range.setContentsMargins(0, 0, 0, 0)
         self._switch_on_empty = False
 
+        # the header: the conclusion on the left, Export on the right. It stays put above the scrolling page, so Export
+        # is always reachable without scrolling (owner, 2026-12-14); both are hidden on the empty page.
+        self.conclusion = _Conclusion()
+        self.export_btn = Pill(tr("Export report…"))
+        self.export_btn.setEnabled(False)
+        sp = self.export_btn.sizePolicy()
+        sp.setRetainSizeWhenHidden(True)
+        self.export_btn.setSizePolicy(sp)
+        self.export_btn.setObjectName("secondary")
+        self.export_btn.clicked.connect(self.export)
+        self.head = QWidget()
+        head_row = QHBoxLayout(self.head)
+        head_row.setContentsMargins(MARGIN, 0, MARGIN, 0)
+        self.head_inner = QWidget()
+        self.head_inner.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        hi = QHBoxLayout(self.head_inner)
+        hi.setContentsMargins(0, 0, 0, 0)
+        hi.setSpacing(16)
+        hi.addWidget(self.conclusion, 1, Qt.AlignmentFlag.AlignVCenter)
+        hi.addWidget(self.export_btn, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        head_row.addWidget(self.head_inner)  # (its margins follow the page's content box: _fit_head)
+        self.head.setVisible(False)
+        outer.addWidget(self.head)
+        self._items: list = []
+
         self.stack = QStackedWidget()
         outer.addWidget(self.stack, 1)
 
@@ -640,25 +711,12 @@ class HistoryPage(QWidget):
         cols.addLayout(self.left, 1)
         cols.addLayout(right, 1)
         flow.addLayout(cols)
-        # Export closes the page, in the flow: no floating pill over a chart, nothing in a corner (UX explore #14)
-        self.export_btn = Pill(tr("Export report…"))
-        self.export_btn.setEnabled(False)
-        sp = self.export_btn.sizePolicy()
-        sp.setRetainSizeWhenHidden(True)
-        self.export_btn.setSizePolicy(sp)
-        self.export_btn.setObjectName("secondary")
-        self.export_btn.clicked.connect(self.export)
-        export_row = QHBoxLayout()
-        export_row.addStretch(1)
-        export_row.addWidget(self.export_btn)
-        export_row.addStretch(1)
-        flow.addLayout(export_row)
         scroll.setWidget(body)
         self.stack.addWidget(scroll)
         self.content = scroll
         self._body = body
 
-        self.actions = actions_bar()  # nothing in the corner: Export lives at the end of the page
+        self.actions = actions_bar()  # nothing in the corner: Export lives in the page's header, top right
         self.hint = hint("")
         self.hint.setText(self._default_hint())
 
@@ -680,23 +738,40 @@ class HistoryPage(QWidget):
         self._badge_timer.timeout.connect(self.refresh_badge)
         self._badge_timer.start(BADGE_MS)
         QTimer.singleShot(1500, self.refresh_badge)
+        hub.disconnected.connect(lambda *_: self._update_conclusion())  # "not connected": no verdict either way
         hub.connected.connect(lambda _i: self.refresh(force=True) if self.isVisible() else None)
         hub.connected.connect(lambda _i: QTimer.singleShot(800, self.refresh_badge))
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
         self._fit_findings()
+        QTimer.singleShot(0, self._refit_head)  # the scroll area has its new width by then
 
     def _fit_findings(self) -> None:
         """The findings column is half of the centred page (two even columns)."""
         vw = self.content.viewport().width() or self.width()
         inner_w = min(PAGE_MAX, vw - 2 * MARGIN)
+        self._fit_head(min(PAGE_MAX, (self.width() or vw) - 2 * MARGIN))
         left_w = (inner_w - COL_GAP) // 2
         for i in range(self.findings_box.count()):
             w = self.findings_box.itemAt(i).widget()
             if isinstance(w, _Finding):
                 w.fit(left_w)
         self.issues.fit(left_w)
+
+    def _refit_head(self) -> None:
+        self._fit_head(min(PAGE_MAX, self.width() - 2 * MARGIN))
+
+    def _fit_head(self, inner_w: int) -> None:
+        """The header lines up with the page under it: the scroll bar's width comes off its right side. The conclusion
+        takes the header's width minus Export's (a wrapping label needs its real width)."""
+        left, right = MARGIN, MARGIN
+        if self.stack.currentIndex() == 1 and self.inner.width() > 100:  # the page's own content box, exactly
+            left = max(0, self.inner.mapTo(self, QPoint(0, 0)).x())
+            right = max(0, self.width() - left - self.inner.width())
+            inner_w = self.inner.width()
+        self.head.layout().setContentsMargins(left, 0, right, 0)
+        self.conclusion.fit(inner_w - self.export_btn.sizeHint().width() - 16)
 
     # ------------------------------------------------------------------------------------- visibility
     def showEvent(self, e) -> None:  # noqa: N802
@@ -851,6 +926,7 @@ class HistoryPage(QWidget):
         self.summary = s
         if known is not None:
             self._issue_cid, items = known
+            self._items = items
             self.issues.set_issues(items)
             self.empty_issues.set_issues(items)
             self.issues_open.emit(sum(1 for i in items if i.active))
@@ -862,6 +938,7 @@ class HistoryPage(QWidget):
         self.switch.setVisible(not empty or anything)
         self.export_btn.setVisible(not empty)
         self.empty_issues.setVisible(empty and bool(items))
+        self._update_conclusion()
         if empty:
             self._set_empty(anything)
             self.stack.setCurrentIndex(0)
@@ -877,6 +954,19 @@ class HistoryPage(QWidget):
         self._update_hint()
         if first_time:
             fade_in(self.content, theme.DURATION)
+
+    def _update_conclusion(self) -> None:
+        """The line at the top: what everything adds up to (history_conclusion.conclude), or none. The header row,
+        with Export, shows while either has something to do."""
+        info = getattr(self.hub, "info", None)
+        connected = getattr(self.hub, "ds", None) is not None
+        c = history_conclusion.conclude(self.summary, self._items, connected=connected,
+                                        cid=info.mac if info is not None else None)
+        self.conclusion.set(c)
+        empty = self.summary is None or self.summary.empty
+        self.head.setVisible(not empty or c is not None)
+        self._fit_head(min(PAGE_MAX, self.width() - 2 * MARGIN))
+        QTimer.singleShot(0, self._refit_head)
 
     def _seat_switch(self, empty: bool) -> None:
         """The chips live in the charts' header; on the empty page they are centred above the message instead."""
@@ -907,12 +997,17 @@ class HistoryPage(QWidget):
         latest: dict[str, str] = {}
         for e in s.events:  # newest first
             latest.setdefault(e.kind, _when(e.ts))
-        problems = sorted((f for f in s.findings if f.level in ("bad", "watch")), key=lambda f: -ORDER[f.level])
+        def shown(f) -> str:  # how loudly this one reads (issue_advice): the same rule as Known issues and the summary
+            if f.level not in ("bad", "watch"):
+                return f.level
+            return issue_advice.display_level(f.key, f.level, source="tracking")
+
+        problems = sorted((f for f in s.findings if f.level in ("bad", "watch")), key=lambda f: -ORDER[shown(f)])
         for f in [f for f in s.findings if f.level == "info"] + problems:
             detail = _absolute_times(f.detail, s.until)
             if f.key in latest:
                 detail = f"{detail} {tr('Last: {when}.', when=latest[f.key])}".strip()
-            self.findings_box.addWidget(_Finding(f.level, _absolute_times(f.text, s.until), detail))
+            self.findings_box.addWidget(_Finding(shown(f), _absolute_times(f.text, s.until), detail))
         fine = [_absolute_times(f.text, s.until) for f in s.findings if f.level == "good"]
         if fine:
             if problems:
