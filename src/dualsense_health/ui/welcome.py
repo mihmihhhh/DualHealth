@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QRect, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout, QWidget
 
 from .. import about
 from . import theme
@@ -29,11 +29,13 @@ class WelcomeSheet(QWidget):
         col = QVBoxLayout(col_w)
         col.setContentsMargins(24, 0, 24, 0)
         col.setSpacing(10)
+        self.col = col
+        self.gaps: list[tuple[QSpacerItem, int, int]] = []  # (spacer, roomy, snug): snug on a short window
         self.title = label(about.WELCOME_TITLE, "instruction", Qt.AlignmentFlag.AlignLeft)
         col.addWidget(self.title)
         self.lead = label(about.WELCOME_LEAD, "muted", Qt.AlignmentFlag.AlignLeft)
         col.addWidget(self.lead)
-        col.addSpacing(18)
+        self._gap(col, 18, 8)
 
         self.points: list[tuple] = []
         for p in about.WELCOME_POINTS:
@@ -43,9 +45,9 @@ class WelcomeSheet(QWidget):
             body.setStyleSheet("font-size: 13px;")  # the promises are the point: the readable grey, not the faintest
             col.addWidget(head)
             col.addWidget(body)
-            col.addSpacing(10)
+            self._gap(col, 10, 3)
             self.points.append((head, body))
-        col.addSpacing(6)
+        self._gap(col, 6, 2)
 
         bottom = QHBoxLayout()
         bottom.setSpacing(24)
@@ -64,9 +66,23 @@ class WelcomeSheet(QWidget):
         outer.addStretch(3)
         self.hide()
 
+    def _gap(self, col: QVBoxLayout, roomy: int, snug: int) -> None:
+        item = QSpacerItem(0, roomy, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        col.addItem(item)
+        self.gaps.append((item, roomy, snug))
+
+    def _snug(self, short: bool) -> None:
+        """Four promises and the lead need more than a 600 px window has: the gaps between them close up a little
+        (the words never shrink or clip)."""
+        self.col.setSpacing(4 if short else 10)
+        for item, roomy, snug in self.gaps:
+            item.changeSize(0, snug if short else roomy, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        self.col.invalidate()
+
     # ------------------------------------------------------------------------------------------ show / hide
     def open_at(self, rect: QRect) -> None:
         self.setGeometry(rect)
+        self._snug(rect.height() < 620)
         self.show()
         self.raise_()
         fade_in(self, theme.DURATION_SLOW)
@@ -83,6 +99,10 @@ class WelcomeSheet(QWidget):
     def _closed(self, acknowledged: bool) -> None:
         self.setEnabled(True)
         self.done.emit(acknowledged)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._snug(self.height() < 620)
 
     # ------------------------------------------------------------------------------------------ input
     def got_it(self) -> None:

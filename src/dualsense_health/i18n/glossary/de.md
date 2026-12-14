@@ -59,3 +59,16 @@ R3, PS, Create, Options stay English. Mute button = Stummtaste. Keys stay Ctrl, 
 - Quotes are „…“. Plural entries use one/other; nouns after {n} are written so both forms read naturally.
 - Help-menu names are quoted the same way everywhere: "Sehen Spiele ihn?", "Trigger bleiben steif oder vibrieren
   weiter", "Hängt oder reagiert nicht".
+
+## Added with the Compatibility page (2026-12-14)
+| English | de |
+|---|---|
+| Compatibility (the page that was "PS to Xbox") | Kompatibilität |
+| light bar | Leuchtleiste |
+| Xbox / PS4 translator | Xbox-Übersetzer / PS4-Übersetzer |
+| light cues | Lichthinweise |
+| Share (the PS4 pad's Create) | Share (kept: it is what a PS4 game prints) |
+- The pad drawings (Xbox, PS4) are physical and stay left to right, also in Arabic. The page name is the same word in the
+  menu, the page, the notice, Help and Settings.
+- Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
+  wants it. Adaptive triggers stay off in both modes: keep the term already used for them.

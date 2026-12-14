@@ -64,3 +64,16 @@ Modern Standard Arabic, right-to-left, Western digits 0-9. Calm, short, neutral.
 - No directional marks (RLM/LRM) inserted; placeholders sit where Arabic grammar wants them.
 - Words are the shortest natural form; a few labels grow 1.5-2x (Arabic needs the definite article/idafa) and should be
   checked in the narrow nav menu and pills: الاهتزاز اللمسي (Haptics), المكونات الداخلية (Internals), العلامات التجارية.
+
+## Added with the Compatibility page (2026-12-14)
+| English | ar |
+|---|---|
+| Compatibility (the page that was "PS to Xbox") | التوافق |
+| light bar | شريط الإضاءة |
+| Xbox / PS4 translator | مترجم Xbox / PS4 |
+| light cues | إشارات الضوء |
+| Share (the PS4 pad's Create) | Share (kept: it is what a PS4 game prints) |
+- The pad drawings (Xbox, PS4) are physical and stay left to right, also in Arabic. The page name is the same word in the
+  menu, the page, the notice, Help and Settings.
+- Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
+  wants it. Adaptive triggers stay off in both modes: keep the term already used for them.

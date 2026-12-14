@@ -59,3 +59,16 @@ Product names (DualHealth, DualSense, PlayStation, Xbox, Steam, HidHide, ViGEmBu
 ## Known source quirks (not fixable by translation)
 - `{side}` in the actuator strings and `{name}` in the "{name} stick …" strings on the Sticks page are passed untranslated ("Left"/"Right") by the code; the Russian text puts them in a slot that tolerates this ("{side}: актуатор слабый", "Стик {name}: …").
 - "low" / "high" are shared by battery confidence, LED brightness and the stick resting position; Russian uses «низкая» / «высокая» and the rest-position line is phrased "{where}: {pct} %".
+
+## Added with the Compatibility page (2026-12-14)
+| English | ru |
+|---|---|
+| Compatibility (the page that was "PS to Xbox") | Совместимость |
+| light bar | световая полоса |
+| Xbox / PS4 translator | переводчик Xbox / PS4 |
+| light cues | подсказки светом |
+| Share (the PS4 pad's Create) | Share (kept: it is what a PS4 game prints) |
+- The pad drawings (Xbox, PS4) are physical and stay left to right, also in Arabic. The page name is the same word in the
+  menu, the page, the notice, Help and Settings.
+- Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
+  wants it. Adaptive triggers stay off in both modes: keep the term already used for them.

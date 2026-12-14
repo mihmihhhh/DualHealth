@@ -68,3 +68,16 @@ Keys stay Ctrl, Esc, Enter, ⌘.
 - "controle" is the Brazilian word; Portugal would say "comando". Kept because it is also what Sony Brasil uses.
 - "Does this computer see it?" (game-support tips) is translated literally as "Este computador o vê?" and is not
   identical to the Help item "Os jogos o enxergam?": check the source wording.
+
+## Added with the Compatibility page (2026-12-14)
+| English | pt |
+|---|---|
+| Compatibility (the page that was "PS to Xbox") | Compatibilidade |
+| light bar | barra de luz |
+| Xbox / PS4 translator | tradutor Xbox / PS4 |
+| light cues | sinais de luz |
+| Share (the PS4 pad's Create) | Share (kept: it is what a PS4 game prints) |
+- The pad drawings (Xbox, PS4) are physical and stay left to right, also in Arabic. The page name is the same word in the
+  menu, the page, the notice, Help and Settings.
+- Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
+  wants it. Adaptive triggers stay off in both modes: keep the term already used for them.

@@ -57,3 +57,16 @@
 - Direction words in drift text: 上・左 (high and left) etc.; "to the top-right" → 右上へ.
 - "stick" labels reuse {side}/{name} placeholders directly in front of スティック (no space).
 - Nothing translated inside `{}`; `\n` line breaks kept; `%v` token in "{side}: %v" is preserved.
+
+## Added with the Compatibility page (2026-12-14)
+| English | ja |
+|---|---|
+| Compatibility (the page that was "PS to Xbox") | 互換性 |
+| light bar | ライトバー |
+| Xbox / PS4 translator | Xbox / PS4 変換機能 |
+| light cues | ライトの合図 |
+| Share (the PS4 pad's Create) | Share (kept: it is what a PS4 game prints) |
+- The pad drawings (Xbox, PS4) are physical and stay left to right, also in Arabic. The page name is the same word in the
+  menu, the page, the notice, Help and Settings.
+- Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
+  wants it. Adaptive triggers stay off in both modes: keep the term already used for them.

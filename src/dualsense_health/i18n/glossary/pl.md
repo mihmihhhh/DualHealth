@@ -74,3 +74,16 @@ Catalog: `catalogs/pl.json` (1532 entries). Plural forms: one, few, many, other.
 ## For a reviewer to double-check
 - "Przegląd" (Checkup) vs "kontrola" (a single check) is a deliberate split.
 - "Do naprawy tu" is terse; a longer "Do naprawy w aplikacji" would not fit the pill.
+
+## Added with the Compatibility page (2026-12-14)
+| English | pl |
+|---|---|
+| Compatibility (the page that was "PS to Xbox") | Zgodność |
+| light bar | pasek świetlny |
+| Xbox / PS4 translator | tłumacz Xbox / PS4 |
+| light cues | sygnały świetlne |
+| Share (the PS4 pad's Create) | Share (kept: it is what a PS4 game prints) |
+- The pad drawings (Xbox, PS4) are physical and stay left to right, also in Arabic. The page name is the same word in the
+  menu, the page, the notice, Help and Settings.
+- Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
+  wants it. Adaptive triggers stay off in both modes: keep the term already used for them.

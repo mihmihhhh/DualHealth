@@ -65,3 +65,16 @@ L1 L2 L3 R1 R2 R3, PS, Create, Options stay English. Mute button = botón de sil
   «¿Lo verán los juegos?», "Los gatillos se quedan rígidos o sigue vibrando", "Bloqueado o sin respuesta".
 - Haptic pattern names are translated (Pulso, Barrido, Clics, Latido, Lluvia) and so are the trigger effects
   (Ligero, Medio, Fuerte, Pistola, Ametralladora, Arco, Pedal de freno, Galope, Dos etapas).
+
+## Added with the Compatibility page (2026-12-14)
+| English | es |
+|---|---|
+| Compatibility (the page that was "PS to Xbox") | Compatibilidad |
+| light bar | barra de luz |
+| Xbox / PS4 translator | traductor de Xbox / PS4 |
+| light cues | señales de luz |
+| Share (the PS4 pad's Create) | Share (kept: it is what a PS4 game prints) |
+- The pad drawings (Xbox, PS4) are physical and stay left to right, also in Arabic. The page name is the same word in the
+  menu, the page, the notice, Help and Settings.
+- Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
+  wants it. Adaptive triggers stay off in both modes: keep the term already used for them.

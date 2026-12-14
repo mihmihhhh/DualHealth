@@ -62,3 +62,16 @@
 - Bengali script is longer than English on short labels; where a label is a pill/chip the shortest natural wording was chosen,
   but many short strings still exceed 1.3x (merge tool warnings) because the natural loanword is longer.
 - Left in English on purpose: "developed by M" (splash credit line), product/file/technical tokens (SDL, XInput, hidapi, CFI-ZCT1W, 0x32/0x34).
+
+## Added with the Compatibility page (2026-12-14)
+| English | bn |
+|---|---|
+| Compatibility (the page that was "PS to Xbox") | সামঞ্জস্য |
+| light bar | লাইট বার |
+| Xbox / PS4 translator | Xbox / PS4 ট্রান্সলেটর |
+| light cues | আলোর সংকেত |
+| Share (the PS4 pad's Create) | Share (kept: it is what a PS4 game prints) |
+- The pad drawings (Xbox, PS4) are physical and stay left to right, also in Arabic. The page name is the same word in the
+  menu, the page, the notice, Help and Settings.
+- Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
+  wants it. Adaptive triggers stay off in both modes: keep the term already used for them.

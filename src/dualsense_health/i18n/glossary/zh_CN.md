@@ -62,3 +62,16 @@
 - Trigger-effect names: 轻/中/重, 枪（单发）, 机枪, 弓, 刹车踏板, 奔马, 两段式.
 - Nothing translated inside `{}`; `\n` line breaks kept; the `%v` token in "{side}: %v" is preserved.
 - Menu labels cited inside help prose reuse the exact translated label (e.g. 帮助 ▸ 游戏能识别吗？).
+
+## Added with the Compatibility page (2026-12-14)
+| English | zh_CN |
+|---|---|
+| Compatibility (the page that was "PS to Xbox") | 兼容性 |
+| light bar | 灯条 |
+| Xbox / PS4 translator | Xbox / PS4 转换器 |
+| light cues | 灯光提示 |
+| Share (the PS4 pad's Create) | Share (kept: it is what a PS4 game prints) |
+- The pad drawings (Xbox, PS4) are physical and stay left to right, also in Arabic. The page name is the same word in the
+  menu, the page, the notice, Help and Settings.
+- Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
+  wants it. Adaptive triggers stay off in both modes: keep the term already used for them.

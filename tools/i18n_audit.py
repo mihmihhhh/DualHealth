@@ -541,6 +541,50 @@ class Audit:
             self.settle(0.8)
         notice.requirements = real
 
+    def v_closewin(self):
+        """Closing the window while the translator is on (item 18): the question with its two or three answers."""
+        import types
+
+        page = self.page("Overview")
+        real = getattr(self.w, "translator", None)
+        try:
+            for name, keep in (("keep", True), ("anyway", False)):
+                _boxes.clear()
+                self.w.translator = types.SimpleNamespace(
+                    close_needs_asking=lambda: True, can_keep_running=lambda k=keep: k, close_anyway=lambda: None,
+                    keep_running_after_close=lambda: True, changed=types.SimpleNamespace(connect=lambda fn: None),
+                    shutdown=lambda: None)
+                self.w._close_allowed()
+                for n, box in enumerate(list(_boxes)):
+                    self.settle(0.3)
+                    box.adjustSize()
+                    audit_root(f"closewin:{name}", box, box, self.issues, self.texts, None)
+                    self.shot(f"closewin_{name}")
+                    box.close()
+        finally:
+            self.w.translator = real
+            _boxes.clear()
+        _ = page
+
+    def v_cue_menus(self):
+        """The light-cue row at the end of Fix / More / Feel: the list must stay a sensible width in every language."""
+        for name, button in (("Sticks", "fix_btn"), ("Buttons", "more"), ("Triggers", "more"), ("Haptics", "feel_btn"),
+                             ("Touch & motion", "more")):
+            if name not in PAGES:
+                continue
+            page = self.page(name)
+            btn = getattr(page, button, None)
+            menu = getattr(btn, "menu_", None)
+            if menu is None:
+                continue
+            menu.aboutToShow.emit()
+            width = menu.sizeHint().width()
+            if width > 340 or width > self.w.width() * 0.45:
+                self.issues.append(dict(view=f"cue:{name}", kind="menuwide", path="", text=menu.actions()[-1].text()[:60],
+                                        detail=f"{width} px"))
+            self.texts.append((f"cue:{name}", menu.actions()[-1].text()))
+            self.texts.append((f"cue:{name}", menu.actions()[-1].toolTip()))
+
     def v_confirms(self):
         page = self.page("Settings")
         _boxes.clear()
@@ -592,6 +636,8 @@ VIEWS = [
     "sheets",
     "translator",
     "confirms",
+    "closewin",
+    "cue_menus",
     "toast",
 ]
 

@@ -67,3 +67,16 @@ Esc is written "Échap" in prose.
 - Plural entries use one/many/other; `many` repeats `other`. In French `one` covers 0 and 1.
 - Help-menu names are quoted the same way everywhere: "Les jeux la voient-ils ?", "Les gâchettes restent raides ou la
   manette vibre sans arrêt", "Bloquée ou ne répond plus", "Vérifier cet ordinateur".
+
+## Added with the Compatibility page (2026-12-14)
+| English | fr |
+|---|---|
+| Compatibility (the page that was "PS to Xbox") | Compatibilité |
+| light bar | barre lumineuse |
+| Xbox / PS4 translator | traducteur Xbox / PS4 |
+| light cues | signaux lumineux |
+| Share (the PS4 pad's Create) | Share (kept: it is what a PS4 game prints) |
+- The pad drawings (Xbox, PS4) are physical and stay left to right, also in Arabic. The page name is the same word in the
+  menu, the page, the notice, Help and Settings.
+- Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
+  wants it. Adaptive triggers stay off in both modes: keep the term already used for them.

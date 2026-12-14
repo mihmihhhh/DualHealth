@@ -59,3 +59,16 @@
 - Menu paths keep the source arrows (▸ → ›) with spaces; menu names use the glossary terms above (e.g. "सेटिंग ▸ जानकारी").
 - Devanagari runs longer than English on short labels; where a label is a pill/chip the shortest natural wording was chosen
   (e.g. "ठीक", "रखें", "ऊपर"), and a few labels still exceed 1.3x because the natural loanword is longer.
+
+## Added with the Compatibility page (2026-12-14)
+| English | hi |
+|---|---|
+| Compatibility (the page that was "PS to Xbox") | संगतता |
+| light bar | लाइट बार |
+| Xbox / PS4 translator | Xbox / PS4 ट्रांसलेटर |
+| light cues | लाइट संकेत |
+| Share (the PS4 pad's Create) | Share (kept: it is what a PS4 game prints) |
+- The pad drawings (Xbox, PS4) are physical and stay left to right, also in Arabic. The page name is the same word in the
+  menu, the page, the notice, Help and Settings.
+- Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
+  wants it. Adaptive triggers stay off in both modes: keep the term already used for them.
