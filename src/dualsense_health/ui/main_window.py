@@ -286,6 +286,10 @@ class MainWindow(QMainWindow):
         self.toast_pill = self.hold_hint  # ONE pill for the cue and the toast, queued (UX explore #15)
         self.register = RegisterSheet(stage)  # first connection of a controller: optional registration (§23, §41)
         self.register.done.connect(self._after_register)
+        from .translator_sheet import TranslatorSheet
+
+        self.translator_sheet = TranslatorSheet(stage)  # the Xbox translator's notice, before it's first switched on
+        self.translator_sheet.answered.connect(self._after_translator_sheet)
         self.hub.connected.connect(lambda _i: self._set_offline(False))
         self.hub.disconnected.connect(lambda _r: self._set_offline(True))
         QTimer.singleShot(OFFLINE_GRACE_MS, lambda: self._set_offline(self.hub.ds is None, wait=False))
@@ -377,12 +381,15 @@ class MainWindow(QMainWindow):
         self.nav.select(self._stepped(delta))
 
     def _shortcut_page(self, i: int) -> None:
-        if not self.register.isVisible():
+        if not self.register.isVisible() and not self.translator_sheet.isVisible():
             self.nav.select(i)
 
     def _escape(self) -> None:
         """Esc: cancel a running calibration on the page in front (UX audit P2-8), otherwise close the health note."""
         page = self.pages[self.stack.currentIndex()] if self.stack.currentIndex() < len(self.pages) else None
+        if self.translator_sheet.isVisible():
+            self.translator_sheet.close_sheet(False)  # Esc declines the Xbox translator's notice
+            return
         if self.nav.is_open():
             self.menu_panel.close_menu()
             return
@@ -398,6 +405,8 @@ class MainWindow(QMainWindow):
             self.intro.skip()
         elif self.register.isVisible() and self.register.isEnabled():
             self.register.skip()
+        elif self.translator_sheet.isVisible():
+            self.translator_sheet.close_sheet(False)  # ○ declines, never agrees
         elif self.notice.isVisible():
             self.notice.close_by_user()
 
@@ -504,12 +513,15 @@ class MainWindow(QMainWindow):
             return
         if hasattr(self, "register") and self.register.isVisible():
             self.register.setGeometry(self._veil_rect())
+        if hasattr(self, "translator_sheet") and self.translator_sheet.isVisible():
+            self.translator_sheet.setGeometry(self._veil_rect())
         live = PAGES[self.stack.currentIndex()] not in ("History", "Help", "Settings")
         settled = time.perf_counter() - getattr(self, "_offline_since", 0.0) >= VEIL_WAIT_MS / 1000
         veiled = getattr(self, "_offline", False) and live and settled
         self.offline.set_shown(veiled, self._veil_rect())
         self._cover_actions(veiled, "veil")
         self._cover_actions(hasattr(self, "register") and self.register.isVisible(), "sheet")
+        self._cover_actions(hasattr(self, "translator_sheet") and self.translator_sheet.isVisible(), "translator")
 
     def _cover_actions(self, covered: bool, who: str) -> None:
         """The page's action pills are hidden (not just dimmed) while a veil or the registration sheet covers the
@@ -519,7 +531,7 @@ class MainWindow(QMainWindow):
         self._covering = owners
         self.actions.setVisible(not owners)
         if hasattr(self, "nav"):
-            self.nav.setEnabled("sheet" not in owners)  # the menu pill can't be reached under the sheet
+            self.nav.setEnabled(not owners & {"sheet", "translator"})  # the menu pill can't be reached under a sheet
 
     def _veil_rect(self):
         top = self.notice_slot.geometry().bottom() + 1
@@ -580,6 +592,26 @@ class MainWindow(QMainWindow):
                 self.menu_panel.close_menu(back_to_pill=False)
             self.register.open_for(info.mac, info.firmware.hw_info if info.firmware else None, self._veil_rect())
             self._cover_actions(True, "sheet")  # the page behind is hidden whole, and the menu pill is off (#25)
+
+    def ask_translator(self) -> None:
+        """Settings ▸ Xbox translator, first time on: the notice. Agreeing accepts it and switches on (§85)."""
+        if self.translator_sheet.isVisible() or self.register.isVisible():
+            return
+        if self.nav.is_open():
+            self.menu_panel.close_menu(back_to_pill=False)
+        self.translator_sheet.open_at(self._veil_rect())
+        self._cover_actions(True, "translator")
+
+    def _after_translator_sheet(self, agreed: bool) -> None:
+        self._cover_actions(False, "translator")
+        self._update_veil()
+        if agreed:
+            from ..translator import notice
+
+            notice.accept()
+            self.translator.set_enabled(True)
+        else:
+            self.translator.changed.emit()  # the switch goes back to off
 
     def _after_register(self) -> None:
         self._update_veil()  # the sheet is gone: the pills and the menu pill come back
