@@ -479,7 +479,8 @@ def test_contract_overrides_and_white_balance_flag_are_honoured():
             assert 1.0 <= m["mm"] == o["mm"] <= 1.5 and m["field"] == f"buttons.{node[4:]}"
             assert m["axis"][2] > 0.5 and m["axis"][1] < 0  # inward: back (+Z) and down into the body
             continue
-        want = 15 if node.startswith("stick") else 23  # v9c 23 (owner: more travel); v8: the real full pull 20.1 deg (trigger_video_result.md)
+        # v9c 23 (owner: more travel); v8: the real full pull 20.1 deg (trigger_video_result.md)
+        want = 15 if node.startswith("stick") else 23
         assert m["max_deg"] == o["max_deg"] == want
     assert set(root["contract_overrides"]) >= {"btn_l1", "btn_r1", "trigger_l2", "trigger_r2"}
     assert "contract_overrides" in (WEB / "js/rig.js").read_text()
@@ -546,8 +547,8 @@ def test_stress_scenarios_press_several_buttons_and_drive_every_effect():
 
 # ------------------------------------------------------------------------------------------------ v4 owner feedback
 def test_v4_trigger_travel_is_the_full_bottom_out_and_tables_match():
-    """255 = the trigger's FIRST STOP (v8: 20 deg = the video-measured full pull; v7 23, was 36): motion, zone table and the arm's zone-0 contact share one
-    travel."""
+    """255 = the trigger's FIRST STOP (v8: 20 deg = the video-measured full pull; v7 23, was 36): motion, zone table
+    and the arm's zone-0 contact share one travel."""
     nodes = _glb_nodes()
     assert nodes["dualsense"]["extras"]["model_version"] >= 4
     for side in ("l2", "r2"):
