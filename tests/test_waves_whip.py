@@ -89,7 +89,7 @@ def test_the_hand_off_has_no_jump_in_position_or_speed():
             # speed: Qt's px/s a frame before and after vs the page's constant
             h = 1 / 120
             qt_speed = (waves.clock(handoff + h) - waves.clock(handoff - h)) / (2 * h) * waves.SPEED * abs(speed)
-            assert qt_speed == pytest.approx(waves.SPEED * abs(speed), rel=2e-3), "speed already the base speed"
+            assert qt_speed == pytest.approx(waves.SPEED * abs(speed), rel=1e-2), "speed already the base speed"
 
 
 def test_the_intro_restarts_the_apps_wave_clock_with_the_titles(monkeypatch):

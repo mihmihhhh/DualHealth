@@ -25,10 +25,10 @@ MIN_PERIOD = 240
 # The speed (d clock / dt) is 1 + WHIP_EXTRA_S/WHIP_TAU / e^(t/TAU) times the base speed: very fast at t = 0, easing
 # continuously down to exactly the base speed (no step in position or speed anywhere), and after ~12 TAU the extra is a
 # constant phase offset, so everything that runs on the clock afterwards is the plain slow motion. Equal in bg.js.
-WHIP_PX = 760.0  # extra travel of the first layer during the whip (the second layer: its speed multiplier times this)
+WHIP_PX = 640.0  # extra travel of the first layer during the whip (the second layer: its speed multiplier times this)
 WHIP_EXTRA_S = WHIP_PX / SPEED  # ... as seconds of base-speed motion
-WHIP_TAU = 0.34  # s: the speed falls to 1/e of its excess every 0.34 s (about 1.0 s to ~5 % of it)
-SETTLED_S = 12 * WHIP_TAU  # after this long the whip is over (4 s; under 0.4 ms of its extra left: < 0.004 px)
+WHIP_TAU = 0.42  # s: the speed falls to 1/e of its excess every 0.42 s (1 s to ~9 % of it); measured on a reference
+SETTLED_S = 12 * WHIP_TAU  # after this long the whip is over (5 s; < 0.004 px of its extra travel left)
 
 
 def clock(t: float) -> float:
