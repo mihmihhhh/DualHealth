@@ -168,6 +168,7 @@ class _Finding(QWidget):
             lab.setMinimumSize(0, 0)  # an earlier fixed size would clamp heightForWidth to itself
             lab.setMaximumSize(16777215, 16777215)
             lab.setFixedWidth(w)
+            lab.ensurePolished()  # the stylesheet's font first: measured before it, the line came out 2 px short
             lab.setFixedHeight(lab.heightForWidth(w))
 
 
@@ -272,7 +273,7 @@ class _Chart(QWidget):
         self.update()
 
     def plot(self) -> QRectF:
-        return QRectF(self.PAD_L, self.PAD_T, self.width() - self.PAD_L - self.PAD_R,
+        return QRectF(self.pad_l(), self.PAD_T, self.width() - self.pad_l() - self.PAD_R,
                       self.height() - self.PAD_T - self.PAD_B)
 
     @staticmethod
@@ -286,6 +287,12 @@ class _Chart(QWidget):
             c.setAlphaF(0.28)
             return c
         return QColor(key)
+
+    def pad_l(self) -> int:
+        """The left margin holds the value labels: 34 px, more when a language writes "10 h" wider (zh_CN "10 小时")."""
+        unit = getattr(self, "unit", " h")
+        wide = QFontMetrics(theme.ui_font(10)).horizontalAdvance(self._axis_label(10, unit)) + 8
+        return max(self.PAD_L, wide)
 
     @staticmethod
     def _axis_label(v: float, unit: str) -> str:
@@ -326,7 +333,7 @@ class _Chart(QWidget):
             p.setPen(QPen(QColor(theme.HAIRLINE), 1))
             p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
             p.setPen(QColor(theme.MUTED))
-            p.drawText(QRectF(0, y - 8, self.PAD_L - 6, 16),
+            p.drawText(QRectF(0, y - 8, self.pad_l() - 6, 16),
                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                        self._axis_label(ymax * k / 2, unit))
         p.setPen(QColor(theme.MUTED))

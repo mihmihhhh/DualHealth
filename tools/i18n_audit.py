@@ -44,6 +44,7 @@ _ap.add_argument("--json")
 _ap.add_argument("--shots")
 _ap.add_argument("--views")
 _ap.add_argument("--list", action="store_true")
+_ap.add_argument("--seeded", action="store_true", help="a month of recorded history + known issues (History with data)")
 ARGS = _ap.parse_args()
 os.environ["DSH_LANGUAGE"] = ARGS.lang
 os.environ["DSH_DATA_DIR"] = tempfile.mkdtemp(prefix="dsh-i18n-audit-")
@@ -60,6 +61,28 @@ settings.save("welcome_seen", 99)
 settings.save("language", ARGS.lang if ARGS.lang in i18n.LANGUAGES else "system")
 
 from dualsense_health.sim.driver import AppDriver  # noqa: E402
+
+if ARGS.seeded:  # the simulator's controller with 30 days of history and a few known issues, before the window opens
+    sys.path.insert(0, str(Path(__file__).parent))
+    import seed_history  # noqa: E402
+
+    from dualsense_health.health import issues as _issues  # noqa: E402
+    from dualsense_health.storage.history import HistoryStore  # noqa: E402
+    from dualsense_health.storage.paths import data_dir  # noqa: E402
+
+    _CID = "00:00:5E:00:53:01"
+    seed_history.seed(data_dir() / "history.sqlite", _CID, 30)
+    _st = HistoryStore(data_dir() / "history.sqlite")
+    _ago = lambda d: time.time() - d * 86400.0  # noqa: E731
+    _issues.note(_st, _CID, "button:l1:bounce", "bad", "L1 is bouncing", "13 in 627", "tracking", _ago(12))
+    _issues.note(_st, _CID, "button:l1:bounce", "bad", "L1 is bouncing", "", "buttons_test", _ago(2))
+    _issues.note(_st, _CID, "impact", "watch", "10 hard knocks recorded", "", "tracking", _ago(5))
+    _issues.note(_st, _CID, "stick:left:drift", "watch", "Left stick rests off centre", "", "sticks_test", _ago(20))
+    _issues.note(_st, _CID, "stick:right:range", "watch", "Right stick doesn't reach the edge", "", "sticks_test", _ago(30))
+    _issues.passed(_st, _CID, "stick:right:range", "calibration", "", _ago(24))
+    _issues.note(_st, _CID, "stick:right:range", "watch", "Right stick doesn't reach the edge", "", "sticks_test", _ago(10))
+    _issues.passed(_st, _CID, "stick:right:range", "sticks_test", "", _ago(6))
+    _st.close()
 from dualsense_health.ui.main_window import PAGES  # noqa: E402
 
 W, H = (int(v) for v in ARGS.size.split("x"))
@@ -104,6 +127,10 @@ def _record(p: QPainter, args: tuple) -> None:
             return
         if text is None or not text.strip():
             return
+        if p.layoutDirection() == Qt.LayoutDirection.RightToLeft and not flags & 0x10:  # Qt flips Left/Right itself
+            hb = flags & 0xF
+            if hb in (0, 1, 2):
+                flags = (flags & ~0xF) | (1 if hb == 2 else 2)
         wrap = bool(flags & int(Qt.TextFlag.TextWordWrap.value))
         bound = QRectF(fm.boundingRect(rect.toRect(), flags, text))
         if not wrap and "\n" not in text:
@@ -393,6 +420,28 @@ class Audit:
                 except Exception:  # noqa: BLE001
                     pass
 
+    def v_history_data(self):
+        """History with a month of data: charts, the period chips, the export button and the Known issues list."""
+        page = self.page("History")
+        t0 = time.time()
+        while time.time() - t0 < 6 and (getattr(page, "summary", None) is None or page.summary.empty):
+            self.settle(0.3)
+        self.settle(0.6)
+        self.scroll_state("page:History(data)", page)
+        for key in ("7d", "30d", "all"):
+            sw = getattr(page, "switch", None)
+            if sw is not None and key in getattr(sw, "pills", {}):
+                sw.select(key)
+                self.settle(0.8)
+                self.check(f"history-data:{key}")
+        for i, row in enumerate(getattr(getattr(page, "issues", None), "rows", [])[:3]):
+            try:
+                row.toggle() if hasattr(row, "toggle") else row.mousePressEvent(None)
+            except Exception:  # noqa: BLE001
+                continue
+            self.settle(0.4)
+            self.check(f"history-data:issue{i}")
+
     def v_help(self):
         page = self.page("Help")
         self.check("help")
@@ -469,7 +518,7 @@ class Audit:
         self.check("toast")
 
     def run(self, names: list[str] | None) -> dict:
-        for name in VIEWS:
+        for name in (names if ARGS.seeded else VIEWS):
             if names and name not in names:
                 continue
             t0 = time.time()
@@ -554,7 +603,7 @@ def main() -> None:
         print(" ".join(VIEWS))
         return
     a = Audit()
-    names = ARGS.views.split(",") if ARGS.views else None
+    names = ARGS.views.split(",") if ARGS.views else (["history_data"] if ARGS.seeded else None)
     result = a.run(names)
     if PSEUDO:
         result["issues"] += untranslated(result.pop("texts"))

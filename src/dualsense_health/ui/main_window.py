@@ -838,6 +838,7 @@ class MainWindow(QMainWindow):
                 break
         if not text:
             text = fm.elidedText(f"{battery}{charge}  ·  {name or short}", Qt.TextElideMode.ElideRight, room)
+        text = i18n.bidi(text)  # Arabic: "80–90%" and "USB" keep their own order inside the line
         if self.subtitle.text() != text:
             self.subtitle.setText(text)
             parts = [name] if name else []

@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QPainter
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QWidget
 
@@ -66,12 +66,19 @@ class BrandMark(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         h = self.height()
         icon_w = round(self.size_ * 1.9)
-        paint_icon(p, QRectF(0, 0, icon_w, h), theme.TEXT)
-        x = icon_w + 10
+        # the wordmark is Latin and read left to right in every language; in a right-to-left window the whole mark
+        # sits at the start (right) edge with the icon first, and the text is placed by absolute position
+        # (a plain AlignLeft would be flipped to the right by Qt and drawn outside the widget)
+        rtl = self.isRightToLeft()
+        f1, f2 = wordmark_font(self.size_), wordmark_font(self.size_, True)
+        w1 = QFontMetrics(f1).horizontalAdvance("Dual")
+        w2 = QFontMetrics(f2).horizontalAdvance("Health")
+        icon_x = self.width() - icon_w if rtl else 0
+        x = (self.width() - icon_w - 10 - (w1 + w2)) if rtl else icon_w + 10
+        paint_icon(p, QRectF(icon_x, 0, icon_w, h), theme.TEXT)
         p.setPen(QColor(theme.TEXT))
-        f1 = wordmark_font(self.size_)
+        flags = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignAbsolute
         p.setFont(f1)
-        p.drawText(QRectF(x, 0, 300, h), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, "Dual")
-        x += p.fontMetrics().horizontalAdvance("Dual")
-        p.setFont(wordmark_font(self.size_, True))
-        p.drawText(QRectF(x, 0, 300, h), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, "Health")
+        p.drawText(QRectF(x, 0, w1 + 4, h), flags, "Dual")
+        p.setFont(f2)
+        p.drawText(QRectF(x + w1, 0, w2 + 4, h), flags, "Health")

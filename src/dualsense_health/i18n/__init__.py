@@ -28,6 +28,7 @@ __all__ = [
     "CATEGORIES",
     "DEFAULT",
     "LANGUAGES",
+    "bidi",
     "category",
     "current",
     "fmt_datetime",
@@ -48,6 +49,7 @@ PSEUDO = "pseudo"  # test-only language: every translated string comes back wrap
 
 _lang: str | None = None
 _catalog: dict = {}
+_rtl = False  # the language in use is right-to-left: tr() isolates its Latin/number runs (see bidi())
 
 
 # ---------------------------------------------------------------------------------------------- the language
@@ -98,9 +100,10 @@ def _load(code: str) -> dict:
 def set_language(code: str) -> str:
     """Use `code` ("system" resolves). Returns the code in use. Module-level text read earlier stays as it was, so
     the app sets this before the UI is built (and a language change asks for a restart)."""
-    global _lang, _catalog
+    global _lang, _catalog, _rtl
     _lang = resolve(code)
     _catalog = _load(_lang)
+    _rtl = is_rtl(_lang)
     _formatter_cache.clear()
     return _lang
 
@@ -183,6 +186,31 @@ def _format(text: str, fmt: dict) -> str:
         return text
 
 
+# ---------------------------------------------------------------------------------------------- bidi
+LRI, PDI = "\u2066", "\u2069"  # left-to-right isolate / pop directional isolate: zero width, no visible mark
+_SKIP = re.compile(r"(<[^>]*>|&#?\w+;)")  # HTML tags and entities are never touched
+# a left-to-right run inside Arabic text: Latin words, numbers, units, ranges ("360 Hz", "80–90%", "L1 / R1", "17 MB")
+_LTR_RUN = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .,:/%+\-–×²°]*[A-Za-z0-9%°]|[A-Za-z0-9]")
+
+
+@lru_cache(maxsize=8192)
+def _isolate(text: str) -> str:
+    return "".join(part if i % 2 else _LTR_RUN.sub(lambda m: LRI + m.group() + PDI, part)
+                   for i, part in enumerate(_SKIP.split(text)))
+
+
+def bidi(text: str) -> str:
+    """In a right-to-left language, wrap each left-to-right run (numbers with units, ranges, product names) in an
+    isolate so it keeps its own order: without it "360 Hz" shows as "Hz 360" and "80–90%" as "90–80%" in Arabic text.
+    The text is unchanged in every other language. `tr_stored` strips these marks again before it looks a text up."""
+    current()  # makes sure the language (and so _rtl) is set
+    return _isolate(text) if _rtl else text
+
+
+def strip_bidi(text: str) -> str:
+    return text.replace(LRI, "").replace(PDI, "") if (LRI in text or PDI in text) else text
+
+
 # ---------------------------------------------------------------------------------------------- lookup
 
 
@@ -203,9 +231,7 @@ def tr(text: str, /, _ctx: str | None = None, **fmt) -> str:
     if not isinstance(got, str) or not got:
         got = text
     out = _format(got, fmt)
-    if out is got and not fmt:
-        return got
-    return out
+    return _isolate(out) if _rtl else out
 
 
 def trn(one: str, other: str, n, /, **fmt) -> str:
@@ -221,7 +247,8 @@ def trn(one: str, other: str, n, /, **fmt) -> str:
             cat = category(lang, n)
             got = forms.get(cat) or forms.get("other")
             if isinstance(got, str) and got:
-                return _format(got, fmt)
+                out = _format(got, fmt)
+                return _isolate(out) if _rtl else out
     return _format(one if category("en", n) == "one" else other, fmt)
 
 
@@ -280,6 +307,12 @@ def _translate_value(value: str) -> str:
 
 
 def tr_stored(text: str) -> str:
+    """`_tr_stored` for the marks `tr` leaves in right-to-left text: they are taken off before the lookup (text saved
+    in Arabic carries them) and put on again for the screen."""
+    return bidi(_tr_stored(strip_bidi(text))) if text else text
+
+
+def _tr_stored(text: str) -> str:
     """Show text that was stored earlier (a known issue's title, a saved event) in the language now in use.
     It may be English or the language of the day it was written (the setting can change in between): the English
     source is found by an exact hit or by a template whose placeholders match the stored values, then translated
