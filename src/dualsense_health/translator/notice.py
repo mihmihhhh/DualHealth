@@ -24,8 +24,8 @@ POINTS = (
      "Not tested yet. Online games with strict anti-cheat may block a virtual controller or flag your "
      "account. Switch it off before playing them."),
     ("One controller, not two",
-     "With HidHide, games see only the Xbox controller while this is on (Xbox prompts, no adaptive triggers). "
-     "The DualSense comes back when you switch off or close DualHealth. Without HidHide, some games see both."),
+     "Xbox-only games are fine without HidHide. Games that also read the DualSense directly (or Steam with Steam "
+     "Input on) see two without it. HidHide hides it until you switch off or close DualHealth."),
     ("Stays on this computer",
      "Nothing is sent anywhere. It runs only while DualHealth is open."),
 )
@@ -56,7 +56,7 @@ HIDE_BLOCKED_US = ("Nothing hidden: HidHide would have hidden the DualSense from
 NEEDS_TITLE = "What it needs on this PC"
 NEEDS = (
     ("vigembus", "ViGEmBus", "Required: makes the Xbox controller.", "https://github.com/nefarius/ViGEmBus/releases"),
-    ("hidhide", "HidHide", "Optional: games see one controller, not two.",
+    ("hidhide", "HidHide", "Optional: for games that also read the DualSense.",
      "https://github.com/nefarius/HidHide/releases"),
 )
 INSTALLED = "Installed"
