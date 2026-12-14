@@ -32,6 +32,16 @@ the 3D controller, stick plots, the L/R pairs (items are added in `i18n.visual()
 the **time axis of charts: older stays on the left**, as in Arabic apps' charts. Letter-spacing is switched off for
 Arabic, Hindi and Bengali (tracking breaks joined/stacked letters).
 
+Custom-painted widgets read `widget.isRightToLeft()` and lay out left to right, then mirror (`NoticeBar._m`, `Chip`, `CueHint`,
+`BrandMark`, `Switch` knob, hold-hint progress). A plain `drawText(rect, AlignLeft)` is flipped to the right by Qt on its own,
+so any other geometry (dots, icons, fills) must be mirrored by hand. `AlignAbsolute` opts out (the Latin wordmark).
+
+**Bidi isolates.** In Arabic text a number with a unit ("360 Hz") or a range ("80–90%") reverses ("Hz 360", "90–80%").
+`tr()`/`trn()`/`tr_stored()` therefore wrap every left-to-right run (Latin words, numbers, units, ranges, paths) in
+U+2066…U+2069 when the language is right-to-left (`i18n.bidi()`; HTML tags and entities are skipped). The marks are zero
+width; `tr_stored` strips them before it looks stored text up. Strings that never pass through `tr()` (a status line built
+by hand, a file path) call `i18n.bidi()` themselves.
+
 ## Fonts
 Hind (Latin + Devanagari) first, bundled IBM Plex Sans for Cyrillic, then per-platform system fonts per language
 (`ui/theme.py: SYSTEM_FONTS`): PingFang SC / Microsoft YaHei UI, Hiragino Sans / Yu Gothic UI, Kohinoor Devanagari /
@@ -39,5 +49,7 @@ Bangla / Nirmala UI, Geeza Pro / Segoe UI.
 
 ## Tools
 `tools/i18n_extract.py` (counts, coverage, `--todo`), `tools/i18n_merge.py` (validate + merge), `tools/i18n_unwrapped.py`,
-`tools/i18n_audit.py` (fit audit + pseudo-language), `tools/i18n_sheets.py` (contact sheets). `glossary.md`: per-language
+`tools/i18n_audit.py` (fit audit + pseudo-language; `--size 900x600`, `--mode light`, `--seeded` = History with a month of data
+and known issues, `--shots DIR`), `tools/i18n_sheets.py` (contact sheets). The fit audit is also a test
+(`tests/test_i18n_fit.py`, marked `slow`: 12 languages × 2 sizes + History with data; `pytest -m "not slow"` skips it). `glossary.md`: per-language
 terms. Not translated: `health/report.py` (the exported HTML report).
