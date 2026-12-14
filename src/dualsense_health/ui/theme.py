@@ -9,6 +9,8 @@ Controls: primary = solid ink pill; secondary = hairline outline pill. Informati
 
 from __future__ import annotations
 
+import contextlib
+import gc
 import sys
 from pathlib import Path
 
@@ -280,11 +282,31 @@ QMessageBox {{ background: {MENU_BG}; }}
 """
 
 
+@contextlib.contextmanager
+def repolishing():
+    """Wrap every style-sheet change that walks existing widgets (app.setStyleSheet, widget.setStyleSheet, setFont).
+
+    Qt takes a list of raw widget pointers and repolishes them one by one, running Python code on the way (event
+    filters, the tooltip hooks). If Python's cyclic garbage collector runs inside that code and collects a window an
+    earlier test or screen left in a reference cycle, Qt deletes its widgets while the walk still holds their pointers:
+    a use-after-free (a segmentation fault; "access violation" on Windows) in `apply`, seen when
+    tests/test_explore_flows_help_settings.py was followed by tests/test_intro.py in one process. So the collector
+    is paused for the walk (it is not needed: a pause of a few milliseconds) and resumes as it was."""
+    was = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if was:
+            gc.enable()
+
+
 def apply(app, mode: str | None = None) -> None:
     load_fonts()
     _set_constants(mode or saved_mode())
-    app.setFont(ui_font(13))
-    app.setStyleSheet(stylesheet())
+    with repolishing():
+        app.setFont(ui_font(13))
+        app.setStyleSheet(stylesheet())
     from . import apptip  # every tooltip of the app is drawn on the app's glass (apptip.py), not by the system
 
     apptip.install(app)
