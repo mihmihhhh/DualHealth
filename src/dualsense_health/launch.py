@@ -4,6 +4,7 @@ tracker and the games checker run as switches on the same DualHealth.exe:
     DualHealth.exe                 the app
     DualHealth.exe --tracker       the background tracker (control.start, the login item)
     DualHealth.exe --games-check   the "Will games see it?" layer check (a child process of the Games page)
+    DualHealth.exe --uninstall     clean-up for an uninstaller (add --remove-data to delete the history too)
 
 From source they stay `python -m dualsense_health.monitor` / `… .diagnostics.system_detect`.
 """
@@ -14,6 +15,7 @@ import sys
 
 TRACKER = "--tracker"
 GAMES_CHECK = "--games-check"
+UNINSTALL = "--uninstall"  # for an uninstaller: stop tracking, remove the login entry (monitor/uninstall.py, §84)
 MODULES = {TRACKER: "dualsense_health.monitor", GAMES_CHECK: "dualsense_health.diagnostics.system_detect"}
 
 
@@ -41,6 +43,10 @@ def run(argv: list[str] | None = None) -> None:
         from .monitor.tracker import main as tracker_main
 
         tracker_main(args[1:])
+    elif args[:1] == [UNINSTALL]:
+        from .monitor.uninstall import main as uninstall_main
+
+        sys.exit(uninstall_main(args[1:]))
     elif args[:1] == [GAMES_CHECK]:
         from .diagnostics.system_detect import main as games_main
 

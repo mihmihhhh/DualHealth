@@ -764,6 +764,9 @@ def main() -> None:
         if factor > 1.0:  # Qt reads the factor once at start: restart ourselves with it (no window shown yet)
             restart_with_scale(factor)
     app.setApplicationName(APP_NAME)
+    from .. import __version__
+
+    app.setApplicationVersion(__version__)
     simulate = parse_simulate(sys.argv)
     guard = None
     if not simulate:  # one window per controller owner: a second launch brings the first forward (§84)
@@ -773,6 +776,10 @@ def main() -> None:
         if guard is None:
             applog.log.info("already open: asked the running window to come forward")
             sys.exit(0)
+        from ..monitor import autostart
+
+        if autostart.repair():  # moved or updated: the login entry pointed at the old program
+            applog.log.info("start-at-login entry pointed elsewhere: repaired")
     from . import windows_icon
 
     windows_icon.apply(app)  # Windows only: our icon on the window and taskbar, not Python's

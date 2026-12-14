@@ -169,8 +169,8 @@ def setup(role: str = "app") -> Path | None:
         return None
 
 
-def reset_for_tests() -> None:
-    """Undo setup (tests only)."""
+def close() -> None:
+    """Close the log files (Windows can't delete an open file: the uninstaller removing the data folder)."""
     for h in list(log.handlers):
         log.removeHandler(h)
         h.close()
@@ -180,6 +180,12 @@ def reset_for_tests() -> None:
             _state["crash_file"].close()
         except Exception:  # noqa: BLE001
             pass
+        _state["crash_file"] = None
+
+
+def reset_for_tests() -> None:
+    """Undo setup (tests only)."""
+    close()
     sys.excepthook = sys.__excepthook__
     threading.excepthook = threading.__excepthook__
     _fatal.clear()
