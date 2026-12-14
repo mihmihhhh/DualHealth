@@ -204,6 +204,7 @@ class MainWindow(QMainWindow):
 
         stage = AmbientStage()
         self.stage = stage
+        self.styler = theme.ScopedStyle(stage, self._style_roots)
         theme.REDUCED_MOTION = stage.reduced_motion
         root = QVBoxLayout(stage)
         root.setContentsMargins(44, 34, 44, 28)
@@ -421,6 +422,7 @@ class MainWindow(QMainWindow):
                 self.intro.finished.connect(lambda: setattr(self, "intro", None))
                 self.intro.start()
             else:
+                self.stage.settle_waves()  # no titles, no whip: the slow background motion from the first frame
                 self._bloom()
 
     # ------------------------------------------------------------------------------------------ controller nav
@@ -884,13 +886,27 @@ class MainWindow(QMainWindow):
         mode = "dark" if theme.MODE == "light" else "light"
         QTimer.singleShot(30, lambda: self._apply_theme(mode))
 
+    def _style_roots(self) -> list[QWidget]:
+        """The widgets that carry the theme's style sheet (theme.ScopedStyle): everything on the stage, with the pages
+        of the stack one by one (a page is restyled when it is shown, not with its hidden siblings)."""
+        roots: list[QWidget] = []
+        for child in self.stage.children():
+            if not isinstance(child, QWidget) or child.isWindow():
+                continue
+            if child is self.stack:
+                roots.extend(self.stack.widget(i) for i in range(self.stack.count()))
+            else:
+                roots.append(child)
+        return roots
+
     def _apply_theme(self, mode: str) -> None:
         self._status_key = None  # the status line is re-coloured for the new theme on the next state
         if mode == theme.MODE:
             return
-        theme.apply(QApplication.instance(), mode)
+        self.styler.switch(mode)  # the visible widgets now, the hidden pages when they are next shown
         for w in self.findChildren(QWidget):
-            w.update()
+            if w.isVisible():
+                w.update()
         self.update()
         theme.save_mode(mode)  # the settings write (fsync) after the visible change, not before it
 

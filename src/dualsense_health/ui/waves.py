@@ -19,6 +19,29 @@ LINES = 9
 LAYERS = (((0, 2, 4, 6, 8), 0.5, 1.0), ((1, 3, 5, 7), 0.37, -0.62))
 MIN_PERIOD = 240
 
+# The opening whip (owner, 2026-12-14): in the first second the lines come in fast, then slow smoothly into the slow
+# background motion. It is a warp of the ONE shared wave clock, so the intro, the Qt pages and bg.js stay in step:
+#     clock(t) = t + WHIP_EXTRA_S * (1 - exp(-t / WHIP_TAU))
+# The speed (d clock / dt) is 1 + WHIP_EXTRA_S/WHIP_TAU / e^(t/TAU) times the base speed: very fast at t = 0, easing
+# continuously down to exactly the base speed (no step in position or speed anywhere), and after ~12 TAU the extra is a
+# constant phase offset, so everything that runs on the clock afterwards is the plain slow motion. Equal in bg.js.
+WHIP_PX = 640.0  # extra travel of the first layer during the whip (the second layer: its speed multiplier times this)
+WHIP_EXTRA_S = WHIP_PX / SPEED  # ... as seconds of base-speed motion
+WHIP_TAU = 0.42  # s: the speed falls to 1/e of its excess every 0.42 s (1 s to ~9 % of it); measured on a reference
+SETTLED_S = 12 * WHIP_TAU  # after this long the whip is over (5 s; < 0.004 px of its extra travel left)
+
+
+def clock(t: float) -> float:
+    """The wave clock's phase time for t seconds since the clock started (t = 0: the intro's first moment)."""
+    if t <= 0:
+        return t
+    return t + WHIP_EXTRA_S * (1.0 - math.exp(-t / WHIP_TAU))
+
+
+def clock_speed(t: float) -> float:
+    """d clock / dt: the multiple of the base speed at t seconds (1.0 once the whip is over)."""
+    return 1.0 if t < 0 else 1.0 + (WHIP_EXTRA_S / WHIP_TAU) * math.exp(-t / WHIP_TAU)
+
 
 def period_px(width: int, frac: float) -> int:
     return max(MIN_PERIOD, round(width * frac))
@@ -47,4 +70,5 @@ def line_y(k: int, s: float, period: int, band_h: float, win_h: float) -> float:
 
 def offset(t: float, speed: float, period: int) -> float:
     """Left shift (px, 0 <= x < period) of a layer at time t seconds: the layer moves left for speed > 0."""
+    t = clock(t)
     return (t * SPEED * speed) % period if speed > 0 else period - (t * SPEED * -speed) % period
