@@ -44,6 +44,10 @@ HIDE_NOT_INSTALLED = ("Some games may see two controllers: hiding the DualSense 
 HIDE_OFF = "Off. Games that read the DualSense directly may see two controllers."
 HIDE_WAITING = "Hides the DualSense from games while the translator is on."
 HIDE_ON = "The DualSense is hidden from games until you switch off."
+HIDE_REPLUG = ("HidHide isn't active for this controller yet: unplug and replug it (or restart the PC), so games "
+               "see one controller.")
+HIDE_BLOCKED_US = ("Nothing hidden: HidHide would have hidden the DualSense from DualHealth too. Games may see two "
+                   "controllers.")
 
 
 # What the translator needs, shown on the notice with what's already on this PC. DualHealth installs neither: the
