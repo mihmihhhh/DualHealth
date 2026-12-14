@@ -11,15 +11,16 @@
 //    auto-rotate) runs at AMBIENT_FPS.
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { CameraRig, DEFAULT_PRESET, PRESETS } from "./camera.js";
+import { CameraRig, DEFAULT_PRESET, HOME_DISTANCE, PRESETS } from "./camera.js";
 import { FX_LAYER, Lights, Ripples, TouchDots } from "./lights.js";
 import { Rig } from "./rig.js";
-import { ContactShadow, lightPool } from "./stage.js";
-import { StudioLight, STUDIO_PRESETS } from "./studio.js";
+import { ContactShadow } from "./stage.js";
+import { StudioLight, STUDIO_PRESETS, ORB_R } from "./studio.js";
 import { TriggerFX } from "./triggers.js";
 import { initCredit } from "./credit.js";
 import { Colourways } from "./colourway.js";
 import { glassifyModel } from "./glass.js";
+import { initBackground } from "./bg.js";
 
 const Q = new URLSearchParams(location.search);
 const MODEL_URL = Q.get("model") || "model/dualsense.glb";
@@ -45,8 +46,15 @@ const S = {
   whiteBalance: "n/a",
 };
 
+// the page's own background + wave lines (js/bg.js); the app passes where its own clock is (t0) so the lines line up
+const bg = initBackground({ theme: () => S.theme, offsetS: +(Q.get("t0") || 0), epochS: +(Q.get("wt0") || 0), reduced: () => S.reducedMotion,
+                            paused: () => S.paused || S.camMoving });
+bg.setTheme(S.theme);
+if (Q.get("reveal") !== "1") bg.fadeIn(); // opening: the lines come in with the controller ("reveal")
+
 // ------------------------------------------------------------------------------------------------ renderer
 const canvas = document.createElement("canvas");
+canvas.id = "gl";
 document.body.appendChild(canvas);
 // Antialiasing = "settle AA" (PROJECT_NOTES §32.5). Measured on a GPU shared with other busy apps: ANY 4x MSAA
 // (multisampled canvas, or a multisampled render target) cost 6-12 fps of the 60 while moving, even with an EMPTY
@@ -95,6 +103,7 @@ try {
   fail("webgl", String(e && e.message ? e.message : e));
   throw e;
 }
+S.pixelRatio = 0; // 0 = automatic (pickPixelRatio); a number = forced (bench)
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setClearColor(0x000000, 0);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -147,8 +156,23 @@ const fxGroup = new THREE.Group();
 scene.add(fxGroup);
 // the studio light: environment (baked on change only) + key/rim directional lights + the drag orb (studio.js)
 const studio = new StudioLight(renderer, scene, fxGroup);
+// The soft accent: a cone from the light's own side (the studio key's direction, so it follows the light handle), aimed a
+// little off the controller's centre so the light falls off gently across it (brighter on the light's side, softer on the
+// far one) and the controller has form. No distance decay, no shadow map: a few percent on top of the studio key.
+// The drop shadow (stage.js) projects along the same direction.
+const ACCENT = { dark: 0.42, light: 0.3 };
+const ACCENT_R = 0.37; // m from the controller
+const accent = new THREE.SpotLight(0xffffff, ACCENT.dark, 0, 0.5, 1, 0);
+scene.add(accent, accent.target);
+function syncLight() { // from the studio light's eased position: runs on frames where it moved (and once at load)
+  const d = studio.keyDir, h = Math.max(1e-4, Math.hypot(d.x, d.z));
+  accent.position.copy(d).multiplyScalar(ACCENT_R);
+  accent.target.position.set((d.x / h) * 0.036, 0, (d.z / h) * 0.036);
+  accent.intensity = ACCENT[S.theme] * Math.min(1.2, studio.cur.intensity);
+  if (shadow) shadow.setLight(d);
+}
 
-let model = null, rig = null, lights = null, touch = null, ripples = null, shadow = null, pool = null, trig = null;
+let model = null, rig = null, lights = null, touch = null, ripples = null, shadow = null, trig = null;
 let colours = null;
 const tiltQ = new THREE.Quaternion(), tiltTarget = new THREE.Quaternion(), tiltRef = new THREE.Quaternion();
 const idleQ = new THREE.Quaternion(), rollQ = new THREE.Quaternion(), poseQ = new THREE.Quaternion();
@@ -213,12 +237,13 @@ function enqueue(p) {
 function setTheme(mode) {
   S.theme = mode === "light" ? "light" : "dark";
   studio.setTheme(S.theme); // re-bakes the studio environment for this stage
+  bg.setTheme(S.theme);
   renderer.toneMappingExposure = S.theme === "light" ? 1.0 : 1.05;
   document.documentElement.dataset.theme = S.theme;
   if (lights) lights.setTheme(S.theme);
   if (touch) touch.setTheme(S.theme);
   if (shadow) shadow.setStyle(S.theme);
-  if (pool) pool.visible = S.theme === "dark";
+  syncLight();
   if (trig) trig.theme = S.theme;
   invalidate();
 }
@@ -228,7 +253,9 @@ new GLTFLoader().load(MODEL_URL, (gltf) => {
   model = gltf.scene.getObjectByName("dualsense") || gltf.scene;
   scene.add(gltf.scene);
   whiteBalance(model);
+  anisotropy(model);
   S.glassCaps = glassifyModel(model); // face-button + D-pad caps: full-strength glass highlights (glass.js)
+  S.capLinerTrim = trimCapLiners(model); // no dark liner inside a face-button cap (circle ghosting, §32.14)
   gltf.scene.updateMatrixWorld(true);
   lights = new Lights(model); // first: marks the light meshes so the rig's highlight skips them
   rig = new Rig(model);
@@ -236,7 +263,7 @@ new GLTFLoader().load(MODEL_URL, (gltf) => {
   touch = new TouchDots(model, model.getObjectByName("touchpad"));
   ripples = new Ripples(model, fxGroup);
   shadow = new ContactShadow(renderer, scene, { floorY: FLOOR_Y });
-  pool = lightPool(scene, FLOOR_Y);
+  syncLight(); // the shadow and the accent start at the studio light's position
   colours = new Colourways(model, renderer, scene, camera, { onChange: (name) => emit("colourway", { name }) });
   model.userData.restPos = model.position.clone();
   setTheme(S.theme);
@@ -272,6 +299,72 @@ function prewarm() {
 // viewer multiplies the base textures back to neutral (linear factors). Models whose root extras say
 // `white_balanced: true` ship corrected textures and are left alone.
 const WHITE_BALANCE = [1.0, 1.058, 0.965];
+// Face-button liners (session 17, PROJECT_NOTES §32.14). Each face button carries its own dark liner (material
+// well_dark): the skirt OUTSIDE the cap (r 5.31-5.46 mm about the press axis) that hides the gap when pressed. The
+// build leaves btn_circle's liner with extra fragments INSIDE the cap footprint (r 3.46-4.80 mm, core r <= 4.78),
+// ~50 of them lying on the symbol core's side wall: 67 tris / 19.6 mm2 are visible from above at rest (triangle,
+// square, cross: 0), seen as dark streaks ghosting through the clear rim at every press level. A liner never belongs
+// inside its own cap, so any liner triangle whose centroid is within CAP_CLEAR x the core's radius is dropped.
+const SKIRT_NODES = /^btn_(circle|triangle|square|cross)$/;
+const CAP_CLEAR = 1.03;
+function trimCapLiners(root) {
+  root.updateMatrixWorld(true);
+  const out = {};
+  const c = new THREE.Vector3(), p = new THREE.Vector3(), q = new THREE.Vector3(), v = new THREE.Vector3();
+  const t0 = new THREE.Vector3(), t1 = new THREE.Vector3(), t2 = new THREE.Vector3();
+  root.traverse((b) => {
+    const m = b.userData && b.userData.motion;
+    if (!SKIRT_NODES.test(b.name || "") || !m || !m.axis) return;
+    const ax = new THREE.Vector3(m.axis[0], m.axis[1], m.axis[2]).transformDirection(b.matrixWorld);
+    const cores = [], liners = [];
+    b.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      if (o.material.name === "face_button_core") cores.push(o);
+      else if (o.material.name === "well_dark") liners.push(o);
+    });
+    if (!cores.length || !liners.length) return;
+    const box = new THREE.Box3();
+    for (const o of cores) box.expandByObject(o);
+    box.getCenter(c);
+    const rad = (w) => { p.copy(w).sub(c); return p.sub(q.copy(ax).multiplyScalar(p.dot(ax))).length(); };
+    let R = 0;
+    for (const o of cores) {
+      const P = o.geometry.attributes.position;
+      for (let i = 0; i < P.count; i++) R = Math.max(R, rad(v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld)));
+    }
+    let cut = 0;
+    for (const o of liners) {
+      const g = o.geometry, P = g.attributes.position;
+      const idx = g.index ? Array.from(g.index.array) : Array.from({ length: P.count }, (_, i) => i);
+      const keep = [];
+      for (let t = 0; t < idx.length; t += 3) {
+        t0.fromBufferAttribute(P, idx[t]); t1.fromBufferAttribute(P, idx[t + 1]); t2.fromBufferAttribute(P, idx[t + 2]);
+        v.copy(t0).add(t1).add(t2).multiplyScalar(1 / 3).applyMatrix4(o.matrixWorld);
+        if (rad(v) < R * CAP_CLEAR) cut++;
+        else keep.push(idx[t], idx[t + 1], idx[t + 2]);
+      }
+      if (keep.length < idx.length) g.setIndex(keep);
+    }
+    out[b.name] = cut;
+  });
+  return out;
+}
+
+// v9c: the rear-edge SONY wordmark lives in base_back_1002's colour map and is seen at a grazing angle; anisotropic
+// filtering keeps it sharp (one sampler state per texture, no extra draw calls).
+function anisotropy(root) {
+  const a = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const done = new Set();
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
+      if (!m || !m.map || done.has(m.map)) continue;
+      done.add(m.map); m.map.anisotropy = a; m.map.needsUpdate = true;
+    }
+  });
+  S.anisotropy = a;
+}
+
 function whiteBalance(root) {
   if (root.userData && root.userData.white_balanced === true) { S.whiteBalance = "model (white_balanced)"; return; }
   S.whiteBalance = "viewer fallback";
@@ -298,7 +391,7 @@ function info() {
     whiteBalance: S.whiteBalance, lights: lights ? lights.info : null, antialias: AA_MODE,
     devicePixelRatio: window.devicePixelRatio || 1, pixelRatio: renderer.getPixelRatio(),
     colourway: colours ? colours.current : null, colourwayGroups: colours ? colours.groups() : null,
-    contractOverrides: rig ? rig.overrides : null, glassCaps: S.glassCaps ?? 0,
+    contractOverrides: rig ? rig.overrides : null, glassCaps: S.glassCaps ?? 0, capLinerTrim: S.capLinerTrim ?? null,
     studioLight: studio.value(), studioPresets: Object.keys(STUDIO_PRESETS),
     studioBakes: { count: studio.bakes, avgMs: +(studio.bakeMs / Math.max(1, studio.bakes)).toFixed(2) },
   };
@@ -360,6 +453,7 @@ function applyMotionPrefs() {
   if (lights) lights.reduced = S.reducedMotion;
   if (ripples) ripples.reduced = S.reducedMotion;
   if (trig) trig.reduced = S.reducedMotion;
+  bg.redraw(); // the wave layers hold still (or move again)
 }
 
 // ------------------------------------------------------------------------------------------------ loop
@@ -398,6 +492,43 @@ function request(delayMs) {
 // One bad frame must never stop the viewer: an exception inside frame() used to leave `inFrame` set, after which every
 // invalidate() only marked "again" and the loop never ran again (a frozen controller). Now the error is reported once
 // (console + the "error" event's frameError) and the loop goes on.
+// How much of the floor (and the shadow on it) the camera can see: 1 from anywhere above it (the home view looks straight
+// down on it, so the drop shadow is behind the controller, offset), fading out as the camera drops to the floor's level
+// and 0 below it (the back view looks up from under the floor; the shadow quad is one-sided anyway).
+const _fy = FLOOR_Y;
+function shadowVisibility() {
+  const y = camera.position.y;
+  const k = THREE.MathUtils.clamp((y - (_fy - 0.01)) / 0.07, 0, 1);
+  return k * k * (3 - 2 * k);
+}
+
+// What the page tells the app about the camera, so the rest of the UI can answer it: "zoom" (0 = home framing .. 1 =
+// close up, ~25 Hz while it changes, exact value when it settles) and "moving" (a drag, a fly-to or the glide after it;
+// the app pauses the ambient waves while it is true, so every frame goes to the controller).
+const camNote = { eng: 0, sentEng: -1, sentAt: 0, moving: false, movingSince: 0 };
+function noteCamera(t, fast) {
+  const eng = camRig.engagement();
+  camNote.eng = eng;
+  const settled = !fast && !again;
+  if (Math.abs(eng - camNote.sentEng) > 0.01 && (settled || t - camNote.sentAt > 0.04)) {
+    camNote.sentEng = eng;
+    camNote.sentAt = t;
+    emit("zoom", { level: +eng.toFixed(3) });
+  }
+  const moving = !!(camRig.fly || camRig.user || (t - userEnd < 0.8 && camRig.controls.enableDamping));
+  if (moving !== camNote.moving) {
+    camNote.moving = moving;
+    S.camMoving = moving;
+    if (moving) bg.pause(); else bg.resume(); // the waves hold still while the camera moves (every frame is the controller's)
+    emit("moving", { on: moving });
+  }
+}
+
+// The entrance (see reveal): pose offsets that ease to zero. Ease-out quart: a quick rise, a long soft settle.
+const ENTER = { on: false, t0: 0, dur: 2 };
+let enterFade = 1;
+const enterQ = new THREE.Quaternion(), enterE = new THREE.Euler();
+
 let frameErrors = 0;
 function frame(nowMs) {
   try {
@@ -435,7 +566,7 @@ function frameBody(nowMs) {
   if (ledTraceBuf) ledTraceBuf.push([+(w0).toFixed(1), ...lights.players.map((l) => +(l.cur.r * l.k).toFixed(4))]);
   if (touch.update(dt)) fast = true;
   if (colours.update(dt)) fast = true;
-  if (studio.update(dt)) fast = true; // eases toward its target; bakes the env only on a frame where it moved
+  if (studio.update(dt)) { fast = true; syncLight(); } // eases toward its target; bakes the env only on a frame where it moved
   if (ripples.update(dt, t)) fast = true;
 
   // idle: a slow float after a quiet spell (never with reduced motion), for IDLE_FLOAT_MAX_S, then stillness
@@ -463,18 +594,32 @@ function frameBody(nowMs) {
   _v.copy(ripples.pivot).sub(_v2.copy(ripples.pivot).applyQuaternion(rollQ)).applyQuaternion(poseQ);
   model.position.copy(model.userData.restPos).add(ripples.buzz).add(_v);
   model.position.y += w * 0.0016 * Math.sin(t * 0.9);
+  if (ENTER.on) {
+    const x = Math.min(1, (t - ENTER.t0) / ENTER.dur), e = 1 - Math.pow(1 - x, 4), r = 1 - e;
+    enterFade = Math.min(1, x / 0.5);
+    enterQ.setFromEuler(enterE.set(0.5 * r, -0.2 * r, 0.25 * r)); // turned away a little, settling to straight on
+    model.quaternion.premultiply(enterQ);
+    model.position.y -= 0.02 * r; // further from the camera, coming up to it
+    model.position.z += 0.018 * r; // and rising on screen (the face looks up: screen-up is -z)
+    fast = true;
+    if (x >= 1) { ENTER.on = false; enterFade = 1; emit("entered", {}); }
+  }
   // the shadow is re-rendered only when the TILT changes; the idle sway just turns the shadow plane (no extra pass)
   if (shadow.maybeUpdate(model, tiltQ, t)) fast = true;
   shadow.plane.rotation.z = euler.y;
   const dy = model.position.y - model.userData.restPos.y;
-  shadow.plane.material.opacity = (S.theme === "light" ? 0.5 : 0.75) * (1 - (0.12 * dy) / 0.0016);
+  // the drop shadow answers to every camera pose (it is a real projection onto the floor); it comes in with the entrance
+  const sk = shadowVisibility() * enterFade;
+  shadow.setVisible(sk * (1 - (0.12 * dy) / 0.0016));
 
+  if (frameUpdate(dt)) fast = true;
   if (camRig.update(dt)) {
     // auto-rotate alone is slow ambient motion; fly-to, dragging and the damping after a drag are full rate
     if (camRig.fly || camRig.user || t - userEnd < 1.5 || !camRig.controls.autoRotate) fast = true;
     else { slow = true; slowMotion = true; }
   }
   if (queue.length) fast = true; // something arrived while this frame ran
+  noteCamera(t, fast);
 
   const r0 = performance.now();
   // settle AA: a frame that will be followed by another full-rate frame is drawn single-sampled; the frame the loop
@@ -506,13 +651,57 @@ function frameBody(nowMs) {
   }
 }
 
+// Framing. The view is the whole window (it sits behind the page's own UI), so "centred" means centred in the window:
+// the controller's front footprint fills FRAME.fill of the frame rectangle (cx, cy = its centre, w, h = its size, all as
+// fractions of the canvas). camera.zoom does the fitting (uniform, so every preset keeps its own composition) and
+// setViewOffset the centring; both ease, so a window resize or the check results stepping the hero back glide.
+const FRONT_W = 0.168, FRONT_H = 0.112; // m: the controller seen from the front, triggers included
+// maxH: the tallest the controller may be, as a fraction of the view's height (0 = no limit): centred in a tall window it
+// would otherwise reach down to the swatches under it.
+const FRAME = { cur: { cx: 0.5, cy: 0.5, w: 1, h: 1, fill: 0.5, k: 1, maxH: 0 },
+                tgt: { cx: 0.5, cy: 0.5, w: 1, h: 1, fill: 0.5, k: 1, maxH: 0 }, snap: true };
+function fitZoom(w, h, f) {
+  const visH = 2 * HOME_DISTANCE * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), visW = visH * (w / h);
+  let z = Math.min((f.fill * f.w) / (FRONT_W / visW), (f.fill * f.h) / (FRONT_H / visH));
+  if (f.maxH > 0.05) z = Math.min(z, f.maxH / (FRONT_H / visH));
+  return z * f.k;
+}
+function applyFrame(w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight) {
+  const f = FRAME.cur;
+  camera.zoom = fitZoom(w, h, f);
+  camera.setViewOffset(w, h, -(f.cx - 0.5) * w, -(f.cy - 0.5) * h, w, h);
+  camera.updateProjectionMatrix();
+}
+function frameUpdate(dt) {
+  const c = FRAME.cur, t = FRAME.tgt;
+  if (FRAME.snap) { Object.assign(c, t); FRAME.snap = false; applyFrame(); return true; }
+  const k = 1 - Math.exp(-dt / 0.16);
+  let moving = false;
+  for (const key of ["cx", "cy", "w", "h", "fill", "k", "maxH"]) {
+    const d = t[key] - c[key];
+    if (Math.abs(d) < 0.0006) { if (d !== 0) { c[key] = t[key]; moving = true; } continue; }
+    c[key] += d * k;
+    moving = true;
+  }
+  if (moving) applyFrame();
+  return moving;
+}
+// Drawing-buffer budget: a full-window canvas on a Retina display is millions of pixels. Above ~4 MP the pixel ratio
+// comes down a little (1.8 on a 2880 x 1800 buffer): invisible on a lit surface, a fifth fewer fragments per frame.
+const PIXEL_BUDGET = 4.0e6;
+function pickPixelRatio(w, h) {
+  if (S.pixelRatio > 0) return S.pixelRatio;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  return Math.max(1, Math.min(dpr, Math.sqrt(PIXEL_BUDGET / Math.max(1, w * h))));
+}
 function resize() {
   const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+  renderer.setPixelRatio(pickPixelRatio(w, h));
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  // keep the whole controller in frame on narrow views
-  camera.fov = w / h < 1.25 ? 30 * Math.min(1.6, 1.25 / (w / h)) : 30;
-  camera.updateProjectionMatrix();
+  camera.fov = 30;
+  FRAME.snap = false;
+  applyFrame(w, h);
   invalidate();
 }
 window.addEventListener("resize", resize);
@@ -527,13 +716,68 @@ const credit = initCredit({ theme: () => S.theme, openUrl: (url) => {
   else window.open(url, "_blank", "noopener");
 } });
 
+// Which preset the camera is at, for the app's pill ("Front", ..., "Free view" once a drag or a zoom has moved it).
+let viewName = DEFAULT_PRESET;
+function noteView(name) { if (name !== viewName) { viewName = name; emit("view", { name }); } }
+{
+  const from = new THREE.Vector3();
+  camRig.controls.addEventListener("start", () => from.copy(camera.position));
+  camRig.controls.addEventListener("end", () => { if (camera.position.distanceTo(from) > 0.002) noteView("free"); });
+}
+canvas.addEventListener("dblclick", (e) => { if (!e.altKey) command("preset", { name: DEFAULT_PRESET, seconds: 0.7 }); });
+
+// The opening: the canvas is invisible (html.pre) until "reveal"; then it fades in (CSS) while the camera eases in
+// from a touch further out. Reduced motion: no ease, it is simply there.
+function reveal(seconds = 1.4) {
+  const first = document.documentElement.classList.contains("pre");
+  // the controller's entrance: it fades in over the first ~60 % while it rises and turns up to the camera, then settles
+  // straight and front-facing (frameBody, ENTER)
+  document.documentElement.style.setProperty("--reveal", S.reducedMotion ? "0s" : `${(seconds * 0.6).toFixed(2)}s`);
+  if (first && !S.reducedMotion) { ENTER.on = true; ENTER.t0 = performance.now() / 1000; ENTER.dur = seconds; enterFade = 0; }
+  document.documentElement.classList.remove("pre");
+  bg.fadeIn();
+  invalidate();
+  return true;
+}
+
 // ------------------------------------------------------------------------------------------------ commands
 function command(cmd, a = {}) {
   switch (cmd) {
     case "preset": {
-      const ok = camRig.flyTo(a.name, a.animate === false || S.reducedMotion ? 0 : a.seconds ?? 0.5);
+      const ok = camRig.flyTo(a.name, a.animate === false || S.reducedMotion ? 0 : a.seconds ?? 0.6);
+      if (ok) noteView(a.name);
       activity();
       return ok;
+    }
+    case "reveal": return reveal(+a.seconds || 1.4);
+    // a wheel the app received over the empty page (it hands the view's mouse input over): dy < 0 zooms in
+    case "wheel":
+      canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: +a.dy || 0, deltaMode: 0, clientX: +a.x || 0, clientY: +a.y || 0,
+                                                     bubbles: true, cancelable: true }));
+      return true;
+    // leaving / entering the Overview: the controller fades (CSS), the app hides the view once it has
+    case "lines": { // the opening titles hand their lines over to these (ui/intro.py); "linesStart" = the fade really began
+      document.getElementById("bg").addEventListener("transitionstart", () => emit("linesStart", {}), { once: true });
+      bg.fadeIn(a.seconds === undefined ? undefined : +a.seconds);
+      return true;
+    }
+    case "waves": bg.setEngaged(a.on); return true; // someone is there / nobody for a while (ui/ambient.py)
+    case "away": {
+      document.documentElement.style.setProperty("--reveal", S.reducedMotion ? "0s" : `${+a.seconds || 0.35}s`);
+      document.documentElement.classList.toggle("away", !!a.on);
+      if (!a.on) { bg.resume(); invalidate(); }
+      return true;
+    }
+    // where the controller sits: x, y, w, h of its frame in px of the view, fill = how much of that frame it fills
+    case "frame": {
+      const W = Math.max(1, canvas.clientWidth), H = Math.max(1, canvas.clientHeight);
+      if (a.full) Object.assign(FRAME.tgt, { cx: 0.5, cy: 0.5, w: 1, h: 1, fill: 0.5, maxH: (a.maxH || 0) / H });
+      else Object.assign(FRAME.tgt, { cx: (a.x + a.w / 2) / W, cy: (a.y + a.h / 2) / H, w: a.w / W, h: a.h / H,
+                                      fill: a.fill ?? 0.8, maxH: 0 });
+      if (a.instant || S.reducedMotion) { Object.assign(FRAME.cur, FRAME.tgt); applyFrame(); }
+      // (the wave lines do NOT follow the controller: they sit at the window's centre on every page, ui/waves.CENTRE)
+      invalidate();
+      return true;
     }
     case "camera": camRig.jumpTo(a.pos, a.target); activity(); return true; // exact pose (screenshots)
     case "theme": setTheme(a.mode); return true;
@@ -563,12 +807,19 @@ function command(cmd, a = {}) {
       return true;
     }
     case "studioOrb": studio.showOrb(!!a.on); invalidate(); return true; // screenshots / recordings
+    case "lightEdit": // the app's Light button: "Move light" on/off (a plain drag moves the light, the ring shows)
+      lightDrag.edit = !!a.on;
+      canvas.style.cursor = lightDrag.edit ? "grab" : "";
+      studio.showOrb(orbWanted(false));
+      invalidate();
+      return true;
     case "colourway": setColourway(a.preset ?? a.name, !!a.instant); return true;
     case "colourwayPrepare": prepareColourways(a.names || []); return true;
     case "creditOpen": credit.open(a.on !== false); return true; // screenshots / tests
     case "paused":
       S.paused = !!a.on;
-      if (!S.paused) resumeAt = performance.now();
+      bg.resume();
+      if (!S.paused) { resumeAt = performance.now(); }
       if (S.paused) {
         if (rafId) cancelAnimationFrame(rafId);
         if (timerId) clearTimeout(timerId);
@@ -580,7 +831,7 @@ function command(cmd, a = {}) {
     case "benchEmpty": S.benchEmpty = !!a.on; invalidate(); return true; // bench control phase
     case "maxFps": S.maxFps = Math.max(10, Math.min(120, +a.fps || 60)); invalidate(); return true;
     case "pixelRatio": // bench: emulate a Retina canvas on a 1x display (0 = back to the device's)
-      renderer.setPixelRatio(+a.ratio > 0 ? +a.ratio : Math.min(window.devicePixelRatio || 1, 2));
+      S.pixelRatio = +a.ratio > 0 ? +a.ratio : 0;
       resize();
       return true;
     default: console.warn("unknown command", cmd); return false;
@@ -642,15 +893,15 @@ function snapshot(width, height) {
   renderer.setPixelRatio(1);
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
-  camera.fov = width / height < 1.25 ? 30 * Math.min(1.6, 1.25 / (width / height)) : 30;
-  camera.updateProjectionMatrix();
+  camera.fov = 30;
+  applyFrame(width, height);
   draw();
   const url = renderer.domElement.toDataURL("image/png");
   renderer.setPixelRatio(pr);
   renderer.setSize(size.x, size.y, false);
   camera.aspect = size.x / size.y;
   camera.fov = fov;
-  camera.updateProjectionMatrix();
+  applyFrame(size.x, size.y);
   invalidate();
   return url;
 }
@@ -759,55 +1010,75 @@ function ledTrace(on) {
 }
 
 // ------------------------------------------------------------------------------------------------ light drag
-// Option/Alt + drag on the canvas moves the studio light instead of the camera (horizontal = azimuth, vertical =
-// elevation); a small orb shows where the light is while Option is held or the drag runs. Option + double-click goes
-// back to the current preset's position. The listeners sit on the window in the capture phase, so OrbitControls
-// (on the canvas) never sees an Option-drag. The final position is sent to the app ("studioLight", source "drag").
-const lightDrag = { on: false, x: 0, y: 0, az: 0, el: 0, id: null };
-const DRAG_DEG_PER_PX = 0.4;
+// The light handle: a small ring on a dome of radius ORB_R round the controller. It follows the pointer (the pointer's
+// ray meets the dome: where the ray hits is where the light goes, so from above the home view the ring is simply under
+// the finger: upper left of the controller = a light from the upper left, the middle = straight overhead). It is shown
+// and dragged while the app's Light button is in "Move light" mode (command "lightEdit": a plain drag moves the light
+// instead of the camera) or while Option/Alt is held (the same, without the button). Option + double-click goes back to
+// the current preset's position. The listeners sit on the window in the capture phase, so OrbitControls (on the canvas)
+// never sees a light drag. The final position is sent to the app ("studioLight", source "drag"; the app saves it).
+const lightDrag = { on: false, id: null, edit: false };
+const _ray = new THREE.Raycaster(), _ndc = new THREE.Vector2(), _p1 = new THREE.Vector3(), _p2 = new THREE.Vector3();
+function pointerToLight(e) {
+  const r = canvas.getBoundingClientRect();
+  _ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  _ray.setFromCamera(_ndc, camera);
+  const o = _ray.ray.origin, d = _ray.ray.direction, b = o.dot(d), disc = b * b - (o.lengthSq() - ORB_R * ORB_R);
+  if (disc >= 0) { // the ray meets the dome twice: the upper hit is the light's
+    const q = Math.sqrt(disc);
+    _p1.copy(d).multiplyScalar(-b - q).add(o);
+    _p2.copy(d).multiplyScalar(-b + q).add(o);
+    if (_p2.y > _p1.y) _p1.copy(_p2);
+  } else {
+    _p1.copy(d).multiplyScalar(-b).add(o); // pointer outside the dome: the nearest direction
+  }
+  const len = Math.max(1e-6, _p1.length());
+  const el = (Math.asin(Math.min(1, Math.max(-1, _p1.y / len))) * 180) / Math.PI;
+  return { azimuth: (Math.atan2(_p1.x, _p1.z) * 180) / Math.PI, elevation: Math.max(5, el) };
+}
+function moveLight(e) {
+  studio.set({ ...pointerToLight(e), drag: true });
+  activity();
+  invalidate();
+}
+function orbWanted(alt) { return lightDrag.edit || lightDrag.on || !!alt; }
 addEventListener("pointerdown", (e) => {
-  if (!e.altKey || e.button !== 0 || e.target !== canvas || !model) return;
+  if (!(e.altKey || lightDrag.edit) || e.button !== 0 || e.target !== canvas || !model) return;
   e.preventDefault();
   e.stopPropagation();
-  const v = studio.value();
-  Object.assign(lightDrag, { on: true, x: e.clientX, y: e.clientY, az: v.azimuth, el: v.elevation, id: e.pointerId });
+  Object.assign(lightDrag, { on: true, id: e.pointerId });
   try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events */ }
   canvas.style.cursor = "grabbing";
   studio.showOrb(true);
-  activity();
-  invalidate();
+  moveLight(e);
 }, { capture: true });
 addEventListener("pointermove", (e) => {
   if (!lightDrag.on) return;
   e.stopPropagation();
-  const az = lightDrag.az + (e.clientX - lightDrag.x) * DRAG_DEG_PER_PX;
-  const el = lightDrag.el - (e.clientY - lightDrag.y) * DRAG_DEG_PER_PX;
-  studio.set({ azimuth: az, elevation: el, drag: true });
-  activity();
-  invalidate();
+  moveLight(e);
 }, { capture: true });
 function endLightDrag(e) {
   if (!lightDrag.on) return;
   e.stopPropagation();
   lightDrag.on = false;
   try { canvas.releasePointerCapture(lightDrag.id); } catch (_) { /* already released */ }
-  canvas.style.cursor = "";
-  studio.showOrb(!!e.altKey);
+  canvas.style.cursor = lightDrag.edit ? "grab" : "";
+  studio.showOrb(orbWanted(e.altKey));
   emit("studioLight", { ...studio.value(), source: "drag" });
   invalidate();
 }
 addEventListener("pointerup", endLightDrag, { capture: true });
 addEventListener("pointercancel", endLightDrag, { capture: true });
 addEventListener("dblclick", (e) => {
-  if (!e.altKey || e.target !== canvas) return;
+  if (!(e.altKey || lightDrag.edit) || e.target !== canvas) return;
   e.stopPropagation();
   studio.set({ preset: studio.preset });
   emit("studioLight", { ...studio.value(), source: "drag" });
   invalidate();
 }, { capture: true });
 addEventListener("keydown", (e) => { if (e.key === "Alt" && model) { studio.showOrb(true); invalidate(); } });
-addEventListener("keyup", (e) => { if (e.key === "Alt" && !lightDrag.on) { studio.showOrb(false); invalidate(); } });
-addEventListener("blur", () => { if (!lightDrag.on) { studio.showOrb(false); invalidate(); } });
+addEventListener("keyup", (e) => { if (e.key === "Alt" && !lightDrag.on) { studio.showOrb(orbWanted(false)); invalidate(); } });
+addEventListener("blur", () => { if (!lightDrag.on) { studio.showOrb(orbWanted(false)); invalidate(); } });
 
 window.dsh = {
   setState: (p) => enqueue(p),

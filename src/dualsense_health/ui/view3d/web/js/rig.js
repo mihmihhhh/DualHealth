@@ -86,6 +86,9 @@ export class Track {
     return s[0][1];
   }
   pending(t) { return t < this.s[this.s.length - 1][0]; } // still interpolating toward a newer sample
+  // a newer sample (after t) holds a value other than v: there is still motion to come. A stream of payloads with
+  // unchanged analog values (lights animating, §32.18) used to keep the loop at 60 fps for renderLag after each one.
+  changes(t, v) { const s = this.s; for (let i = s.length - 1; i >= 0 && s[i][0] > t; i--) if (s[i][1] !== v) return true; return false; }
 }
 
 // Critically damped spring, exact for any dt (frame-rate independent, no substeps).
@@ -100,7 +103,7 @@ class SmoothAnalog {
   push(t, v) { this.track.push(t, v); }
   update(dt, tRender) {
     const target = this.track.sample(tRender);
-    if (!this.track.pending(tRender) && Math.abs(target - this.x) < 2e-4 && Math.abs(this.v) < 2e-3) {
+    if (!(this.track.pending(tRender) && this.track.changes(tRender, target)) && Math.abs(target - this.x) < 2e-4 && Math.abs(this.v) < 2e-3) {
       if (this.x === target && this.v === 0) return false;
       this.x = target; this.v = 0;
       return true;

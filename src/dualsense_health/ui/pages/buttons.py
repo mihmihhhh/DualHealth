@@ -13,6 +13,7 @@ from ...diagnostics import cause as cz
 from ...diagnostics.buttons import ButtonTracker, chatter_summary
 from ...protocol.input_report import ControllerState
 from .. import theme
+from ..cue_flow import CueFlow
 from ..design import Pill
 from ..hub import ControllerHub
 from ..widgets.glyphs import DPAD, FACE, H, InputConstellation, W
@@ -198,6 +199,7 @@ class ButtonsPage(QWidget):
 
         self.bounce_btn.clicked.connect(self.toggle_bounce)
         self._bounce: ButtonTracker | None = None
+        self._cue = CueFlow(hub, "buttons_bounce")  # optional light-bar guidance (Settings ▸ Light cues)
         self._seen: set[str] = set()
         self.progress = self.count  # compatibility (tools/tests read .progress)
         self.reset_all()
@@ -228,6 +230,7 @@ class ButtonsPage(QWidget):
 
     def hideEvent(self, e) -> None:  # noqa: N802
         self.refresh.stop()
+        self._cue.end()  # leaving the page puts the light back
         super().hideEvent(e)
 
     def reset_all(self) -> None:
@@ -273,8 +276,11 @@ class ButtonsPage(QWidget):
             if others:
                 other = WORDS.get(others[0], NAMES.get(others[0], others[0]))
                 self._say(f"Tap only one button: it hears {name} and {other}.")
+                self._cue.show("go")
             else:
                 self._say(f"Tap {name} about {CHATTER_TAPS} times.   {stats[key].presses}")
+                # blue while tapping; red (hands off) once there are enough taps to judge
+                self._cue.show("stop" if stats[key].presses >= CHATTER_TAPS else "go")
 
     def on_state(self, s: ControllerState) -> None:
         if not self.isVisible():
@@ -285,6 +291,7 @@ class ButtonsPage(QWidget):
         if self._bounce is None:
             self._bounce = ButtonTracker()
             self.hub.add_listener(self._bounce.feed)
+            self._cue.begin("ready")  # white: get ready; blue at the first tap
             self.bounce_btn.setText("Done")
             self._say(f"Tap one button {CHATTER_TAPS} times.")
             clear_badge(self.bounce_result)
@@ -296,6 +303,7 @@ class ButtonsPage(QWidget):
         self._say("")
         stats = tracker.snapshot()
         if not stats:
+            self._cue.end()
             self._say("No button was tapped.", flash=True)
             return
         key = max(stats, key=lambda k: stats[k].presses)  # the button you were testing
@@ -309,6 +317,10 @@ class ButtonsPage(QWidget):
         verdict_badge(self.bounce_result, verdict, {"good": f"{name} · clean",
                                                     "watch": f"{name} · retest",
                                                     "bad": f"{name} · bouncing"}[verdict])
+        if verdict == "watch":
+            self._cue.end()  # a retest is no result: no green
+        else:
+            self._cue.done()
         diag = cz.for_button(name, verdict, text)  # hardware or not (§53)
         plain = {"good": "Every tap counted once.", "watch": "Not enough to judge. Tap just one button, then check "
                  "again.", "bad": "Some taps counted twice."}[verdict]

@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QBuffer, QByteArray, QEvent, QFile, QIODevice, QObject, Qt, QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QImage
+from PySide6.QtGui import QColor, QDesktopServices, QImage
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import (
     QWebEnginePage,
@@ -34,6 +34,7 @@ from PySide6.QtWebEngineCore import (
     QWebEngineUrlSchemeHandler,
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
+from PySide6.QtWidgets import QWidget
 
 from . import MODEL_CREDIT_LINKS
 from .state import StateAdapter, encode, rest_payload, studio_light_settings
@@ -66,8 +67,14 @@ def colourways() -> list[str]:
     names = {p.stem for p in COLOURWAY_DIR.glob("*.json")}
     rank = {n: i for i, n in enumerate(COLOURWAY_ORDER)}
     return sorted(names, key=lambda n: (rank.get(n, len(rank)), n))
-PRESETS = ("studio", "front", "back", "top", "bottom", "side", "left_trigger", "right_trigger", "macro_buttons",
-           "macro_sticks")  # fmt: skip
+PRESETS = ("front", "back", "top", "left_grip", "right_grip", "sticks", "studio", "bottom", "side", "left_trigger",
+           "right_trigger", "macro_buttons", "macro_sticks")  # fmt: skip
+# the small set the Overview offers (the pill inside the view, js/camera.js VIEW_SET); "front" is home
+VIEWS = ("front", "back", "top", "left_grip", "right_grip", "sticks")
+HOME_VIEW = "front"
+VIEW_LABELS = {"front": "Front", "back": "Back", "top": "Top", "left_grip": "Left grip", "right_grip": "Right grip",
+               "sticks": "Sticks", "free": "Free view"}
+STAGE_BG = {"dark": "#000000", "light": "#FFFFFF"}  # = ui/theme.py PALETTES[mode]["BG"] (a test holds them equal)
 
 _MIME = {
     ".html": b"text/html",
@@ -101,17 +108,26 @@ def register_scheme() -> bool:
 register_scheme()
 
 
+def model_file() -> Path:
+    """The model the viewer serves: the verified high-detail download when the user switched it on (hdmodel), else the
+    one in the bundle (2K textures)."""
+    from . import hdmodel
+
+    return hdmodel.hd_path() if hdmodel.hd_wanted() else MODEL_PATH
+
+
 def resolve(path: str) -> Path | None:
     """URL path → file, confined to web/ (plus the model). None for anything else (no traversal)."""
-    if path in ("/model/dualsense.glb", "/model/dualsense_sdf_v0.glb"):
-        p = MODEL_PATH.with_name(path.rsplit("/", 1)[1])
+    if path == "/model/dualsense.glb":
+        p = model_file()
         # dev/evidence only (demo.py before/after shots): serve another GLB from the model folder instead
         alt = os.environ.get("DUALSENSE3D_MODEL", "")
         if alt and path == "/model/dualsense.glb":
             q = MODEL_PATH.with_name(Path(alt).name)
-            if q.is_file() and q.suffix == ".glb":
-                p = q
-        return p if p.is_file() else None
+            # fail CLOSED: an override that is not a .glb inside the model folder must never fall back to the
+            # installed model (that silently rendered the wrong model as evidence, s29)
+            return q if q.is_file() and q.suffix == ".glb" else None
+        return p if p.is_file() else (MODEL_PATH if MODEL_PATH.is_file() else None)
     try:
         p = (WEB_DIR / path.lstrip("/")).resolve()
     except (OSError, ValueError):
@@ -214,6 +230,14 @@ class DualSenseView3D(QWebEngineView):
     # the studio light moved: set_studio_light() or the user's Option-drag on the view (source "api" / "drag").
     # dict = studio_light_settings() keys + "source"; save it and hand it back with set_studio_light(**saved)
     studioLightChanged = Signal(dict)  # noqa: N815 (Qt signal naming)
+    # the camera's preset ("front", ...) or "free" once a drag / zoom moved it
+    viewChanged = Signal(str)  # noqa: N815
+    # 0 = home framing .. 1 = zoomed right in (the UI around it steps back)
+    zoomChanged = Signal(float)  # noqa: N815
+    # a drag / fly-to / glide is running (the page's wave lines pause)
+    movingChanged = Signal(bool)  # noqa: N815
+    # the page came back after reload_model() (a different model file): `ready` is NOT emitted again for it
+    reloaded = Signal(dict)
 
     def __init__(
         self,
@@ -225,6 +249,9 @@ class DualSenseView3D(QWebEngineView):
         tilt: bool = True,
         auto_rotate: bool = False,
         antialias: bool | str | None = None,
+        reveal: bool = False,
+        clock_offset: float = 0.0,
+        wave_epoch: float = 0.0,
         log: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__(parent)
@@ -240,7 +267,10 @@ class DualSenseView3D(QWebEngineView):
         self._studio: dict[str, Any] = studio_light_settings()
 
         page = _Page(_get_profile(), self, self._log)
-        page.setBackgroundColor(Qt.GlobalColor.transparent)
+        # Opaque, in the stage's colour: the view sits UNDER the app's UI (so menus, the opening titles and the glass
+        # draw over the controller), and the layer beneath a web view in that stacking order is an opaque base, not
+        # the app's stage. The page paints the wave lines itself (web/js/bg.js).
+        page.setBackgroundColor(QColor(STAGE_BG.get(theme, STAGE_BG["dark"])))
         s = page.settings()
         s.setAttribute(QWebEngineSettings.WebAttribute.WebGLEnabled, True)
         s.setAttribute(QWebEngineSettings.WebAttribute.Accelerated2dCanvasEnabled, True)
@@ -251,7 +281,6 @@ class DualSenseView3D(QWebEngineView):
         s.setAttribute(QWebEngineSettings.WebAttribute.PdfViewerEnabled, False)
         self.setPage(page)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setStyleSheet("background: transparent")
         self.setAcceptDrops(False)
 
@@ -265,9 +294,25 @@ class DualSenseView3D(QWebEngineView):
         self._theme = theme
         # antialias None = auto: 4x MSAA render target at 1x, off on a Retina canvas (PROJECT_NOTES §32.5)
         q = (f"theme={theme}&rm={int(bool(reduced_motion))}&idle={int(idle)}&tilt={int(tilt)}"
-             f"&autorotate={int(auto_rotate)}" + ("" if antialias is None else f"&aa={_aa_param(antialias)}"))
+             f"&autorotate={int(auto_rotate)}&reveal={int(bool(reveal))}&t0={clock_offset:.2f}&wt0={wave_epoch:.3f}"
+             + ("" if antialias is None else f"&aa={_aa_param(antialias)}"))
+        self._query = q
+        self._reloading = False
         self.load(QUrl(f"dsh3d://{HOST}/viewer.html?{q}"))
         self._watched = None
+        self.unstack()
+        from .hdmodel import HdTextures
+
+        HdTextures.instance().changed.connect(self.reload_model)  # the High-detail textures row (Settings)
+
+    def reload_model(self) -> None:
+        """Load the page again so it fetches the model that resolve() serves now (the high-detail textures were
+        switched on or off). The camera, colourway, light and the rest come back by themselves (_settings)."""
+        if not self.is_ready or self._reloading:
+            return
+        self._reloading = True
+        self.is_ready = False
+        self.load(QUrl(f"dsh3d://{HOST}/viewer.html?{self._query.replace('&reveal=1', '&reveal=0')}"))
 
     # ------------------------------------------------------------------------------------------- state
     def push(self, payload: dict[str, Any] | None) -> None:
@@ -284,8 +329,11 @@ class DualSenseView3D(QWebEngineView):
         if self.is_ready and not self._paused:
             self._bridge.state.emit(f'{s[:-1]},"t":{time.monotonic() * 1000:.1f}}}')
 
-    def update_from(self, state, output=None, calibration=None) -> bool:
-        """ControllerState (+ OutputState, MotionCalibration) → payload → page. True if something was sent."""
+    def update_from(self, state, output=None, calibration=None, light_anim: bool | None = None) -> bool:
+        """ControllerState (+ OutputState, MotionCalibration) → payload → page. True if something was sent.
+        light_anim: True while a light profile animates (lights.profiles): the page shows each frame as-is."""
+        if light_anim is not None:
+            self.adapter.light_anim = bool(light_anim)
         p = self.adapter.feed(state, output, calibration=calibration)
         if p is None:
             return False
@@ -306,15 +354,49 @@ class DualSenseView3D(QWebEngineView):
             self._bridge.command.emit(json.dumps({"cmd": cmd, **kw}))
 
     def set_preset(self, name: str, animate: bool = True) -> None:
-        """Camera preset with a 0.5 s fly-to: studio, front, back, top, bottom, side, left_trigger, right_trigger,
-        macro_buttons, macro_sticks."""
+        """Camera preset with a 0.6 s eased fly-to: front (home), back, top, left_grip, right_grip, sticks (the
+        Overview's set, VIEWS) and studio, bottom, side, left_trigger, right_trigger, macro_buttons, macro_sticks."""
         if name not in PRESETS:
             raise ValueError(f"unknown preset {name!r}")
         self._cmd("preset", remember=False, name=name, animate=animate)
 
+    def unstack(self) -> None:
+        """Let the widgets above this view be drawn above it. QtWebEngine marks its inner surface WA_AlwaysStackOnTop,
+        which puts the page over EVERY sibling widget: the Overview's page menu opened underneath the controller. With
+        the flag off the view stacks like any widget (verified on screen with QScreen.grabWindow). Re-applied when the
+        page is ready, because the engine may recreate its surface."""
+        for w in [self.focusProxy(), *self.findChildren(QWidget)]:
+            if w is not None and w is not self:
+                w.setAttribute(Qt.WidgetAttribute.WA_AlwaysStackOnTop, False)
+        self.setAttribute(Qt.WidgetAttribute.WA_AlwaysStackOnTop, False)
+
+    def reveal(self, seconds: float = 1.4) -> None:
+        """The opening: a view made with reveal=True is invisible until this; then it eases in (opacity + a short glide
+        of the camera). Without reveal=True it is a no-op."""
+        self._cmd("reveal", remember=False, seconds=float(seconds))
+
+    def fade_away(self, on: bool, seconds: float = 0.35) -> None:
+        """Fade the controller out (on=True) or back in: the app calls it as the Overview is left / entered, and hides
+        the view once the fade is done (a hidden view is paused)."""
+        self._cmd("away", remember=False, on=bool(on), seconds=float(seconds))
+
+    def set_frame(self, x: float, y: float, w: float, h: float, fill: float = 0.8, instant: bool = False) -> None:
+        """Where the controller sits: centred in this rectangle (px of the view), filling `fill` of it. Used while the
+        check results need the room; `set_frame_full()` puts it back centred in the whole view."""
+        self._cmd("frame", x=float(x), y=float(y), w=float(w), h=float(h), fill=float(fill), instant=bool(instant))
+
+    def set_frame_full(self, instant: bool = False, max_h: float = 0.0) -> None:
+        """Centred in the whole view; `max_h` (px) caps the controller's height (0 = no cap)."""
+        self._cmd("frame", full=True, instant=bool(instant), maxH=float(max_h))
+
+    def reset_view(self) -> None:
+        """Back to the straight front view (a 0.7 s eased fly-to)."""
+        self._cmd("preset", remember=False, name=HOME_VIEW, animate=True, seconds=0.7)
+
     def set_theme(self, mode: str) -> None:
         self.adapter.theme = mode
         self._theme = mode
+        self.page().setBackgroundColor(QColor(STAGE_BG.get(mode, STAGE_BG["dark"])))
         self._cmd("theme", mode=mode)
 
     def set_reduced_motion(self, on: bool) -> None:
@@ -451,7 +533,18 @@ class DualSenseView3D(QWebEngineView):
             self._bridge.command.emit(json.dumps({"cmd": "colourwayPrepare", "names": colourways()}))
             self._log(f"3D ready: {ev.get('triangles')} tris, three r{ev.get('three')}, {ev.get('gpu')}, "
                       f"load {ev.get('loadMs')} ms")
-            self.ready.emit(ev)
+            self.unstack()
+            if self._reloading:
+                self._reloading = False
+                self.reloaded.emit(ev)
+            else:
+                self.ready.emit(ev)
+        elif kind == "view":
+            self.viewChanged.emit(str(ev.get("name", "free")))
+        elif kind == "zoom":
+            self.zoomChanged.emit(float(ev.get("level", 0.0)))
+        elif kind == "moving":
+            self.movingChanged.emit(bool(ev.get("on")))
         elif kind == "studioLight":
             try:
                 s = studio_light_settings(**{k: ev.get(k) for k in ("azimuth", "elevation", "intensity", "warmth",
@@ -514,7 +607,11 @@ __all__ = [
     "COLOURWAY_DIR",
     "DEFAULT_COLOURWAY",
     "MODEL_PATH",
+    "HOME_VIEW",
     "PRESETS",
+    "STAGE_BG",
+    "VIEWS",
+    "VIEW_LABELS",
     "WEB_DIR",
     "DualSenseView3D",
     "available",

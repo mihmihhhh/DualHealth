@@ -22,6 +22,7 @@ from ...diagnostics.trigger_motor import ZONES, MotorStep, analyse_motor, reache
 from ...diagnostics.triggers import analyse_trigger
 from ...protocol import trigger_effects as te
 from ...protocol.input_report import ControllerState
+from ..cue_flow import CueFlow
 from ..design import Pill, fade_in
 from ..hub import ControllerHub
 from ..widgets.glyphs import TriggerGlyph
@@ -238,6 +239,9 @@ class TriggersPage(QWidget):
         self.build_sliders(self.mode.currentText())
 
         self.running_range = False
+        # optional light-bar guidance (Settings ▸ Light cues)
+        self._cue_range = CueFlow(hub, "triggers_range")
+        self._cue_motor = CueFlow(hub, "triggers_motor")
         self.motor_timer = QTimer(self)
         self.motor_timer.timeout.connect(self._motor_tick)
         self._latest: ControllerState | None = None
@@ -287,6 +291,8 @@ class TriggersPage(QWidget):
     # ---------- live ----------
     def on_state(self, s: ControllerState) -> None:
         self._latest = s
+        if self.running_range and max(s.l2, s.r2) > 30:
+            self._cue_range.show("go")  # blue once a trigger is being pulled
         if not self.isVisible():
             return
         for side, v, d, fb in (("l2", s.l2, s.buttons.l2, s.left_trigger_fb), ("r2", s.r2, s.buttons.r2,
@@ -369,6 +375,7 @@ class TriggersPage(QWidget):
     def toggle_range(self) -> None:
         if not self.running_range:
             self.running_range = True
+            self._cue_range.begin("ready")  # white: get ready; blue at the first pull
             self.hub.begin_recording()  # full 250 Hz
             self.range_btn.setText("Done")
             self._say("Press both triggers fully, three times.")
@@ -377,8 +384,10 @@ class TriggersPage(QWidget):
         self.range_btn.setText("Check range")
         samples = self.hub.end_recording()
         if not samples:
+            self._cue_range.end()
             self._say("No data. Is the controller connected?", flash=True)
             return
+        pressed = False
         for side in ("l2", "r2"):
             r = analyse_trigger([(getattr(s, side), getattr(s.buttons, side)) for s in samples], side.upper())
             u = self.ui[side]
@@ -388,18 +397,25 @@ class TriggersPage(QWidget):
                                 f"{r.presses} full press(es), {r.gaps} skipped value(s)."
                                 + (f"\n{diag.line()}" if diag.cause is cz.Cause.HARDWARE else ""))
             u["verdict"].setToolTip(u["detail"].text())  # the numbers live here, not on the main line (P2-13)
+            pressed = pressed or bool(r.presses)
             if r.presses:  # pressed at least once: a result (never pressed is a retest, not a finding)
                 from ...health import issues
 
                 issues.report_result(self.hub, f"trigger:{side}:range", r.verdict.value,
                                      f"{side.upper()} doesn't travel fully" if r.verdict.value != "good"
                                      else f"{side.upper()} travels fully", u["detail"].text(), "triggers_test")
+        if pressed:
+            self._cue_range.done()
+        else:
+            self._cue_range.end()  # never pulled: a retest, not a result
         self._say("")
 
     def hideEvent(self, e) -> None:  # noqa: N802
         """Leaving Triggers switches its effects off: a trigger left stiff after you've moved on reads as a fault
         (UX audit P2-19). A running motor test stops and puts the triggers back as they were."""
         super().hideEvent(e)
+        self._cue_range.end()
+        self._cue_motor.end()
         if self.motor_timer.isActive():
             self.motor_timer.stop()
             self.motor_btn.setEnabled(True)
@@ -416,6 +432,8 @@ class TriggersPage(QWidget):
     def _on_disconnected(self, _reason: str) -> None:
         """A disconnect mid-test must never look like a dead motor or a bad trigger."""
         busy = self.motor_timer.isActive() or self.running_range
+        self._cue_range.end()
+        self._cue_motor.end()
         self.motor_timer.stop()
         if self.running_range:
             self.running_range = False
@@ -436,6 +454,7 @@ class TriggersPage(QWidget):
         self.motor_btn.setEnabled(False)
         self.range_btn.setEnabled(False)
         self._say("Checking the motors. Hands off the triggers.")
+        self._cue_motor.begin("ready", then="stop")  # white a moment, then red: hands off while the motors move
         self._saved_output = self.hub.output
         self._zone_idx = 0
         self._steps = {"l2": [], "r2": []}
@@ -479,6 +498,7 @@ class TriggersPage(QWidget):
                 verdict_badge(u["mverdict"], "watch", "Motor · retest")
                 u["mdetail"].setText("")
                 u["mverdict"].setToolTip("")
+            self._cue_motor.end()  # pressed during the check: a retest, not a result
             names = " and ".join(sorted(x.upper() for x in self._touched))
             self._say(f"{names} was pressed during the check, so it can't judge the motors. Hands off the triggers "
                       "and check again.")
@@ -500,6 +520,7 @@ class TriggersPage(QWidget):
                                  else f"{side.upper()} trigger motor works", text, "triggers_test")
             if r.verdict.value != "good":
                 reasons.append(_plain_motor(r))
+        self._cue_motor.done()
         self._say(why(reasons))  # why it isn't good, on the page (was tooltip only)
         self.motor_btn.setEnabled(True)
         self.range_btn.setEnabled(True)

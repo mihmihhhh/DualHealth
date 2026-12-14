@@ -67,3 +67,38 @@ def test_the_bundle_keeps_every_model_the_viewer_loads():
     assert loaded and loaded <= kept, loaded - kept
     model_dir = root / "src" / "dualsense_health" / "ui" / "assets" / "model"
     assert all((model_dir / name).is_file() for name in kept)
+
+
+def test_the_bundle_ships_the_2k_model_and_never_the_4k_one():
+    """The shipped dualsense.glb has 2K textures (10 MB; tools/model3d/shrink_textures.py). The 4K original is the
+    optional download (assets/model-hd/, outside the package, published as a GitHub release asset) and must not be
+    picked up by the spec's package_files()."""
+    import json
+    import struct
+    from pathlib import Path
+
+    from PySide6.QtGui import QImage
+
+    root = Path(__file__).resolve().parents[1]
+    shipped = root / "src" / "dualsense_health" / "ui" / "assets" / "model" / "dualsense.glb"
+    hd = root / "assets" / "model-hd" / "dualsense_4k.glb"
+    assert hd.is_file() and not hd.is_relative_to(root / "src")  # kept in the repo, outside the package
+    assert shipped.stat().st_size < 12_000_000 < hd.stat().st_size
+
+    def biggest_texture(path: Path) -> int:
+        b = path.read_bytes()
+        jlen = struct.unpack_from("<I", b, 12)[0]
+        gj = json.loads(b[20:20 + jlen])
+        bin0 = 20 + jlen + 8
+        sides = []
+        for im in gj["images"]:
+            v = gj["bufferViews"][im["bufferView"]]
+            q = QImage.fromData(b[bin0 + v.get("byteOffset", 0): bin0 + v.get("byteOffset", 0) + v["byteLength"]])
+            sides.append(max(q.width(), q.height()))
+        return max(sides)
+
+    assert biggest_texture(shipped) == 2048
+    assert biggest_texture(hd) == 4096
+    spec = (root / "packaging" / "windows" / "DualHealth.spec").read_text(encoding="utf-8")
+    assert "model-hd" not in spec and "4k" not in spec.lower()
+    assert not list((shipped.parent).glob("*4k*"))

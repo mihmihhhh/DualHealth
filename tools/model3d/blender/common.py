@@ -20,17 +20,19 @@ HOME = os.path.expanduser("~")
 # ------------------------------------------------------------------------------------------------ paths
 SRC_DIR = os.path.join(HOME, "side-projects", "dualsense-3d-src", "sketchfab_878c1f")   # base model (outside repo)
 WORK_DIR = os.path.join(HOME, "side-projects", "dualsense-3d-src", "work")              # .blend + bakes (outside repo)
-BLEND_OUT = os.path.join(WORK_DIR, "dualsense_blender_v6.blend")      # v1 (s5) .. v5 (s13) kept
+BLEND_OUT = os.path.join(WORK_DIR, "dualsense_blender_v8.blend")      # v1 (s5) .. v7 (s15) kept
 ASSET_DIR = os.path.join(REPO, "src", "dualsense_health", "ui", "assets", "model")
 GLB_OUT = os.path.join(ASSET_DIR, "dualsense.glb")
 GLB_SDF_BACKUP = os.path.join(ASSET_DIR, "dualsense_sdf_v0.glb")
-GLB_STAGING = os.path.join(WORK_DIR, "dualsense_blender_v6.glb")        # export here first; copy to GLB_OUT after QA
+GLB_STAGING = os.path.join(WORK_DIR, "dualsense_blender_v8.glb")        # export here first; copy to GLB_OUT after QA
 GLB_V1_BACKUP = os.path.join(ASSET_DIR, "dualsense_blender_v1.glb")    # session-5 GLB, kept before the v2 install
 GLB_V2_BACKUP = os.path.join(ASSET_DIR, "dualsense_blender_v2.glb")    # session-7 GLB, kept before the v3 install
 GLB_V3_BACKUP = os.path.join(ASSET_DIR, "dualsense_blender_v3.glb")    # session-9 GLB, kept before the v4 install
 GLB_V4_BACKUP = os.path.join(ASSET_DIR, "dualsense_blender_v4.glb")    # session-10 GLB, kept before the v5 install
 GLB_V5_BACKUP = os.path.join(ASSET_DIR, "dualsense_blender_v5.glb")    # session-13 GLB, kept before the v6 install
-MODEL_VERSION = 6                                                         # root extras.model_version (export.py)
+GLB_V6_BACKUP = os.path.join(ASSET_DIR, "dualsense_blender_v6.glb")    # session-14 GLB, kept before the v7 install
+GLB_V7_BACKUP = os.path.join(ASSET_DIR, "dualsense_blender_v7.glb")    # session-15 GLB, kept before the v8 install
+MODEL_VERSION = 8                                                         # root extras.model_version (export.py)
 MEDIA_FACE = os.path.join(HOME, ".local-tools", "media", "dualsense3d", "blender", "face_buttons")
 MEDIA_POLISH = os.path.join(HOME, ".local-tools", "media", "dualsense3d", "blender", "polish")
 CREDITS = os.path.join(ASSET_DIR, "CREDITS.md")
@@ -103,7 +105,13 @@ EXTRA_KEYS = {"trigger_l2": ("zones",), "trigger_r2": ("zones",),
 POLISH_NODE_KEYS = ("glow", "motion", "visible_default", "mechanism", "uv", "note")
 # Contract VALUE changes with evidence (BLENDER_BRIEF §1b, inspiration-video check, PROGRESS session 7). Merged into
 # extras.motion of the contract node; schema unchanged.
-TRIGGER_MAX_DEG = 36.0                  # v4 full trigger travel (PROGRESS session 10, PROJECT_NOTES §32.7)
+# v7 (owner, PROJECT_NOTES §32.12): 255 = the FIRST STOP, the ONE trigger-travel value. Measured on the ORIGINAL v5
+# shells (work/s15/rim_x.py): up to 23 deg every trigger/shell contact stays in the recess rim band (max 3.0 mm
+# from the shell's open edge, = at rest); from 24 deg the paddle cuts into the grip's outer surface (3.3, 3.5, ...
+# 6.3 mm at 40). v3 was 20, v4-v6 36 (the deep bay).
+# v8 (s16b): the owner's reference video measured the real full R2 pull = 20.1 deg (+-3; first stop 10.3) ->
+# docs/3d/trigger_video_result.md. The v8 trigger is trimmed for 0..20 (+0.5 pad).
+TRIGGER_MAX_DEG = 23.0   # v9c (s22): owner "it can still go a little more down"; video 20.1 +- 3 deg
 MOTION_OVERRIDES = {
     **{n: {"max_deg": 15.0,
            "note": "x>128 tilts toward +X, y>128 (stick pulled toward the player) toward +Z; max 15 deg = the "
@@ -113,11 +121,28 @@ MOTION_OVERRIDES = {
     # pressed reference exists; the stop is the contact geometry (the paddle's lower band meets the grip cavity at
     # 38.0 deg in work/v4/trigger_sweep_v3.json; on the fitted Sony spin-set side frames 1010/1028 the lip's path meets
     # the grip outline at the same angle) minus ~1 mm of lip clearance -> 36 deg (tip chord 9.2 -> 16.3 mm).
+    # v9 (s20, owner's annotated arc, OWNER_FEEDBACK 2026-12-13 03:06): the hinge is the paddle's TOP-FRONT corner
+    # (build_config.trigger_hinge_gl_mm), so the bottom tip sweeps UP and INTO the grip (v8: the hinge sat 12.8 mm
+    # behind the tip and the tip dropped 3 mm into the grip below the slot). Axis/sign unchanged.
     **{n: {"max_deg": TRIGGER_MAX_DEG,
-           "note": f"angle = -(value/255)*{TRIGGER_MAX_DEG:g} deg about local +X (tip moves toward +Z); 255 = the real "
-                   "bottom-out (paddle ~1 mm short of the grip cavity). Adaptive effects never stop the drawn trigger: it "
-                   "follows the reported analog value"}
+           "note": f"angle = -(value/255)*{TRIGGER_MAX_DEG:g} deg about local +X; hinge = the paddle's top-front "
+                   "corner, so the tip moves up (+Y) and back into the grip (+Z); "
+                   "255 = the first stop (the paddle meets the grip's outer surface beyond its recess rim). "
+                   "Adaptive effects never stop the drawn trigger: it follows the reported analog value"}
        for n in ("trigger_l2", "trigger_r2")},
+    # v9 (s20, owner): L1/R1 = a plain press button. The contract's 6-deg front-edge hinge is REPLACED (type change):
+    # 1.2 mm along minus the cap's area-weighted front+top normal (work/s20/l1_axis.py: n = (-+0.13, 0.52, -0.84);
+    # the x part is dropped so both bumpers press straight in).
+    # v9d (s28): 1.2 mm on (0,-0.529,0.849) left the pressed L1/R1 only 0.06 mm above the L2/R2 paddle top (v9c too);
+    # 1.0 mm (owner range 1.0-1.5) on an axis tipped 3.2 deg further inward (y -0.48) gives >= 0.2 mm (work/s28/l1probe.py).
+    # v10 (s30): the front+top average was WRONG (the top face pulled it ~30 deg DOWN; owner: "pushed down, not in").
+    # The finger face is the FRONT cluster only (work/s30/bumper_axis.py: 342 mm2, normal (-+0.08, 0.073, -0.994),
+    # ~vertical as in reference bumper_l1_side) -> axis = its reverse, 4.2 deg below horizontal. work/s30/bprobe.py:
+    # 0 crossings vs the L2/R2 paddle 0..24 deg, back_shell clearance 0.022 mm, 61 new body_core_black contacts (hidden
+    # core; the v9c axis had 175).
+    **{n: {"type": "translate", "axis": [0.0, -0.073, 0.997], "mm": 1.0, "field": f"buttons.{n[4:]}",
+           "note": "press button: 1.0 mm INTO the body along the reversed front-face normal (4 deg below horizontal)"}
+       for n in ("btn_l1", "btn_r1")},
 }
 
 
@@ -129,7 +154,10 @@ def expected_extras(name, contract=None):
         return None
     ex = json.loads(json.dumps(n["extras"]))
     if name in MOTION_OVERRIDES and "motion" in ex:
-        ex["motion"].update(MOTION_OVERRIDES[name])
+        o = MOTION_OVERRIDES[name]
+        if o.get("type", ex["motion"].get("type")) != ex["motion"].get("type"):
+            ex["motion"] = {"field": ex["motion"].get("field")}   # type change: no stale keys (max_deg, ...)
+        ex["motion"].update(o)
     return ex
 
 # ------------------------------------------------------------------------------------------------ split specs

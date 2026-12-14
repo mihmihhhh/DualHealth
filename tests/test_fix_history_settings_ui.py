@@ -13,6 +13,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import QLabel  # noqa: E402
 
+from dualsense_health.ui import theme  # noqa: E402
 from dualsense_health.ui.pages import history as history_page  # noqa: E402
 from dualsense_health.ui.pages.history import SEVERITY_WORDS, _absolute_times, _when  # noqa: E402
 
@@ -118,12 +119,32 @@ def test_a_one_off_note_clears_itself(driver, monkeypatch):
 
 
 # ------------------------------------------------------------------------------------------------ History
-def test_period_pills_are_40px_and_centred(driver):
+def test_period_pills_are_40px_and_sit_in_the_charts_header_with_room_below(driver):
     _d, page = seeded_history(driver)
     assert all(p.height() == 40 for p in page.switch.pills.values())  # P2-18
-    left = min(p.geometry().left() for p in page.switch.pills.values())
-    right = page.switch.width() - max(p.geometry().right() for p in page.switch.pills.values())
-    assert abs(left - right) <= 2  # centred, not tucked under the brand (P3-9)
+    # the chips belong to the charts: they start at the charts' left edge and sit above the first chart...
+    first = page.switch.pills["7d"]
+    chips = first.mapTo(page, first.rect().topLeft())
+    chart = page.drift.mapTo(page, page.drift.rect().topLeft())
+    assert abs(chips.x() - chart.x()) <= 2
+    # ...with real air between them (they were 12 px above the graphs, owner: too close)
+    assert chart.y() - (chips.y() + first.height()) >= 18
+    # and the left column's heading shares their line
+    head = page.findChildren(history_page._Head)[0]
+    assert head.label.text() == "FINDINGS"
+    assert abs(head.mapTo(page, head.rect().center()).y() - (chips.y() + first.height() // 2)) <= 2
+
+
+def test_the_page_has_one_heading_style_for_findings_known_issues_and_charts(driver):
+    _d, page = seeded_history(driver)
+    heads = {"FINDINGS": page.findChildren(history_page._Head)[0].label, "KNOWN ISSUES": page.issues.heading}
+    for text, lab in heads.items():
+        assert lab.text() == text
+        assert lab.font().pixelSize() == theme.label_font(10).pixelSize()
+    assert [c.title for c in (page.drift, page.runs, page.usage)] == ["Stick drift", "Battery per charge",
+                                                                       "Time connected"]
+    # legends and baselines start with a capital too
+    assert page.runs.legend[0][0].startswith("Lasts about")
 
 
 def test_history_fits_without_scrolling_at_1280(driver):
@@ -134,8 +155,9 @@ def test_history_fits_without_scrolling_at_1280(driver):
 def test_every_dot_has_its_severity_word(driver):
     _d, page = seeded_history(driver)
     words = [w.text for w in page.findChildren(history_page._Word)]
-    assert "worth a look" in words  # P2-14
+    assert "Worth a look" in words  # P2-14
     assert set(words) <= set(SEVERITY_WORDS.values())
+    assert all(w[0].isupper() for w in words)  # labels are sentence case
 
 
 def test_history_uses_one_date_format(driver):
@@ -175,6 +197,10 @@ def test_empty_period_with_older_data_keeps_the_pills(driver):
     page._apply(None, True)  # nothing in this period, but something in All time
     d.pump(0.3)
     assert page.switch.isVisible() and not page.export_btn.isVisible()
+    first, last = page.switch.pills["7d"], page.switch.pills["all"]
+    left = first.mapTo(page, first.rect().topLeft()).x()
+    right = page.width() - last.mapTo(page, last.rect().topRight()).x()
+    assert abs(left - right) <= 3  # on the empty page the chips stand centred above the message
     assert "Nothing in this period" in page.empty_title.text()
     assert not page.empty_open.isVisible()
 

@@ -87,23 +87,24 @@
    "metal_map": "none"
   },
   "face_buttons": {
-   "color": "#FFFFFF",
+   "color": "#CBD2DD",
    "texture": "model",
    "roughness": 0.06,
    "metalness": 0,
    "clearcoat": 1,
    "clearcoat_roughness": 0,
-   "opacity": 1
+   "opacity": 1,
+   "_target": "#B8BEC8"
   },
   "face_symbols": {
-   "color": "#E6E9EE",
+   "color": "#B8BEC8",
    "texture": "model",
-   "roughness": 0.42,
+   "roughness": 0.38,
    "metalness": 0,
    "clearcoat": 0,
    "clearcoat_roughness": 0,
    "opacity": 1,
-   "ink": "#7C838D"
+   "ink": "#F2F4F8"
   },
   "face_caps": {
    "color": "#F7F8FA",
@@ -115,23 +116,24 @@
    "opacity": 0.1
   },
   "dpad": {
-   "color": "#FFFFFF",
+   "color": "#CBD2DD",
    "texture": "model",
    "roughness": 0.07,
    "metalness": 0,
    "clearcoat": 1,
    "clearcoat_roughness": 0.04,
-   "opacity": 1
+   "opacity": 1,
+   "_target": "#B8BEC8"
   },
   "dpad_symbols": {
-   "color": "#E6E9EE",
+   "color": "#B8BEC8",
    "texture": "model",
-   "roughness": 0.42,
+   "roughness": 0.38,
    "metalness": 0,
    "clearcoat": 0,
    "clearcoat_roughness": 0.04,
    "opacity": 1,
-   "ink": "#7C838D"
+   "ink": "#F2F4F8"
   },
   "dpad_caps": {
    "color": "#F7F8FA",
@@ -141,6 +143,17 @@
    "clearcoat": 1,
    "clearcoat_roughness": 0.02,
    "opacity": 0.1
+  },
+  "create_options": {
+   "color": "#DEE4EC",
+   "texture": "model",
+   "roughness": 1.0,
+   "metalness": 0.6,
+   "clearcoat": 0.6,
+   "clearcoat_roughness": 0.08,
+   "opacity": 1,
+   "_target": "#C9CED6",
+   "metal_map": "none"
   },
   "small_buttons": {
    "color": "#FFFFFF",
@@ -161,9 +174,9 @@
    "opacity": 1
   },
   "lightbar_diffuser": {
-   "color": "#9EA3AD",
+   "color": "#32333E",
    "texture": "none",
-   "roughness": 0.35,
+   "roughness": 0.47,
    "metalness": 0,
    "clearcoat": 0,
    "clearcoat_roughness": 0,

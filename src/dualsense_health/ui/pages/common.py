@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import theme
-from ..design import Pill, fade_in, glow
+from ..design import Pill, fade_in, glassify, glow
 
 _EMOJI = re.compile(r"^[\s✅⚠️❌ℹ️️]+")
 
@@ -143,6 +143,10 @@ def flat_menu(menu: QMenu) -> QMenu:
     menu.setWindowFlags(menu.windowFlags() | Qt.WindowType.FramelessWindowHint
                         | Qt.WindowType.NoDropShadowWindowHint)
     menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    # the same frosted glass as the page menu (owner, 2026-12-13: not a dark blue tint): the list's own fill goes, the
+    # glass is painted under its items
+    menu.setStyleSheet("QMenu { background: transparent; border: none; }")
+    glassify(menu)
     return menu
 
 
@@ -152,6 +156,8 @@ def flat_combo(combo):
     popup.setWindowFlags(popup.windowFlags() | Qt.WindowType.FramelessWindowHint
                          | Qt.WindowType.NoDropShadowWindowHint)
     popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    combo.view().setStyleSheet("QAbstractItemView { background: transparent; border: none; }")
+    glassify(popup, source=combo, radius=14)
     combo.setFocusPolicy(Qt.FocusPolicy.TabFocus)
     return combo
 

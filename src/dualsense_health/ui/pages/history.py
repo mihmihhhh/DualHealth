@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...health import analysis, report
+from ...health import analysis, issues, report
 from ...health.analysis import ORDER, Summary
 from ...storage.history import HistoryStore
 from ...storage.paths import data_dir
@@ -34,8 +34,10 @@ from .. import theme
 from ..design import Pill, eased, fade_in, glow, mix, run
 from ..hub import ControllerHub
 from .common import VerdictDot, actions_bar, hint, label, prose, prose_html, set_prose
+from .known_issues import Caption, KnownIssues
 
 REFRESH_MS = 30_000
+BADGE_MS = 60_000  # how often the page menu's open-issue count is re-read, whichever page is showing (one small query)
 STALE_S = 10.0  # showing the page again within this time reuses what is on screen
 PAGE_MAX = 1100  # px: the page is centred and never wider than this (UX explore #13)
 COL_GAP = 56
@@ -78,7 +80,7 @@ def _absolute_times(text: str, now: float) -> str:
 
 
 # the word that goes with each dot, so the colour is never the only signal (UX audit P2-14)
-SEVERITY_WORDS = {"good": "good", "watch": "worth a look", "bad": "needs attention"}
+SEVERITY_WORDS = {"good": "Good", "watch": "Worth a look", "bad": "Needs attention"}  # labels: sentence case
 
 
 def _motion_off() -> bool:
@@ -169,6 +171,22 @@ class _Finding(QWidget):
             lab.setFixedHeight(lab.heightForWidth(w))
 
 
+class _Head(QWidget):
+    """A section heading of the page: the same tracked small caps as a chart's title, in a row as tall as the range
+    chips so that the left column's heading and the right column's chips share one line."""
+
+    HEIGHT = 40
+
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.setFixedHeight(self.HEIGHT)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.label = Caption(text.upper())
+        lay.addWidget(self.label, 0, Qt.AlignmentFlag.AlignVCenter)
+        lay.addStretch(1)
+
+
 class PeriodSwitch(QWidget):
     """7 days / 30 days / All time: the chosen one is the solid pill."""
 
@@ -179,7 +197,9 @@ class PeriodSwitch(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
-        lay.addStretch(1)  # centred under the navigation, not tucked under the brand line (UX audit P3-9)
+        lay.addStretch(1)  # a leading spacer centres the chips (the empty page); set_centred(False) removes it
+        self._lay = lay
+        self._centred = True
         self.pills: dict[str, Pill] = {}
         for key, text in PERIOD_ITEMS:
             pill = Pill(text)
@@ -194,6 +214,13 @@ class PeriodSwitch(QWidget):
         self.setSizePolicy(sp)
         self.current = current
         self._paint()
+
+    def set_centred(self, on: bool) -> None:
+        if on and not self._centred:
+            self._lay.insertStretch(0, 1)
+        elif not on and self._centred:
+            self._lay.takeAt(0)  # the leading spacer: the chips start at the left edge of the charts
+        self._centred = on
 
     def select(self, key: str, emit: bool = True) -> None:
         if key == self.current:
@@ -467,7 +494,7 @@ class BarChart(_Chart):
             p.setFont(theme.ui_font(10))
             p.setPen(QColor(theme.MUTED))
             p.drawText(QRectF(r.right() - 120, y - 15, 120, 13), Qt.AlignmentFlag.AlignRight,
-                       f"at the start {self.baseline:g} h")
+                       f"At the start {self.baseline:g} h")
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
         if not self.bars:
@@ -487,6 +514,8 @@ class BarChart(_Chart):
 
 # ---------------------------------------------------------------------------------------------- the page
 class HistoryPage(QWidget):
+    issues_open = Signal(int)  # how many known issues the connected controller has open: the page menu shows it
+
     def __init__(self, hub: ControllerHub, store_path: Path | None = None) -> None:
         super().__init__()
         self.hub = hub
@@ -502,11 +531,18 @@ class HistoryPage(QWidget):
         self._note_until = 0.0
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 22, 0, 0)  # air above the period switch: the health note never crowds it (#14/#30)
+        outer.setContentsMargins(0, 14, 0, 0)  # air above the chips / headings (#14/#30)
         outer.setSpacing(12)
+        # the range chips belong to the charts: they sit in the right column's header (range_row), above the first
+        # chart, with room below. On the empty page ("Nothing in this period") they stand centred above the message.
         self.switch = PeriodSwitch(self.period)
+        self.switch.set_centred(False)
         self.switch.changed.connect(self._on_period)
-        outer.addWidget(self.switch)
+        self.range_row = QHBoxLayout()
+        self.range_row.setContentsMargins(0, 0, 0, 0)
+        self.empty_range = QHBoxLayout()
+        self.empty_range.setContentsMargins(0, 0, 0, 0)
+        self._switch_on_empty = False
 
         self.stack = QStackedWidget()
         outer.addWidget(self.stack, 1)
@@ -515,6 +551,7 @@ class HistoryPage(QWidget):
         el = QVBoxLayout(empty)
         el.setSpacing(14)
         el.addStretch(2)
+        el.addLayout(self.empty_range)
         # one calm message and one thing to do; no controls that have nothing to act on (UX audit P3-9)
         self.empty_title = label("No history yet", "instruction")
         self.empty_sub = prose("", "muted", 460, Qt.AlignmentFlag.AlignHCenter)
@@ -528,6 +565,14 @@ class HistoryPage(QWidget):
         el.addWidget(self.empty_sub, 0, Qt.AlignmentFlag.AlignHCenter)
         el.addSpacing(6)
         el.addWidget(self.empty_open, 0, Qt.AlignmentFlag.AlignHCenter)
+        # a controller can have known issues before History has a minute for it (a test found something): they are
+        # not hidden behind "No history yet"
+        self.empty_issues = KnownIssues()
+        self.empty_issues.setFixedWidth(460)
+        self.empty_issues.fit(460)
+        self.empty_issues.setVisible(False)
+        el.addSpacing(18)
+        el.addWidget(self.empty_issues, 0, Qt.AlignmentFlag.AlignHCenter)
         el.addStretch(3)
         self._set_empty(False)
         self.stack.addWidget(empty)
@@ -555,12 +600,20 @@ class HistoryPage(QWidget):
         cols.setSpacing(COL_GAP)
         self.left = QVBoxLayout()
         self.left.setSpacing(2)
+        self.left.addWidget(_Head("Findings"))
+        self.left.addSpacing(6)
         self.findings_box = QVBoxLayout()
         self.findings_box.setSpacing(2)
         self.left.addLayout(self.findings_box)
+        self.left.addSpacing(34)
+        self.issues = KnownIssues()  # the lasting record: what went wrong with this controller, and since when
+        self.left.addWidget(self.issues)
         self.left.addStretch(1)
         right = QVBoxLayout()
         right.setSpacing(14)
+        self.range_row.addWidget(self.switch)
+        right.addLayout(self.range_row)
+        right.addSpacing(6)  # room between the chips and the first chart (14 + 6)
         self.drift = TrendChart("Stick drift")
         self.runs = BarChart("Battery per charge")
         self.usage = BarChart("Time connected")
@@ -598,9 +651,20 @@ class HistoryPage(QWidget):
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(1)
         self._seen_print: tuple = ()
+        self._issue_cid: str | None = None
+        self._badge_sig = _Signals()
+        self._badge_sig.done.connect(self._on_badge)
+        self._badge_sig.failed.connect(lambda _t, _m: setattr(self, "_badge_busy", False))
+        self._badge_busy = False
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
+        # the open-issue count is read even while History is hidden (it is one COUNT over a tiny table)
+        self._badge_timer = QTimer(self)
+        self._badge_timer.timeout.connect(self.refresh_badge)
+        self._badge_timer.start(BADGE_MS)
+        QTimer.singleShot(1500, self.refresh_badge)
         hub.connected.connect(lambda _i: self.refresh(force=True) if self.isVisible() else None)
+        hub.connected.connect(lambda _i: QTimer.singleShot(800, self.refresh_badge))
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
@@ -615,6 +679,7 @@ class HistoryPage(QWidget):
             w = self.findings_box.itemAt(i).widget()
             if isinstance(w, _Finding):
                 w.fit(left_w)
+        self.issues.fit(left_w)
 
     # ------------------------------------------------------------------------------------- visibility
     def showEvent(self, e) -> None:  # noqa: N802
@@ -663,7 +728,25 @@ class HistoryPage(QWidget):
         self._token += 1
         self._last_refresh = time.monotonic()
         path, pref, period = self._store_path(), self._preferred_id(), self.period
-        self._pool.start(_Job(self._token, lambda: self._compute(path, pref, period), self._sig))
+        self._pool.start(_Job(self._token, lambda: self._compute_all(path, pref, period), self._sig))
+
+    @classmethod
+    def _compute_all(cls, path: Path, pref: str | None, period: str) -> tuple[Summary | None, bool, tuple]:
+        """What the page shows, plus the known issues. Issues are the CONNECTED controller's (a new controller never
+        shows another's); with nothing connected, the controller whose History is on screen."""
+        s, anything = cls._compute(path, pref, period)
+        cid = pref or (s.controller_id if s is not None else None)
+        return s, anything, (cid, cls._read_issues(path, cid))
+
+    @staticmethod
+    def _read_issues(path: Path, cid: str | None) -> list:
+        if not cid or not path.exists():
+            return []
+        store = HistoryStore(path)
+        try:
+            return issues.known(store, cid)
+        finally:
+            store.close()
 
     @staticmethod
     def _compute(path: Path, pref: str | None, period: str) -> tuple[Summary | None, bool]:
@@ -698,6 +781,28 @@ class HistoryPage(QWidget):
         if self._dirty:
             self.refresh()
 
+    def refresh_badge(self) -> None:
+        """Re-read how many issues the connected controller has open, off the UI thread, and say so (issues_open)."""
+        if self._badge_busy:
+            return
+        path, cid = self._store_path(), self._preferred_id()
+        if not cid or not path.exists():
+            return
+        self._badge_busy = True
+
+        def work() -> int:
+            store = HistoryStore(path)
+            try:
+                return issues.open_count(store, cid)
+            finally:
+                store.close()
+
+        self._pool.start(_Job(0, work, self._badge_sig))
+
+    def _on_badge(self, _token: int, n: int) -> None:
+        self._badge_busy = False
+        self.issues_open.emit(int(n))
+
     def _on_period(self, key: str) -> None:
         self.period = key
         self.refresh(force=True)
@@ -723,12 +828,21 @@ class HistoryPage(QWidget):
         if callable(go):
             go("Settings")
 
-    def _apply(self, s: Summary | None, anything: bool = False) -> None:
+    def _apply(self, s: Summary | None, anything: bool = False, known: tuple | None = None) -> None:
         self.summary = s
+        if known is not None:
+            self._issue_cid, items = known
+            self.issues.set_issues(items)
+            self.empty_issues.set_issues(items)
+            self.issues_open.emit(sum(1 for i in items if i.active))
+        else:
+            items = []
         empty = s is None or s.empty
         # period pills and Export only when they can do something (UX audit P3-9)
+        self._seat_switch(empty)
         self.switch.setVisible(not empty or anything)
         self.export_btn.setVisible(not empty)
+        self.empty_issues.setVisible(empty and bool(items))
         if empty:
             self._set_empty(anything)
             self.stack.setCurrentIndex(0)
@@ -744,6 +858,16 @@ class HistoryPage(QWidget):
         self._update_hint()
         if first_time:
             fade_in(self.content, theme.DURATION)
+
+    def _seat_switch(self, empty: bool) -> None:
+        """The chips live in the charts' header; on the empty page they are centred above the message instead."""
+        if empty == self._switch_on_empty:
+            return
+        self._switch_on_empty = empty
+        (self.range_row if not empty else self.empty_range).removeWidget(self.switch)
+        target = self.empty_range if empty else self.range_row
+        target.addWidget(self.switch)
+        self.switch.set_centred(empty)
 
     @staticmethod
     def _clear(layout: QVBoxLayout) -> None:
@@ -787,7 +911,7 @@ class HistoryPage(QWidget):
                  if r.confidence == "medium" else 0.4,
                  f"{_day(r.ts)}   {r.hours:g} h · {r.steps} steps") for r in b.runs]
         lasts = b.recent_h or b.hours
-        self.runs.set_bars(bars, b.baseline_h, [(f"lasts about {lasts:g} h", "text")] if bars and lasts else [])
+        self.runs.set_bars(bars, b.baseline_h, [(f"Lasts about {lasts:g} h", "text")] if bars and lasts else [])
         self.runs.empty_text = "Needs a few runs over Bluetooth"
         # use: fill the days without play, so gaps look like gaps
         step = timedelta(days=7 if s.bucket == "week" else 1)

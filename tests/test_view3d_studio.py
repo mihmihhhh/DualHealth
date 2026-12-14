@@ -36,7 +36,7 @@ def _js_presets() -> dict[str, dict[str, float]]:
 
 def test_presets_match_the_viewer():
     js = _js_presets()
-    assert set(js) == set(STUDIO_LIGHT_PRESETS) == {"studio", "dramatic", "soft", "top"}
+    assert set(js) == set(STUDIO_LIGHT_PRESETS) == {"studio", "dramatic", "soft", "top", "low"}
     for name, p in STUDIO_LIGHT_PRESETS.items():
         for k, v in p.items():
             assert js[name][k] == pytest.approx(v), (name, k)
@@ -106,7 +106,7 @@ def test_widget_sends_and_remembers_the_studio_light():
 
 
 def test_demo_has_the_studio_light_key_and_flags():
-    src = (VIEW3D / "demo.py").read_text()
+    src = (VIEW3D.parents[2] / "dualsense_health_dev/view3d/demo.py").read_text()
     assert 'k == "l"' in src and '"--studio-light"' in src and '"--cycle-lights"' in src and '"--lights-shots"' in src
 
 

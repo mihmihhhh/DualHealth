@@ -19,6 +19,7 @@ from ...protocol.constants import Transport
 from ...protocol.input_report import ControllerState
 from ...storage import calibration_log
 from .. import theme
+from ..cue_flow import CueFlow
 from ..design import Pill, ask, fade_out
 from ..hub import ControllerHub
 from .common import Card, clear_badge, verdict_badge
@@ -145,6 +146,11 @@ class RangeCard(Card):
         self._cancel_check = QTimer(self, interval=200)  # Cancel shows exactly while something can be cancelled
         self._cancel_check.timeout.connect(lambda: self.cancel_btn.setVisible(self.cancellable()))
         self._cancel_check.start()
+        # optional light-bar guidance (Settings ▸ Light cues): follows the stage on the same 200 ms beat
+        self._cue = CueFlow(hub, "calibration")
+        self._cue_timer = QTimer(self, interval=200)
+        self._cue_timer.timeout.connect(self._sync_cue)
+        self._cue_timer.start()
         # the controller's range calibration also moves the centre (seen on the owner's right stick, 2026-12-12),
         # so we re-centre automatically right after it
         self._fine = FineCentreRunner(hub)
@@ -255,8 +261,23 @@ class RangeCard(Card):
         if self.isVisible() and not self.busy() and self.keep.isHidden() and not self._undoing:
             fade_out(self)
 
+    def _cue_phase(self) -> str | None:
+        """Blue while circling (before, during, after), hands off while it re-centres."""
+        if getattr(self, "_paused", False) or self._persisting or self._undoing or not self.isVisible():
+            return None
+        if self._stage == "recentre":
+            return "stop"
+        if self._stage in ("measure_before", "rotating", "measure_after"):
+            return "go"
+        return None
+
+    def _sync_cue(self) -> None:
+        phase = self._cue_phase()
+        self._cue.follow(phase, finished=self.isVisible() and (self._stage == "done" or not self.keep.isHidden()))
+
     def hideEvent(self, e) -> None:  # noqa: N802
         """Leaving the page pauses the flow (UX audit P1-1): circles made elsewhere don't count."""
+        self._cue.end()
         super().hideEvent(e)
         if not self.busy() or getattr(self, "_paused", False) or self._persisting:
             return

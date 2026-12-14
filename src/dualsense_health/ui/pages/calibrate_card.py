@@ -18,6 +18,7 @@ from ...diagnostics.sticks import analyse_rest
 from ...protocol.calibration import CENTER_STEPS
 from ...protocol.constants import Transport
 from ...storage import calibration_log, calibration_values
+from ..cue_flow import CueFlow
 from ..design import Pill, ask, fade_out
 from ..hub import ControllerHub
 from .common import Card, clear_badge, verdict_badge
@@ -81,7 +82,7 @@ class CalibrateCard(Card):
         self.go = Pill("Start")
         self.fine = Pill("Fine-tune centre automatically (~10 s, hands off)")
         self.fine.setObjectName("secondary")
-        self.fine.setToolTip("Adjusts the controller's stored centre values until both sticks rest at exactly 128. "
+        self.fine.setToolTip("Nudges the stored centre until both sticks rest dead centre. "
                              "Use it after a calibration, or any time a stick rests slightly off.")
         self.keep = Pill("Keep")
         self.undo = Pill("Undo")
@@ -136,6 +137,11 @@ class CalibrateCard(Card):
         self._cancel_check = QTimer(self, interval=200)  # Cancel shows exactly while something can be cancelled
         self._cancel_check.timeout.connect(lambda: self.cancel_btn.setVisible(self.cancellable()))
         self._cancel_check.start()
+        # optional light-bar guidance (Settings ▸ Light cues): follows the stage on the same 200 ms beat
+        self._cue = CueFlow(hub, "calibration")
+        self._cue_timer = QTimer(self, interval=200)
+        self._cue_timer.timeout.connect(self._sync_cue)
+        self._cue_timer.start()
 
     # --------------------------------------------------------------------------------------------- pause
     def set_compact(self, on: bool) -> None:
@@ -151,9 +157,26 @@ class CalibrateCard(Card):
     def busy(self) -> bool:
         return self._stage not in ("idle", "done") or self._fine._active or self._landing.active
 
+    def _cue_phase(self) -> str | None:
+        """Hands off while it measures or settles (thumbs off), blue while the sticks are being moved (corners,
+        centre from flicks); nothing when no step is running or the page is not in front."""
+        if self._paused or self._persisting or self._undoing or not self.isVisible():
+            return None
+        if self._fine._active or self._stage in ("measure_before", "settling", "measure_after", "restore"):
+            return "stop"
+        if self._stage == "corners" or self._landing.active:
+            return "go"
+        return None
+
+    def _sync_cue(self) -> None:
+        phase = self._cue_phase()
+        # a result waiting for Keep / Undo, or the last step done: green; cancelled or failed: just put it back
+        self._cue.follow(phase, finished=self.isVisible() and (self._stage == "done" or not self.keep.isHidden()))
+
     def hideEvent(self, e) -> None:  # noqa: N802
         """Leaving the page pauses the flow: nothing is sampled while the thumbs are busy elsewhere (UX audit P1-1).
         Measurements restart on return; the corner steps simply continue."""
+        self._cue.end()
         super().hideEvent(e)
         if not self.busy() or self._paused or self._persisting:
             return

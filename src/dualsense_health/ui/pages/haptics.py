@@ -16,6 +16,7 @@ from ...haptics import audio, waveforms
 from ...protocol.constants import Transport
 from ...protocol.output_report import OutputState
 from .. import theme
+from ..cue_flow import CueFlow
 from ..design import Chip, Pill, StepDots, glow
 from ..hub import ControllerHub
 from .common import actions_bar, menu_pill, prose, set_prose, status_slot, verdict_badge, why
@@ -267,6 +268,7 @@ class HapticsPage(QWidget):
         self._steps: list = []
         self._total = 0
         self._done = 0
+        self._cue = CueFlow(hub, "haptics_check")  # optional light-bar guidance (Settings ▸ Light cues)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._next_step)
@@ -431,8 +433,13 @@ class HapticsPage(QWidget):
             self.view.set_level("left", 0)
             self.view.set_level("right", 0)
 
+    def hideEvent(self, e) -> None:  # noqa: N802
+        self._cue.end()  # the check goes on, but the light goes back when you leave the page
+        super().hideEvent(e)
+
     def _on_disconnected(self, _reason: str) -> None:
         busy = self._timer.isActive() or bool(self._steps)
+        self._cue.end()
         self._timer.stop()
         self._stop_timer.stop()
         self._rec_timer.stop()
@@ -476,6 +483,7 @@ class HapticsPage(QWidget):
         self._done = 0
         self.dots.set(0, self._total)
         self.dots.setVisible(True)
+        self._cue.begin("ready", then="stop")  # white a moment, then red: it must lie still, hands off
         self._next_step()
 
     def _next_step(self) -> None:
@@ -535,6 +543,7 @@ class HapticsPage(QWidget):
         self.dots.setVisible(False)
         rest = self._data.get("rest", [])
         if vibration_mg(rest) > REST_MAX_MG:  # held or moving: the motors can't be told apart from the hand
+            self._cue.end()  # held or moving: a retest, not a result
             for side in ("left", "right"):
                 self._set_result(side, "watch", f"{side.capitalize()} · retest", "")
             set_prose(self.detail, "")
@@ -580,6 +589,7 @@ class HapticsPage(QWidget):
         if hw:  # a measured hardware fault: say what to do about it, in one line
             plain = "It may be faulty or unplugged inside. It needs a repair or a replacement part."
         set_prose(self.detail, plain)
+        self._cue.done()
         self.detail.setToolTip("   ·   ".join(numbers))  # the raw readings, for those who want them (P2-13)
         self._say(why(reasons))  # why it isn't good, on the page (was tooltip only)
 

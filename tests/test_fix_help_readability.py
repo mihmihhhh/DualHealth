@@ -46,9 +46,9 @@ def test_connection_rows_say_the_state_in_words(d, monkeypatch):
     rows = [page.conn_rows.itemAt(i).widget() for i in range(page.conn_rows.count())]
     assert rows and all(isinstance(r, StateRow) for r in rows)
     first = rows[0]
-    assert first.word.text() == STATE_WORD["bad"] == "needs attention"
+    assert first.word.text() == STATE_WORD["bad"] == "Needs attention"
     assert first.word.text() in first.accessibleName()
-    assert set(STATE_WORD.values()) == {"good", "worth a look", "needs attention", "info"}
+    assert set(STATE_WORD.values()) == {"Good", "Worth a look", "Needs attention", "Info"}
 
 
 def test_pairing_steps_are_shown_once(d, monkeypatch):

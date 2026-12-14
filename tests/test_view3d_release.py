@@ -132,3 +132,17 @@ def test_licences_ship_with_the_viewer():
     credits = (ROOT / "src/dualsense_health/ui/assets/model/CREDITS.md").read_text()
     assert "CC-BY-4.0" in credits or "CC BY 4.0" in credits
     assert "AHarmlessPotato" in credits
+
+
+def test_package_ships_only_what_the_3d_view_needs():
+    """Package clean-up (§32.19): the model folder holds the installed GLB + its credit only (backups live in
+    dualsense-3d-src/archive/model_backups), and the dev demo/bench tools live outside the shipped package."""
+    model_dir = GLB.parent
+    shipped = {p.name for p in model_dir.iterdir() if not p.name.startswith(".")}
+    assert shipped == {"dualsense.glb", "CREDITS.md"}, f"unexpected files in {model_dir}: {sorted(shipped)}"
+    assert not list(VIEW3D.glob("demo*.py")), "dev demo modules belong in src/dualsense_health_dev/view3d/"
+    pkg = ROOT / "src/dualsense_health"
+    imp = re.compile(r"^\s*(from|import)\s+dualsense_health_dev\b", re.M)
+    offenders = [str(p.relative_to(pkg)) for p in pkg.rglob("*.py") if imp.search(p.read_text())]
+    assert not offenders, f"the app must never import the dev package: {offenders}"
+    assert (ROOT / "src/dualsense_health_dev/view3d/demo.py").is_file()

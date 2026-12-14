@@ -388,7 +388,7 @@ def test_the_viewer_shows_the_same_credit():
 # ------------------------------------------------------------------------------------------------ demo simulation
 def test_demo_simulates_the_trigger_readback_like_the_controller():
     pytest.importorskip("PySide6.QtWebEngineCore")
-    from dualsense_health.ui.view3d import demo
+    from dualsense_health_dev.view3d import demo
 
     def payload(t):
         return v3.build_payload(*demo.simulate(t))
@@ -412,7 +412,7 @@ def test_demo_simulates_the_trigger_readback_like_the_controller():
 
 def test_demo_trigger_poses_cover_every_mode():
     pytest.importorskip("PySide6.QtWebEngineCore")
-    from dualsense_health.ui.view3d import demo
+    from dualsense_health_dev.view3d import demo
 
     modes = {m: demo.trigger_pose(m) for m in ("feedback", "weapon", "vibration", "machine")}
     assert modes["weapon"]["r2_status"] == 2 and modes["weapon"]["r2_fx"]["mode"] == "weapon"
@@ -473,8 +473,16 @@ def test_contract_overrides_and_white_balance_flag_are_honoured():
     root = _glb_nodes()["dualsense"]["extras"]
     assert root["white_balanced"] is True
     for node, o in root["contract_overrides"].items():
-        want = 15 if node.startswith("stick") else 36  # v4: full trigger travel (PROJECT_NOTES §32.7)
-        assert _glb_nodes()[node]["extras"]["motion"]["max_deg"] == o["max_deg"] == want
+        m = _glb_nodes()[node]["extras"]["motion"]
+        if node in ("btn_l1", "btn_r1"):  # v9 (owner): a plain press button, no hinge tilt
+            assert m["type"] == o["type"] == "translate" and "max_deg" not in m
+            assert 1.0 <= m["mm"] == o["mm"] <= 1.5 and m["field"] == f"buttons.{node[4:]}"
+            assert m["axis"][2] > 0.5 and m["axis"][1] < 0  # inward: back (+Z) and down into the body
+            continue
+        # v9c 23 (owner: more travel); v8: the real full pull 20.1 deg (trigger_video_result.md)
+        want = 15 if node.startswith("stick") else 23
+        assert m["max_deg"] == o["max_deg"] == want
+    assert set(root["contract_overrides"]) >= {"btn_l1", "btn_r1", "trigger_l2", "trigger_r2"}
     assert "contract_overrides" in (WEB / "js/rig.js").read_text()
     main = (WEB / "js/main.js").read_text()
     assert "white_balanced === true" in main  # the viewer's white-balance hack only runs for older models
@@ -521,7 +529,7 @@ def test_widget_lists_the_shipped_colourways():
 
 def test_stress_scenarios_press_several_buttons_and_drive_every_effect():
     pytest.importorskip("PySide6.QtWebEngineCore")
-    from dualsense_health.ui.view3d import demo
+    from dualsense_health_dev.view3d import demo
 
     chords = [demo.mash_buttons(k * 0.045) for k in range(200)]
     sizes = [sum(c[k] for k in demo.MASH_KEYS) for c in chords]
@@ -539,14 +547,16 @@ def test_stress_scenarios_press_several_buttons_and_drive_every_effect():
 
 # ------------------------------------------------------------------------------------------------ v4 owner feedback
 def test_v4_trigger_travel_is_the_full_bottom_out_and_tables_match():
-    """255 = the real bottom-out (36 deg): motion, zone table and the arm's zone-0 contact share one travel."""
+    """255 = the trigger's FIRST STOP (v8: 20 deg = the video-measured full pull; v7 23, was 36): motion, zone table
+    and the arm's zone-0 contact share one travel."""
     nodes = _glb_nodes()
     assert nodes["dualsense"]["extras"]["model_version"] >= 4
     for side in ("l2", "r2"):
         t = nodes[f"trigger_{side}"]["extras"]
-        assert t["motion"]["max_deg"] == 36.0 and t["motion"]["range"] == [0, 255]
-        assert t["zones"]["zone_deg"][9] == pytest.approx(36.0) and t["zones"]["deg_per_zone"] == pytest.approx(4.0)
-        assert t["zones"]["band_edges_deg"][-1] == pytest.approx(36.0)
+        assert t["motion"]["max_deg"] == 23.0 and t["motion"]["range"] == [0, 255]
+        assert t["zones"]["zone_deg"][9] == pytest.approx(23.0)
+        assert t["zones"]["deg_per_zone"] == pytest.approx(23.0 / 9, abs=1e-3)
+        assert t["zones"]["band_edges_deg"][-1] == pytest.approx(23.0)
         arm = nodes[f"trigger_{side}_arm"]["extras"]
         assert arm["mechanism"]["tip_follow_err_mm"] < 0.6  # the lever still meets the trigger along the longer arc
 

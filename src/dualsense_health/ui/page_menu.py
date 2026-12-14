@@ -37,6 +37,7 @@ class PageMenu(QWidget):
         self.extras_from = len(sections)
         self.index = 0
         self.density = 0
+        self.badges: dict[str, int] = {}  # a small number at the end of a row ("History 2"): open known issues
         self._hover = 0.0
         self._ha = eased(self, lambda v: (setattr(self, "_hover", v), self.update()), theme.DURATION)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -54,6 +55,18 @@ class PageMenu(QWidget):
 
     def set_density(self, level: int) -> None:
         self.density = level
+
+    def set_badge(self, name: str, count: int) -> None:
+        """A quiet number at the right end of a page's row in the list (0 = none). Never on the pill itself."""
+        count = max(0, int(count))
+        if self.badges.get(name, 0) == count:
+            return
+        if count:
+            self.badges[name] = count
+        else:
+            self.badges.pop(name, None)
+        if self.panel is not None:
+            self.panel.update()
 
     def select(self, i: int, emit: bool = True, quiet: bool = False) -> None:
         if i == self.index and emit:
@@ -307,6 +320,12 @@ class MenuPanel(QWidget):
             f.setWeight(QFont.Weight.Medium if current else QFont.Weight.Normal)
             p.setFont(f)
             p.drawText(r.adjusted(16, 0, -16, 0), Qt.AlignmentFlag.AlignCenter, self.menu.all_items[i])  # centred (#4)
+            n = self.menu.badges.get(self.menu.all_items[i], 0)
+            if n:  # a small, quiet number at the row's end: no pill, no colour
+                p.setFont(theme.ui_font(12))
+                p.setPen(QColor(theme.MUTED))
+                p.drawText(r.adjusted(16, 0, -18, 0), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                           str(n) if n < 100 else "99+")
         sep_y = self._rows()[self.menu.extras_from][1].top() - SEPARATOR_H / 2
         p.setPen(QPen(QColor(theme.HAIRLINE), 1))
         p.drawLine(QPointF(pr.left() + 18, sep_y), QPointF(pr.right() - 18, sep_y))

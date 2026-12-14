@@ -30,7 +30,7 @@ def version_info():
                                VarFileInfo([VarStruct("Translation", [0x0409, 1200])])])
 
 # The 3D viewer loads these two; the other .glb files in assets/model are earlier versions kept for the 3D session.
-MODELS_KEPT = {"dualsense.glb", "dualsense_sdf_v0.glb", "CREDITS.md"}
+MODELS_KEPT = {"dualsense.glb", "CREDITS.md"}
 
 
 def package_files():

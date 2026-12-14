@@ -9,18 +9,40 @@ import sys
 import time
 
 import psutil
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
+from ... import applog
+from ...diagnostics import light_cues
 from ...monitor import control, settings
 from ...storage.paths import data_dir
 from .. import theme
 from ..design import Pill, ask, eased, focus_ring, mix, note_focus, run
 from ..keys import key_text
-from .common import hint, label, prose_html
+from ..view3d import hdmodel
+from .common import actions_bar, hint, label, prose_html
 
-ROW_PAD = 8  # px above and below a row: airy, but 12 rows still fit at 1280 × 820 (UX audit N-10)
+ROW_PAD = 6  # px above and below a row: airy, but 13 rows still fit at 1280 × 820 (UX audit N-10; 8 before the HD row)
+ROW_PAD_WIN = 4  # Windows has one more row (the Xbox translator): tighter keeps 1280 × 820 whole
+XBOX_SUB = "For games that only understand Xbox controllers. Only while this app is open."
+
+
+def _row_pad() -> int:
+    """The padding of a row. The Mac's Settings is as it was; on Windows the extra translator row (and its live line
+    when it is on) is paid for by rows 6 px tighter, group gaps of 16 and page margins of 8, so the page still fits
+    1280 × 820 without scrolling (N-10)."""
+    return ROW_PAD_WIN if sys.platform == "win32" else ROW_PAD
+
+
+def _gap() -> int:
+    """The space between two groups of a column, and above and below the page."""
+    return 16 if sys.platform == "win32" else 20
+
+
+def _margin() -> int:
+    return 8 if sys.platform == "win32" else 12
+CUE_LEGEND = "White: get ready  ·  Blue: do it  ·  Red: stop, hands off  ·  Green: done"
 STATUS_CLEAR_MS = 6000  # a one-off message fades away on its own (brief rule 4)
 
 
@@ -30,12 +52,12 @@ def _title(text: str) -> QLabel:
     return t
 
 
-def _html(text: str) -> str:
+def _html(text: str, line: int = 120) -> str:
     """Row text with a loose but not airy line height and no trailing paragraph gap. Qt measures the percentage
     against the font's full line box (about 1.45 × the size), so 150 % came out near double spacing at 12 px."""
     # font-size spelled out: the layout measures with the label's own font (13 px), not the 12 px the #faint style
     # paints, so every row came out about a line too tall
-    return prose_html(text, line=120, gap_px=0).replace('<p style="', '<p style="font-size:12px; ')
+    return prose_html(text, line=line, gap_px=0).replace('<p style="', '<p style="font-size:12px; ')
 
 
 class WrapLabel(QLabel):
@@ -125,6 +147,8 @@ class Switch(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if not self.isEnabled():
+            p.setOpacity(0.35)  # greyed out: it can't be used now (its tooltip says why)
         r = QRectF(0, (self.height() - 26) / 2, self.width(), 26).adjusted(1, 1, -1, -1)
         p.setPen(QPen(mix(theme.OUTLINE, theme.INK, self._pos), 1))
         fill = QColor(theme.INK)
@@ -144,7 +168,7 @@ class SettingRow(QWidget):
     def __init__(self, title: str, subtitle: str, switch: Switch) -> None:
         super().__init__()
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, ROW_PAD, 0, ROW_PAD)
+        lay.setContentsMargins(0, _row_pad(), 0, _row_pad())
         lay.setSpacing(16)
         self.text = QVBoxLayout()
         self.text.setSpacing(2)
@@ -172,6 +196,8 @@ class SettingRow(QWidget):
             lab.fit(col - self.beside)
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
+        if not self.switch.isEnabled():
+            return  # a greyed-out switch is not flipped by clicking its row either
         below = getattr(self, "_below", None)
         if below is not None and below.geometry().contains(e.position().toPoint()):
             return  # a slider click must not flip the switch
@@ -186,7 +212,7 @@ class PlainRow(QWidget):
     def __init__(self, title: str, subtitle: str = "") -> None:
         super().__init__()
         self.outer = QVBoxLayout(self)
-        self.outer.setContentsMargins(0, ROW_PAD, 0, ROW_PAD)
+        self.outer.setContentsMargins(0, _row_pad(), 0, _row_pad())
         self.outer.setSpacing(6)
         self.top = QHBoxLayout()
         self.top.setSpacing(16)
@@ -307,7 +333,7 @@ class SettingsPage(QWidget):
         outer.addStretch(1)
         # two groups side by side: the single list of 12 rows scrolled at every size (UX audit N-10)
         cols = QHBoxLayout(wrap)
-        cols.setContentsMargins(0, 12, 0, 12)
+        cols.setContentsMargins(0, _margin(), 0, _margin())
         cols.setSpacing(64)
         left, right = QVBoxLayout(), QVBoxLayout()
         for c in (left, right):
@@ -330,17 +356,25 @@ class SettingsPage(QWidget):
         self.motion = Switch(cfg["reduced_motion"])
         self.sounds = Switch(cfg["sounds"])
         self.music = Switch(cfg["music"])
+        self.cues = Switch(False)  # set from the setting and the controller in _update_cues
+        self.cues_row = SettingRow("Light cues", "Follow a test by the controller's own light.", self.cues)
+        self.hd = Switch(hdmodel.hd_wanted())  # the optional 4K model, fetched only when this is switched on
+        self.hd_row = SettingRow("High-detail textures", hdmodel.ROW_TEXT, self.hd)
+        self.hd_row.setToolTip(hdmodel.ROW_TIP)
         self.volume = VolumeControl(cfg.get("sound_volume", 0.5), cfg.get("music_volume", 0.5))
 
         left.addWidget(_heading("Tracking"))
         left.addWidget(self.track_row)
         left.addWidget(self.notes_row)
-        left.addSpacing(20)
+        left.addSpacing(_gap())
         left.addWidget(_heading("This app"))
         left.addWidget(SettingRow("Intro", "The short opening titles and music when the app starts.", self.intro))
         left.addWidget(SettingRow("Use the controller here", "L1 / R1 change page, Options opens the page list, "
                                   "D-pad moves, Cross selects, Circle goes back. Works only in this window.", self.pad))
         left.addWidget(SettingRow("Reduce motion", "Stops the moving background and idle animations.", self.motion))
+        left.addWidget(self.cues_row)  # an app preference; its columns stay level (a one-line explanation)
+        if sys.platform != "win32":  # Windows' left column already carries the Xbox row: the HD row ends the right one
+            left.addWidget(self.hd_row)
         self.xbox = None
         if sys.platform == "win32":  # Windows only: Mac games already understand the DualSense (§85). No heading of
             left.addWidget(self._xbox_row())  # its own: Settings must fit 1280 × 820 without scrolling (N-10)
@@ -357,10 +391,12 @@ class SettingsPage(QWidget):
             self.volume.dim_with(key, switch)
         right.addWidget(self.sounds_row)
         right.addWidget(self.music_row)
-        right.addSpacing(20)
+        right.addSpacing(_gap())
         right.addWidget(_heading("You"))
         right.addWidget(self._controller_row())
         right.addWidget(self._data_row())
+        if sys.platform == "win32":
+            right.addWidget(self.hd_row)
         right.addStretch(1)
 
         self.rows = [w for lay in (left, right) for i in range(lay.count())
@@ -372,12 +408,23 @@ class SettingsPage(QWidget):
         self.sounds.toggled.connect(self._on_sounds)
         self.intro.toggled.connect(lambda on: settings.save("intro", on))
         self.music.toggled.connect(self._on_music)
+        self.cues.toggled.connect(lambda on: settings.save(light_cues.SETTING, on))
+        self.hd.toggled.connect(self._on_hd)
+        hdmodel.HdTextures.instance().stateChanged.connect(self._sync_hd)
+        for sig in ("connected", "disconnected"):  # a bare test hub may have neither: the switch then stays as built
+            if hasattr(hub, sig):
+                getattr(hub, sig).connect(lambda *_: self._update_cues())
         self.motion.toggled.connect(lambda on: (settings.save("reduced_motion", on), on_motion(on)))
         self.hint = hint("Changes apply straight away.\n" + key_text("Ctrl+M turns all sound off or on."))
-        self.actions = None
+        # About lives in the bottom row (Settings has no spare height for it: it must not scroll at 1280 × 820)
+        self.about_btn = Pill("About")
+        self.about_btn.setObjectName("secondary")
+        self.about_btn.clicked.connect(lambda: self.window().show_about())
+        self.actions = actions_bar(self.about_btn)
         self._note_gen = 0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._refresh)  # the tracker's CPU/memory line: only while this page is shown
+        self._update_cues()
         self._refresh()
 
     def resizeEvent(self, e) -> None:  # noqa: N802
@@ -388,6 +435,20 @@ class SettingsPage(QWidget):
     def _fit_rows(self, col: int) -> None:
         for row in self.rows:
             row.fit(col)
+
+    def _update_cues(self) -> None:
+        """The light-cues switch is usable only when the connected controller's lights were confirmed in Sound & light
+        (diagnostics/light_cues.available); otherwise it is greyed out and its tooltip says what to do first. The
+        saved choice is kept either way: it shows as off while locked and comes back when the lights are confirmed.
+        """
+        ok, why_not = light_cues.available(self.hub, "")  # "" = no particular test: the global switch
+        wanted = bool(settings.load().get(light_cues.SETTING, False))
+        self.cues.setEnabled(ok)
+        self.cues.set_on(wanted and ok)
+        tip = CUE_LEGEND if ok else why_not  # usable: the tooltip says what the colours mean; locked: what to do first
+        for w in (self.cues_row, self.cues):
+            w.setToolTip(tip)
+            w.setCursor(Qt.CursorShape.PointingHandCursor if ok else Qt.CursorShape.ArrowCursor)
 
     @staticmethod
     def _on_sounds(on: bool) -> None:
@@ -407,16 +468,37 @@ class SettingsPage(QWidget):
 
     # ------------------------------------------------------------------------------------------ Xbox translator
     def _xbox_row(self) -> QWidget:
-        """Xbox translator (§85). Its live line says what's on and what's missing in plain words, including whether
-        the DualSense is hidden from games (HidHide, §87: automatic when installed, so games see one controller)."""
+        """Xbox translator (§85). One row, one text line: the explanation while it is off, the live line (what is on,
+        what is missing, whether the DualSense is hidden from games: HidHide, §87) in its place when there is one, so
+        the row never grows a line of its own and Settings stays whole at 1280 × 820. Hovering the row says what PS
+        does on the virtual pad."""
+        from ..translator_sheet import PS_HINT
+
         self.xbox = Switch(False)
-        self.xbox_row = SettingRow("Xbox translator", "For games that only understand Xbox controllers. Only while "
-                                   "this app is open.", self.xbox)
-        self.xbox_status = _sub("")  # no reserved line: it only takes room when it has something to say
-        self.xbox_row.text.addWidget(self.xbox_status)
-        self.xbox_row.extra.append(self.xbox_status)
+        self.xbox_row = SettingRow("Xbox translator", XBOX_SUB, self.xbox)
+        self.xbox_sub = self.xbox_row.sub
+        self.xbox_row.setToolTip(PS_HINT)
+        self.xbox.setToolTip(PS_HINT)
         self.xbox.toggled.connect(self._on_xbox)
         return self.xbox_row  # follows the translator from the first showEvent (the window isn't there yet)
+
+    def _on_hd(self, on: bool) -> None:
+        """High-detail textures: on downloads the file (progress in the row's line), checks it, then the 3D view reloads
+        with it; off removes it and the view goes back to the bundled model (hdmodel.py)."""
+        hd = hdmodel.HdTextures.instance()
+        hd.enable() if on else hd.disable()
+        self._sync_hd()
+
+    def _sync_hd(self) -> None:
+        hd = hdmodel.HdTextures.instance()
+        state = hd.state()
+        want = state in ("downloading", "on")
+        if self.hd.on != want:
+            self.hd.set_on(want)  # a failed download puts the switch back off
+        line = hd.message() or hdmodel.ROW_TEXT
+        self.hd_row.sub.setAccessibleDescription(line)
+        self.hd_row.sub.set_html(self._xbox_html(line, "bad" if state == "error" else ""))
+        self._fit_rows((self.wrap.width() - 64) // 2)
 
     def _translator(self):
         return getattr(self.window(), "translator", None)
@@ -437,7 +519,34 @@ class SettingsPage(QWidget):
         tr.set_enabled(on)
         self._refresh_xbox()
 
+    @staticmethod
+    def _xbox_colour(tone: str) -> str:
+        """Tones of the row's live line, readable on both themes: watch = calm amber (a missing driver, nothing
+        hidden); bad = a softened red mixed toward the text colour so it keeps its contrast on white; todo = the
+        plain text colour, a step above the grey explanation (something for the person to do, not a fault)."""
+        if tone == "bad":
+            return mix(theme.BAD, theme.TEXT, 0.22 if theme.MODE == "light" else 0.0).name()
+        return {"watch": theme.WATCH, "todo": theme.TEXT, "": ""}[tone]
+
+    @classmethod
+    def _xbox_html(cls, text: str, tone: str, tail: str = "", tail_tone: str = "", tail_lead: str = "") -> str:
+        """The row's live line: `text` in `tone`, then optionally `tail` in its own tone (the HidHide sentence), with
+        a small bold lead such as "To do" in front of it."""
+        import html
+
+        def span(words: str, colour: str, lead: str = "") -> str:
+            head = f"<b>{html.escape(lead)}</b> " if lead else ""
+            body = head + html.escape(words)
+            return f'<span style="color:{colour};">{body}</span>' if colour else body
+
+        parts = [span(text, cls._xbox_colour(tone))]
+        if tail:
+            parts.append(span(tail, cls._xbox_colour(tail_tone), tail_lead))
+        return _html("@@", line=105).replace("@@", " ".join(parts))  # a touch tighter than the other rows
+
     def _refresh_xbox(self) -> None:
+        from ...translator import notice
+
         tr = self._translator()
         if self.xbox is None or tr is None:
             return
@@ -451,8 +560,29 @@ class SettingsPage(QWidget):
             line = words + (" " + hwords if told else "")
         else:
             line = ""
-        self.xbox_status.set_html(_html(line))
+        # two hide states are not faults (§88): "replug" is a to-do, and "nothing hidden" (HidHide would have hidden
+        # the DualSense from DualHealth too) is a soft amber warning. Both style their own sentence only.
+        kind = ""
+        if running and state != "error":
+            if hstate == "replug":
+                kind = "todo"
+            elif hstate == "error" and hwords == notice.HIDE_BLOCKED_US:
+                kind = "watch"
+        tone = ("bad" if "error" in (state, hstate) and (running or state == "error") and not kind else
+                "watch" if state == "no_driver" or (running and hstate == "not_installed") else "")
+        self.xbox_sub.setAccessibleDescription(line or XBOX_SUB)
+        if kind:
+            html = self._xbox_html(words, tone, hwords, kind, "To do:" if kind == "todo" else "")
+        else:
+            html = self._xbox_html(line or XBOX_SUB, tone if line else "")
+        self.xbox_sub.set_html(html)
         self._fit_rows((self.wrap.width() - 64) // 2)
+
+    def changeEvent(self, e) -> None:  # noqa: N802
+        super().changeEvent(e)
+        if self.xbox is not None and e.type() in (QEvent.Type.StyleChange, QEvent.Type.PaletteChange,
+                                                  QEvent.Type.ApplicationPaletteChange):
+            QTimer.singleShot(0, self._refresh_xbox)  # the line's colours follow a light/dark switch
 
     def _controller_row(self) -> QWidget:
         """The registered controller (§23): model, name, purchase month; Edit reopens the registration sheet."""
@@ -487,15 +617,24 @@ class SettingsPage(QWidget):
         show.setObjectName("secondary")
         show.setToolTip(str(data_dir()))
         show.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(data_dir()))))
+        logs = Pill("Open logs")
+        logs.setObjectName("secondary")
+        logs.setToolTip(str(applog.log_dir()))
+        logs.clicked.connect(self._open_logs)
         wipe = Pill("Delete history")
         wipe.setObjectName("secondary")
         wipe.clicked.connect(self._delete_history)
-        buttons = QHBoxLayout()
-        buttons.setSpacing(8)
-        buttons.addWidget(show)
-        buttons.addWidget(wipe)
-        buttons.addStretch(1)
-        row.outer.addLayout(buttons)
+        everything = Pill("Delete everything")
+        everything.setObjectName("secondary")
+        everything.clicked.connect(self._delete_everything)
+        self.open_logs_btn, self.delete_history_btn, self.delete_everything_btn = logs, wipe, everything
+        for pair in ((show, logs), (wipe, everything)):  # looking on one line, deleting on the next
+            buttons = QHBoxLayout()
+            buttons.setSpacing(8)
+            for b in pair:
+                buttons.addWidget(b)
+            buttons.addStretch(1)
+            row.outer.addLayout(buttons)
         # one-off result of Delete history, under the buttons (beside them it squeezed the two pills in a narrow
         # window); its line is reserved, so the message appearing moves nothing; clears itself (brief rule 4)
         self.status = _sub("", min_h=20)
@@ -522,6 +661,54 @@ class SettingsPage(QWidget):
             return
         self._note("History deleted.")
 
+    @staticmethod
+    def _open_logs() -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(applog.log_dir())))
+
+    def _delete_everything(self) -> None:
+        if not ask(self, "Delete everything?",
+                   "This removes everything DualHealth has saved on this computer: the history, your controllers' "
+                   "names and purchase dates, the saved calibrations that Restore uses, your settings, the logs and "
+                   "all backups. It can't be undone.\n\n"
+                   "Calibrations saved on a controller itself stay on the controller.",
+                   "Delete everything", "Keep"):  # Enter/Esc keep it: the safe answer is the default
+            return
+        from ...storage import wipe
+
+        result = wipe.everything(getattr(self.hub, "_store", None))  # the app's own open history, if there is one
+        self._reset_after_wipe()
+        window = self.window()
+        if hasattr(window, "after_wipe"):
+            window.after_wipe()
+        if result.complete:
+            self._note("Everything deleted. The app starts fresh next time.")
+        else:
+            left = ", ".join(result.failed[:2]) + ("…" if len(result.failed) > 2 else "")
+            self._note(f"Almost everything deleted; couldn't remove {left}.")
+
+    def _reset_after_wipe(self) -> None:
+        """The settings went with the data: the switches and sliders show (and apply) the defaults again. Tracking was
+        already stopped by the wipe, so its switch is only shown off."""
+        cfg = settings.load()
+        self.track.set_on(False)
+        for key, sw in (("health_notices", self.notes), ("intro", self.intro), ("controller_nav", self.pad),
+                        ("reduced_motion", self.motion), ("sounds", self.sounds), ("music", self.music)):
+            if sw.on != bool(cfg[key]):
+                sw.set_on(bool(cfg[key]), emit=True)  # the same path as the person flipping it: applies and saves
+        for key, slider in self.volume.sliders.items():
+            slider.blockSignals(True)
+            slider.setValue(round(cfg[key] * 100))
+            slider.blockSignals(False)
+            self.volume.values[key].setText(f"{slider.value()} %")
+        self.volume._pending.clear()
+        from ...sound import player
+
+        player().set_volume(cfg["sound_volume"], cfg["music_volume"])
+        self._update_cues()
+        self._update_controller_row()
+        hdmodel.HdTextures.instance().refresh()  # the wipe took the downloaded file with it
+        self._sync_hd()
+
     def _note(self, text: str) -> None:
         """A one-off message under Your data; it clears itself after a few seconds (brief rule 4)."""
         self._note_gen += 1
@@ -537,6 +724,7 @@ class SettingsPage(QWidget):
         super().showEvent(e)
         self._clear_note()
         self._update_controller_row()
+        self._update_cues()
         if self.xbox is not None:
             tr = self._translator()
             if tr is not None and not getattr(self, "_xbox_hooked", False):

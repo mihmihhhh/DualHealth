@@ -17,7 +17,7 @@ import os
 import sys
 import time
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -33,8 +33,12 @@ from PySide6.QtWidgets import (
 
 from ..storage import registry
 from . import theme
+from .about_sheet import AboutSheet
 from .ambient import AmbientStage
 from .brand import APP_NAME, BrandMark
+from .chrome_fade import ChromeFader
+from .cue_hint import WIDTH as CUE_HINT_WIDTH
+from .cue_hint import CueHint
 from .design import FadeStack, RoundButton, fade_in
 from .hub import ControllerHub
 from .notice import NoticeBar, NoticeWatcher
@@ -51,6 +55,7 @@ from .pages.sticks import SticksPage
 from .pages.triggers import TriggersPage
 from .pages.troubleshoot import TroubleshootPage
 from .register import RegisterSheet
+from .welcome import WelcomeSheet
 
 PAGES = ("Overview", "Sticks", "Buttons", "Triggers", "Haptics", "Sound & light", "Touch & motion", "History", "Help",
          "Settings")
@@ -62,6 +67,10 @@ DENSITY = ({"margin": 44, "top": 34, "bottom": 28, "side": 180},
            {"margin": 32, "top": 26, "bottom": 22, "side": 150},
            {"margin": 20, "top": 20, "bottom": 16, "side": 140})
 SIDE_W = 180  # brand (left) and the theme button (right) frame the centred menu pill; never squeezed below them
+# the opening, after the controller has faded in: the rest of the UI comes in slowly, one piece after another
+CHROME_STAGGER_MS = 200
+CHROME_FADE_MS = 1100
+CHROME_GIVE_UP_MS = 9000  # the UI never waits longer than this for a 3D controller
 
 
 class _MoreBelow(QWidget):
@@ -120,6 +129,30 @@ class _FitArea(QScrollArea):
         self.more.sync()
 
 
+class _WheelRelay(QObject):
+    """A page that fits has nothing to scroll, and a scroll area still swallows the wheel then (it never reaches the
+    stage behind it). On the Overview the wheel belongs to the 3D controller behind the page (zoom): this filter on the
+    area's viewport hands it to the stage, which owns that view. Pages that do scroll keep their wheel."""
+
+    def __init__(self, area: QScrollArea) -> None:
+        super().__init__(area)
+        self.area = area
+
+    def eventFilter(self, obj, ev) -> bool:  # noqa: N802
+        if ev.type() != QEvent.Type.Wheel:
+            return False
+        bar = self.area.verticalScrollBar()
+        if bar.maximum() > bar.minimum():
+            return False
+        w = self.area.parentWidget()
+        while w is not None:
+            forward = getattr(w, "_forward", None)
+            if forward is not None and forward(ev):
+                return True
+            w = w.parentWidget()
+        return False
+
+
 def _centred(bar: QWidget) -> QWidget:
     """A page's action row, centred: `actions_bar` puts its stretch first (right-aligned), so one is added after the
     pills too. Done here, once, so every page's row centres the same way (UX explore #3)."""
@@ -139,6 +172,7 @@ def fit(page: QWidget) -> QScrollArea:
     area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     area.setWidget(page)
     area.viewport().setAutoFillBackground(False)
+    area.viewport().installEventFilter(_WheelRelay(area))
     area.setStyleSheet("QScrollArea { background: transparent; }")
     area.more = _MoreBelow(area)
     return area
@@ -247,10 +281,18 @@ class MainWindow(QMainWindow):
         keep = self.actions.sizePolicy()
         keep.setRetainSizeWhenHidden(True)
         self.actions.setSizePolicy(keep)
+        # light cues are found where a test starts, not only in Settings: a quiet line at the bottom-left of the test
+        # pages (ui/cue_hint.py). The same width is kept free on the right, so the pills stay centred.
+        self.cue_hint = CueHint(self.hub)
+        self.cue_hint.go_to.connect(self.go)
+        bottom.addWidget(self.cue_hint, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft)
         bottom.addWidget(self.hints, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft)
         bottom.addStretch(1)
         bottom.addWidget(self.actions, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter)
         bottom.addStretch(1)
+        bottom.addSpacing(CUE_HINT_WIDTH)
+        for sig in ("connected", "disconnected"):
+            getattr(self.hub, sig).connect(lambda *_: self.cue_hint.refresh())
         root.addLayout(bottom)
         # no hint text any more (owner, 2026-12-13: "it reads too AI"): what it said now lives where it is needed
         # (tooltips on the actions, the test's own instruction, Help ▸ Questions); passing messages use the soft pill
@@ -277,6 +319,8 @@ class MainWindow(QMainWindow):
             lambda on: None if on else self.notice.dismiss(acknowledge=False))
         self.hub.connected.connect(lambda _info: QTimer.singleShot(3000, self.notices.check))
 
+        history = self.pages[PAGES.index("History")]
+        history.issues_open.connect(lambda n: self.nav.set_badge("History", n))  # a small number, no badge shape
         self.hub.connected.connect(self._on_connected)
         self.hub.disconnected.connect(lambda r: (self.subtitle.setText("Not connected"), self._colour_status(False)))
         self.offline = OfflineVeil(stage, lambda: self.go("Help"), lambda: self.hub.other_pad)
@@ -286,6 +330,11 @@ class MainWindow(QMainWindow):
         self.toast_pill = self.hold_hint  # ONE pill for the cue and the toast, queued (UX explore #15)
         self.register = RegisterSheet(stage)  # first connection of a controller: optional registration (§23, §41)
         self.register.done.connect(self._after_register)
+        self.welcome = WelcomeSheet(stage)  # first launch: what the app promises (§84); before the registration
+        self.welcome.done.connect(self._after_welcome)
+        self.about_sheet = AboutSheet(stage)  # Settings ▸ About
+        self.about_sheet.done.connect(self._update_veil)
+        self.about_sheet.welcome_again.connect(self._welcome_again)
         from .translator_sheet import TranslatorSheet
 
         self.translator_sheet = TranslatorSheet(stage)  # the Xbox translator's notice, before it's first switched on
@@ -307,6 +356,16 @@ class MainWindow(QMainWindow):
         cfg = app_settings.load()
         self.sound = player()
         self._bloom_targets = [brand_w, self.nav, right_w, self.stack, self.hints, self.actions]
+        self.hero = self.pages[0].hero  # the Overview's 3D controller: it arrives first, the UI follows (_bloom)
+        self._chrome_in = False
+        # the 3D view fills the window behind everything: while it is zoomed in on, the chrome steps back (fades, and
+        # lets the mouse through), and returns as the camera comes out
+        self.fader = ChromeFader([brand_w, self.nav, right_w, self.stack, self.actions], self)
+        self.hero.zoomChanged.connect(self.fader.set_level)
+        from .. import about
+
+        # due once per WELCOME_VERSION; the simulator (tests, tools) skips it unless asked, like the registration
+        self._welcome_pending = about.welcome_due(cfg) and (simulate is None or os.environ.get("DSH_WELCOME") == "1")
         self._intro_due = (cfg.get("intro", True) and not self.stage.reduced_motion
                            and (simulate is None or os.environ.get("DSH_INTRO") == "1"))
         # the opening titles bring their own music; without them, a soft bloom as the app opens
@@ -345,11 +404,20 @@ class MainWindow(QMainWindow):
         if not getattr(self, "_bloomed", False):
             self._bloomed = True
             if self._intro_due:
-                from .intro import IntroOverlay
+                from .intro import PAGE_LINES_S, IntroOverlay
 
                 self.intro = IntroOverlay(self.stage)
                 self._hide_chrome()  # under the titles; it blooms in as they leave
-                self.intro.revealing.connect(lambda: self._bloom(delay_ms=0))
+                self.intro.preload.connect(self.hero.preload)  # the 3D controller is made as the titles end
+                self.hero.hold_reveal(True)  # the controller's entrance waits for the titles to dissolve...
+                self.intro.set_ready_check(self.hero.handoff_ready)  # ...which waits for the 3D page under them
+                self.intro.handoff.connect(lambda: self.hero.show_waves(PAGE_LINES_S))  # its lines come on (covered)...
+                self.hero.wavesStarted.connect(self.intro.begin_dissolve)  # ...and then the titles thin out
+                self.stage.cover(True)  # the stage's own waves are covered: don't repaint them 60x a second
+                self.intro.handoff.connect(lambda: self.stage.cover(False))  # (they carry on, same clock, as it thins)
+                self.intro.finished.connect(lambda: self.stage.cover(False))
+                self.intro.revealing.connect(lambda: self.hero.hold_reveal(False))
+                self.intro.revealing.connect(lambda: self._bloom(delay_ms=0))  # ...and the UI for the entrance
                 self.intro.finished.connect(lambda: setattr(self, "intro", None))
                 self.intro.start()
             else:
@@ -381,7 +449,7 @@ class MainWindow(QMainWindow):
         self.nav.select(self._stepped(delta))
 
     def _shortcut_page(self, i: int) -> None:
-        if not self.register.isVisible() and not self.translator_sheet.isVisible():
+        if not any(s.isVisible() for s in self._sheets()):
             self.nav.select(i)
 
     def _escape(self) -> None:
@@ -393,6 +461,8 @@ class MainWindow(QMainWindow):
         if self.nav.is_open():
             self.menu_panel.close_menu()
             return
+        if self.hero.stop_light_edit():  # "Move light" is on: Esc puts the drag back to the camera
+            return
         for card in (getattr(page, "calibrate", None), getattr(page, "range_fix", None)):
             if card is not None and card.isVisible() and card.cancellable():
                 card.cancel()
@@ -403,6 +473,10 @@ class MainWindow(QMainWindow):
         """○ on the controller: skip the intro, close the registration sheet or the health note."""
         if getattr(self, "intro", None) is not None and self.intro.isVisible():
             self.intro.skip()
+        elif self.welcome.isVisible() and self.welcome.isEnabled():
+            self.welcome.dismiss()
+        elif self.about_sheet.isVisible():
+            self.about_sheet.close_sheet()
         elif self.register.isVisible() and self.register.isEnabled():
             self.register.skip()
         elif self.translator_sheet.isVisible():
@@ -414,6 +488,10 @@ class MainWindow(QMainWindow):
         from .activity import FRONT
 
         self.sound.set_active(level == FRONT)
+        # nobody is looking at the 3D view (another app in front, minimised, covered): it draws nothing, gets no pushes
+        view = getattr(getattr(self, "hero", None), "view", None)
+        if view is not None and view.isVisible():
+            view.set_paused(level != FRONT)
 
     def _hide_chrome(self) -> None:
         from PySide6.QtWidgets import QGraphicsOpacityEffect
@@ -424,24 +502,51 @@ class MainWindow(QMainWindow):
             w.setGraphicsEffect(eff)
 
     def _bloom(self, delay_ms: int = 350) -> None:
-        """The app opening, in step with the opening sound: the space fades up, then the brand, the navigation,
-        the corner buttons, the page and its actions arrive one after another (soft, ~100 ms apart). Nothing
-        moves with reduced motion on."""
+        """The app opening. The 3D controller comes first (it fades in on its own, see ControllerHero); only then the
+        rest arrives, slowly and one piece after another: brand, navigation, the theme button, the page and its actions,
+        then the view pill. Nothing moves with reduced motion on. If 3D is not coming (off, unavailable, failed), the UI
+        does not wait."""
+        if self._chrome_in:
+            return
         if self.stage.reduced_motion:
+            self._chrome_in = True
             for w in self._bloom_targets:
                 w.setGraphicsEffect(None)
+            self._chrome_arrived()
             return
+        hero = self.hero
+        if hero.expects_3d() and not hero.has_entered:
+            self._hide_chrome()  # still hidden: the controller is on its way
+            hero.entered.connect(lambda: self._bloom_chrome(250), Qt.ConnectionType.SingleShotConnection)
+            QTimer.singleShot(CHROME_GIVE_UP_MS, lambda: self._bloom_chrome(0))
+            return
+        self._bloom_chrome(delay_ms)
+
+    def _bloom_chrome(self, delay_ms: int) -> None:
+        if self._chrome_in:
+            return
+        self._chrome_in = True
         from PySide6.QtCore import QEasingCurve, QPropertyAnimation
         from PySide6.QtWidgets import QGraphicsOpacityEffect
 
+        last = 0
         for k, w in enumerate(self._bloom_targets):
             eff = QGraphicsOpacityEffect(w)
             eff.setOpacity(0.0)
             w.setGraphicsEffect(eff)
-            anim = QPropertyAnimation(eff, b"opacity", w, duration=int(theme.BLOOM * 0.6), startValue=0.0,
-                                      endValue=1.0, easingCurve=QEasingCurve.Type.OutCubic)
+            anim = QPropertyAnimation(eff, b"opacity", w, duration=CHROME_FADE_MS, startValue=0.0, endValue=1.0,
+                                      easingCurve=QEasingCurve.Type.OutCubic)
             anim.finished.connect(lambda w=w: w.setGraphicsEffect(None))
-            QTimer.singleShot(delay_ms + 110 * k, anim.start)
+            QTimer.singleShot(delay_ms + CHROME_STAGGER_MS * k, anim.start)
+            last = delay_ms + CHROME_STAGGER_MS * k + CHROME_FADE_MS
+        QTimer.singleShot(delay_ms + CHROME_STAGGER_MS * len(self._bloom_targets), self.hero.show_chrome)
+        QTimer.singleShot(last + 50, self._chrome_arrived)
+
+    def _chrome_arrived(self) -> None:
+        """The opening is over: the chrome may now step back for a close-up."""
+        self.hero.show_chrome(True)
+        self.fader.enabled = True
+        self._maybe_welcome()
 
     def toggle_all_sound(self) -> None:
         """Ctrl+M: everything quiet in one go (or back on); the Settings switches follow."""
@@ -513,6 +618,9 @@ class MainWindow(QMainWindow):
             return
         if hasattr(self, "register") and self.register.isVisible():
             self.register.setGeometry(self._veil_rect())
+        for sheet in (self.welcome, self.about_sheet) if hasattr(self, "about_sheet") else ():
+            if sheet.isVisible():
+                sheet.setGeometry(self._veil_rect())
         if hasattr(self, "translator_sheet") and self.translator_sheet.isVisible():
             self.translator_sheet.setGeometry(self._veil_rect())
         live = PAGES[self.stack.currentIndex()] not in ("History", "Help", "Settings")
@@ -520,8 +628,12 @@ class MainWindow(QMainWindow):
         veiled = getattr(self, "_offline", False) and live and settled
         self.offline.set_shown(veiled, self._veil_rect())
         self._cover_actions(veiled, "veil")
-        self._cover_actions(hasattr(self, "register") and self.register.isVisible(), "sheet")
-        self._cover_actions(hasattr(self, "translator_sheet") and self.translator_sheet.isVisible(), "translator")
+        self._cover_actions(any(s.isVisible() for s in self._sheets()), "sheet")
+
+    def _sheets(self) -> list:
+        """The opaque sheets that can cover the page: registration, welcome, About, the Xbox translator's notice."""
+        return [getattr(self, n) for n in ("register", "welcome", "about_sheet", "translator_sheet")
+                if hasattr(self, n)]
 
     def _cover_actions(self, covered: bool, who: str) -> None:
         """The page's action pills are hidden (not just dimmed) while a veil or the registration sheet covers the
@@ -530,8 +642,12 @@ class MainWindow(QMainWindow):
         owners.add(who) if covered else owners.discard(who)
         self._covering = owners
         self.actions.setVisible(not owners)
+        if hasattr(self, "cue_hint"):
+            self.cue_hint.setEnabled(not owners)  # not clickable under a sheet; the veil hides the page's own line
         if hasattr(self, "nav"):
             self.nav.setEnabled(not owners & {"sheet", "translator"})  # the menu pill can't be reached under a sheet
+        if hasattr(self, "hero"):
+            self.hero.set_covered(bool(owners & {"sheet", "translator"}))  # the 3D corner controls leave too
 
     def _veil_rect(self):
         top = self.notice_slot.geometry().bottom() + 1
@@ -547,6 +663,8 @@ class MainWindow(QMainWindow):
             self.hold_hint.dismiss()  # the hold cue belongs to Buttons only
         self.stack.setCurrentIndex(i)
         self.hints.setCurrentIndex(i)
+        if hasattr(self, "cue_hint"):
+            self.cue_hint.set_page(PAGES[i])
         QTimer.singleShot(0, self._update_veil)
         self.actions.setCurrentIndex(i)
         if changed and not self.stage.reduced_motion and self.actions.graphicsEffect() is None:
@@ -585,6 +703,8 @@ class MainWindow(QMainWindow):
                 self._ask_after_intro = True
                 self.intro.finished.connect(lambda: QTimer.singleShot(900, self.ask_registration))
             return
+        if getattr(self, "_welcome_pending", False) or self.welcome.isVisible():
+            return  # the welcome comes first; _after_welcome asks again
         if self.register.isVisible() and self.register.mac == info.mac:
             return  # already open (a reconnect): keep what's been typed
         if force or registry.needs_asking(info.mac):
@@ -593,9 +713,64 @@ class MainWindow(QMainWindow):
             self.register.open_for(info.mac, info.firmware.hw_info if info.firmware else None, self._veil_rect())
             self._cover_actions(True, "sheet")  # the page behind is hidden whole, and the menu pill is off (#25)
 
+    # ------------------------------------------------------------------------------------------ welcome (§84)
+    def _maybe_welcome(self) -> None:
+        """First launch: the notice comes once the app has fully arrived (the intro, the controller's entrance alone,
+        then the UI), over the settled window, and before the controller is registered. Never over another flow."""
+        if not getattr(self, "_welcome_pending", False) or getattr(self, "_welcome_queued", False):
+            return
+        self._welcome_queued = True
+        intro = getattr(self, "intro", None)
+        if intro is not None and intro.isVisible():  # still dissolving: wait for the titles to be gone
+            intro.finished.connect(lambda: QTimer.singleShot(600, self.show_welcome))
+        else:
+            QTimer.singleShot(900, self.show_welcome)
+
+    def show_welcome(self, force: bool = False) -> None:
+        """Open the notice (force: Settings ▸ About ▸ Read the welcome again)."""
+        if self.welcome.isVisible():
+            return
+        if not force and not getattr(self, "_welcome_pending", False):
+            return
+        if self.register.isVisible():  # (a re-read from Settings while the registration is open: not now)
+            return
+        if self.nav.is_open():
+            self.menu_panel.close_menu(back_to_pill=False)
+        self.welcome.open_at(self._veil_rect())
+        self._cover_actions(True, "sheet")
+
+    def _after_welcome(self, acknowledged: bool) -> None:
+        first = getattr(self, "_welcome_pending", False)
+        self._welcome_pending = False
+        self._update_veil()
+        if first and self.hub.info is not None:  # the controller was waiting for its turn
+            QTimer.singleShot(400, self.ask_registration)
+
+    def show_about(self) -> None:
+        """Settings ▸ About."""
+        if any(s.isVisible() for s in self._sheets()):
+            return
+        if self.nav.is_open():
+            self.menu_panel.close_menu(back_to_pill=False)
+        self.about_sheet.open_at(self._veil_rect())
+        self._cover_actions(True, "sheet")
+
+    def _welcome_again(self) -> None:
+        """About ▸ Read the welcome again: the About sheet leaves, then the notice opens."""
+        self.about_sheet.hide()
+        self.show_welcome(force=True)
+
+    def after_wipe(self) -> None:
+        """Settings ▸ Your data ▸ Delete everything has run: what the window shows from the old data is cleared. The
+        welcome is due again (its flag went with the settings) and shows the next time the app starts; the controller
+        is asked about again when it next connects."""
+        self._controller_name = ""
+        self.subtitle.setText(self.hub.info.transport_name if self.hub.info is not None else "Not connected")
+        self.pages[PAGES.index("History")].refresh(force=True)
+
     def ask_translator(self) -> None:
         """Settings ▸ Xbox translator, first time on: the notice. Agreeing accepts it and switches on (§85)."""
-        if self.translator_sheet.isVisible() or self.register.isVisible():
+        if any(s.isVisible() for s in self._sheets()):
             return
         if self.nav.is_open():
             self.menu_panel.close_menu(back_to_pill=False)
@@ -643,8 +818,12 @@ class MainWindow(QMainWindow):
         battery = f"{s.battery_label} low" if low else s.battery_label
         name = getattr(self, "_controller_name", "")
         short = "BT" if self._transport == "Bluetooth" else self._transport
-        fm = self.subtitle.fontMetrics()
         room = max(60, self.brand_w.width() - 4)
+        key = (battery, charge, name, self._transport, room, low)
+        if key == getattr(self, "_status_key", None):  # nothing the line says has changed: skip the text measuring
+            return
+        self._status_key = key
+        fm = self.subtitle.fontMetrics()
         text = ""
         # a named controller keeps its name (the link is in the tooltip); only the name is shortened if it must be
         first = name.split()[0] if name else ""  # "Main controller" → "Main": a whole word, never "Mai…"
@@ -681,6 +860,10 @@ class MainWindow(QMainWindow):
     def set_reduced_motion(self, on: bool) -> None:
         self.stage.set_reduced_motion(on)
         theme.REDUCED_MOTION = on
+        for page in self.pages:  # the 3D controller on the Overview: no idle float, no camera glides
+            hook = getattr(page, "set_reduced_motion", None)
+            if callable(hook):
+                hook(on)
 
     def set_theme(self, mode: str) -> None:
         if mode != theme.MODE:
@@ -693,6 +876,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(30, lambda: self._apply_theme(mode))
 
     def _apply_theme(self, mode: str) -> None:
+        self._status_key = None  # the status line is re-coloured for the new theme on the next state
         if mode == theme.MODE:
             return
         theme.apply(QApplication.instance(), mode)
@@ -711,6 +895,10 @@ class MainWindow(QMainWindow):
         if getattr(self, "_shut_down", False):
             return
         self._shut_down = True
+        fader = getattr(self, "fader", None)
+        if fader is not None:
+            fader.enabled = False
+            fader.reset()  # no opacity effects left on the chrome while the window comes down (it crashed Qt)
         app = QApplication.instance()
         if app is not None:
             if getattr(self, "_session_filter", None) is not None:
@@ -796,6 +984,11 @@ def main() -> None:
     from .. import applog
 
     applog.setup("app")  # a local error log: the packaged app has no console (§84)
+    if os.environ.get("DSH_NO_3D") != "1":
+        try:  # registers the dsh3d:// scheme the 3D view is served from: Qt wants it before the QApplication
+            from .view3d import widget as _view3d  # noqa: F401
+        except Exception:  # noqa: BLE001 - no QtWebEngine: the Overview keeps its 2D orbit
+            pass
     app = QApplication(sys.argv)
     applog.install_qt_messages()
     if "QT_SCALE_FACTOR" not in os.environ and os.environ.get("DSH_NO_AUTOSCALE") != "1":

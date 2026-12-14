@@ -391,7 +391,12 @@ def main():
                 res["penetrating_verts"] = int(newpen.sum())
             ok = True
             if m["type"] == "translate":
-                ok = abs(dn.max() - m["mm"]) < 0.05 and d[k][1] < -0.85 * m["mm"]
+                # v9: the move must follow the DECLARED axis (face buttons [0,-1,0] = the old -Y test; L1/R1 press
+                # inward along [0,-0.529,0.849]); node rotation is identity in this model
+                ax = np.asarray(m.get("axis", [0, -1, 0]), float)
+                ax = ax / (np.linalg.norm(ax) + 1e-12)
+                ok = abs(dn.max() - m["mm"]) < 0.05 and float(d[k] @ ax) > 0.85 * m["mm"]
+                res["axis"] = np.round(ax, 3).tolist()
             elif nm.startswith("trigger"):
                 tip = int(np.argmin(P0[:, 1]))
                 res["tip_move_mm"] = np.round(d[tip], 2).tolist()

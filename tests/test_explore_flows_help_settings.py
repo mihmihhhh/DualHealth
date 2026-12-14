@@ -3,6 +3,8 @@ vertically · #20 stale words · #26 Settings copy · #28 Help row order."""
 
 from __future__ import annotations
 
+from html import unescape
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -198,19 +200,145 @@ def test_tracking_off_is_said_once_by_the_switch(driver):
         page.track_status.text()
 
 
-def test_the_two_columns_end_at_about_the_same_height(driver):
+def _windows_settings(monkeypatch):
+    """Settings built as on Windows: only the page module sees win32, so the Xbox translator row exists (§87) without
+    the rest of the app taking its Windows paths on a Mac."""
+    import types
+
+    from dualsense_health.ui.pages import settings_page
+
+    monkeypatch.setattr(settings_page, "sys", types.SimpleNamespace(platform="win32"))
+
+
+@pytest.mark.parametrize("windows", [False, True], ids=["mac", "windows-with-xbox-row"])
+def test_the_two_columns_end_at_about_the_same_height(driver, monkeypatch, windows):
+    if windows:
+        _windows_settings(monkeypatch)
     d = driver()
     page = d.page("Settings")
     d.pump(0.5)
+    assert (page.xbox is not None) is windows  # the Windows run really measures the page with the row in it
     lays = [page.wrap.layout().itemAt(i).layout() for i in range(page.wrap.layout().count())]
     bottoms = []
-    # the Windows-only Xbox translator row (§87) adds 48 px to the left column; the shared layout is what's measured
-    # here, and the Mac UI session places that row for good (notes-incoming §6)
-    skip = getattr(page, "xbox_row", None)
     for lay in lays:
         if lay is None:
             continue
         bottoms.append(max(lay.itemAt(k).widget().mapTo(page.wrap, lay.itemAt(k).widget().rect().bottomLeft()).y()
-                           for k in range(lay.count())
-                           if lay.itemAt(k).widget() is not None and lay.itemAt(k).widget() is not skip))
-    assert len(bottoms) == 2 and abs(bottoms[0] - bottoms[1]) <= 30, bottoms
+                           for k in range(lay.count()) if lay.itemAt(k).widget() is not None))
+    # 60, not 30: the Light cues row joined the left column, which cannot be evened out row by row
+    assert len(bottoms) == 2 and abs(bottoms[0] - bottoms[1]) <= 60, bottoms
+
+
+def test_settings_with_the_xbox_row_fits_1280_by_820_without_scrolling(driver, monkeypatch):
+    """§87: the Windows-only row must not make Settings scroll at 1280 × 820, off or on (its live line is one or two
+    lines instead of the explanation)."""
+    import types
+
+    from PySide6.QtWidgets import QScrollArea
+
+    from dualsense_health.translator import notice
+
+    _windows_settings(monkeypatch)
+    d = driver()
+    page = d.page("Settings")
+    d.pump(0.5)
+    area = page
+    while area is not None and not isinstance(area, QScrollArea):
+        area = area.parentWidget()
+    states = (
+        (False, ("ready", notice.READY), ("off", notice.HIDE_OFF)),
+        (True, ("running", notice.RUNNING + " (player 1)."), ("hidden", notice.HIDE_ON)),
+        (False, ("no_driver", notice.NO_DRIVER), ("off", "")),
+    )
+    for running, status, hide in states:
+        fake = types.SimpleNamespace(engine=types.SimpleNamespace(running=running), status=lambda s=status: s,
+                                     hide_status=lambda h=hide: h)  # the page's view of the translator only
+        monkeypatch.setattr(page, "_translator", lambda fake=fake: fake)
+        page._refresh_xbox()
+        d.pump(0.3)
+        assert area.verticalScrollBar().maximum() == 0, (status[0], area.verticalScrollBar().maximum())
+
+
+def _xbox_page(driver, monkeypatch, running, status, hide, mode="dark", size=(1280, 820)):
+    """The Windows Settings page with the translator faked to a state; returns (driver, page, row's html)."""
+    import types
+
+    _windows_settings(monkeypatch)
+    d = driver(size)
+    if mode != "dark":
+        d.window.set_theme(mode)
+    page = d.page("Settings")
+    d.pump(0.5)
+    fake = types.SimpleNamespace(engine=types.SimpleNamespace(running=running), status=lambda: status,
+                                 hide_status=lambda: hide)
+    monkeypatch.setattr(page, "_translator", lambda: fake)
+    page._refresh_xbox()
+    d.pump(0.3)
+    return d, page, page.xbox_sub.text()
+
+
+@pytest.mark.parametrize("mode", ["dark", "light"])
+def test_replug_is_a_calm_to_do_not_a_warning_or_an_error(driver, monkeypatch, mode):
+    """§88: HidHide only attaches after a replug. The sentence reads as a to-do in the plain text colour, with a small
+    bold "To do:" in front of it; the status words before it stay grey, and nothing turns amber or red."""
+    from dualsense_health.translator import notice
+    from dualsense_health.ui import theme
+
+    d, page, html = _xbox_page(driver, monkeypatch, True, ("running", notice.RUNNING + " (player 1)."),
+                               ("replug", notice.HIDE_REPLUG), mode=mode)
+    assert notice.HIDE_REPLUG in unescape(html) and "<b>To do:</b>" in html
+    assert theme.WATCH.lower() not in html.lower() and "#ff8286" not in html.lower() and "#d9474f" not in html.lower()
+    assert f"color:{theme.TEXT};" in html
+    assert page.xbox_sub.accessibleDescription() == f"{notice.RUNNING} (player 1). {notice.HIDE_REPLUG}"
+    assert page.xbox.on
+    d.pump(0.2)
+
+
+@pytest.mark.parametrize("mode", ["dark", "light"])
+def test_nothing_hidden_is_the_soft_amber_warning_not_a_failure(driver, monkeypatch, mode):
+    """§88: when HidHide would have hidden the DualSense from DualHealth too, nothing is hidden. That sentence is the
+    amber warning tone, not the error red; a real failure to hide still reads as an error."""
+    from dualsense_health.translator import notice
+    from dualsense_health.ui import theme
+
+    d, page, html = _xbox_page(driver, monkeypatch, True, ("running", notice.RUNNING + " (player 1)."),
+                               ("error", notice.HIDE_BLOCKED_US), mode=mode)
+    assert notice.HIDE_BLOCKED_US in unescape(html) and "To do" not in html
+    assert f"color:{theme.WATCH};" in html
+    assert "#ff8286" not in html.lower() and "#d9474f" not in html.lower()
+    # the same state with some other failure keeps the error tone
+    import types
+
+    fake = types.SimpleNamespace(engine=types.SimpleNamespace(running=True), status=lambda: ("running", "On."),
+                                 hide_status=lambda: ("error", "Couldn't show the DualSense to games again: x"))
+    monkeypatch.setattr(page, "_translator", lambda: fake)
+    page._refresh_xbox()
+    assert f"color:{theme.WATCH};" not in page.xbox_sub.text()
+    d.pump(0.2)
+
+
+@pytest.mark.parametrize("size", [(1280, 820)], ids=["1280x820"])
+@pytest.mark.parametrize("hide", ["replug", "blocked"])
+def test_the_new_hide_states_fit_settings_without_scrolling(driver, monkeypatch, size, hide):
+    from PySide6.QtWidgets import QScrollArea
+
+    from dualsense_health.translator import notice
+
+    state = ("replug", notice.HIDE_REPLUG) if hide == "replug" else ("error", notice.HIDE_BLOCKED_US)
+    d, page, _ = _xbox_page(driver, monkeypatch, True, ("running", notice.RUNNING + " (player 1)."), state, size=size)
+    area = page
+    while area is not None and not isinstance(area, QScrollArea):
+        area = area.parentWidget()
+    assert area.verticalScrollBar().maximum() == 0, area.verticalScrollBar().maximum()
+
+
+def test_the_mac_settings_page_is_unchanged_by_the_hide_states(driver):
+    """No translator on a Mac (§85): no row, no switch, and the page doesn't know the hide states."""
+    import sys
+
+    if sys.platform == "win32":
+        pytest.skip("Windows has the row")
+    d = driver()
+    page = d.page("Settings")
+    d.pump(0.3)
+    assert page.xbox is None and not hasattr(page, "xbox_row")

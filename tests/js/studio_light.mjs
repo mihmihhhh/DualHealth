@@ -4,7 +4,8 @@
 globalThis.document = {
   createElement: () => ({
     width: 0, height: 0,
-    getContext: () => ({ createRadialGradient: () => ({ addColorStop() {} }), fillRect() {}, fillStyle: "" }),
+    getContext: () => ({ createRadialGradient: () => ({ addColorStop() {} }), fillRect() {}, fillStyle: "", strokeStyle: "",
+                         lineWidth: 1, beginPath() {}, arc() {}, stroke() {}, fill() {} }),
   }),
 };
 const THREE = await import("three");
