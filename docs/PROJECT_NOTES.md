@@ -4365,7 +4365,85 @@ report. The background levels (§44, §93) only change the UI timer.
   - Tracker: 0.25 s, with no Qt, numpy or sound.
   - Python 3.15's `lazy import` (PEP 810) could trim this later; not worth a hand-rolled change now.
 
-## 95. Stray windows, the theme-switch sound, and the PS to Xbox page (2026-12-14)
+## 95. macOS optimising pass: AWAY, timers, App Nap, the 3D view (2026-12-14)
+
+Brief: `docs/notes-incoming/mac_optimising_brief.md` (from §93/§94). Everything measured on this Mac mini M4 with the
+simulator (250 reports/s), a real cocoa window and the real event loop, the whole process tree (the app and
+QtWebEngineProcess). No controller was connected, so the reader numbers come from the simulator (see App Nap below).
+Tool: `tools/mac_bench.py` (drives the window for real: minimise, Finder in front; samples CPU, context switches and,
+if `sudo -n powermetrics` works, wake-ups/s). Results: `bench.md` next to this work (`<local media folder>/dualsense-mac-optimise/`).
+
+**1. AWAY on macOS: no gap.** The real window was put through each situation and Qt reported `exposed = False`
+every time, so `activity.compute()` gives AWAY with no AppKit code:
+- minimised to the Dock, `hide()`
+- fully covered by another window
+- another app's native full-screen Space (a game or video in full screen)
+- (another Space the window isn't on is the same occlusion as the full-screen case)
+
+Behind a normal window that leaves part of ours visible: BEHIND, as intended. Tests mock the OS answers
+(`tests/test_mac_optimising.py`).
+
+**2. Wake-ups while AWAY.** With the window minimised the main thread is idle 99.7 % of a 6 s `sample`. What was
+still firing: 5 pages' polling timers (SticksPage 250 ms, Calibrate/Range cards 200 ms ×4, Overview presence
+poll 500 ms), about **26 Python timer fires/s**, all on pages nobody sees. They now register with
+`activity().park_while_away(timer)`: stopped on AWAY, restarted on return with one catch-up fire (a light cue that is
+following a test keeps its timer, `unless=`). **After: 0.1 fires/s besides the hub's 4 Hz.** Honest result: CPU and
+total wake-ups barely move in the simulator (5.9 → 5.6 %, ≈295 → ≈296/s), because the reader thread's 250 wake-ups/s
+and its parsing dominate. They can't be reduced: every report must be read. The hub's AWAY timer is already coarse
+(§94). No animations or precise timers run while AWAY.
+
+**3. App Nap.** Measured first: the simulator reader, the app minimised for 5 minutes (before any change): **250.0
+reports/s every 30 s, 0 dropped, CPU flat 5.8 %**. macOS didn't nap a process with a visible-but-minimised window
+in that time, so the simulator can't show the hazard. The simulator is a time.sleep loop, not the HID driver, and §31
+showed that real HID reads were throttled (0.7–13 % lost) under a background priority. **Decision: hold an
+activity while a controller is connected** (`appnap.py`: `NSProcessInfo.beginActivity` with
+`NSActivityUserInitiatedAllowingIdleSystemSleep`: not latency-critical, so timers stay coalescable and the Mac can still
+sleep). Taken after `reader.start()`, released on disconnect and on shutdown (`hub.py`), so an idle app with no
+controller can still be napped. Measured cost of holding: none (AWAY wake-ups ≈295 either way). **Not verified with a real
+controller**: needs a 5-minute minimised run on the owner's pad with the reader stats (dropped/rate) shown in
+the minute summary.
+
+**4. The 3D view.**
+- It already stopped on BEHIND and AWAY via `main_window._on_activity`, but as a hard pause on BEHIND (a frozen
+  controller on a second screen). Now `view.set_activity(level)`:
+  - **front**: the app's cap (60); **behind**: frame cap 20 and the page's wave lines held (`calm` command: they are
+    a compositor animation, which a frame cap cannot slow; they were the real cost, see below); **away**: paused (no frames, no
+    state pushes, rAF stopped, waves held).
+  - **BEHIND now costs the same as the old pause (7.6 % vs 7.5 % of a core) with the controller still drawn live at 20 fps.**
+- **The cost is the wave lines.** In FRONT the 3D page does not render while idle (0 frames/s measured). What
+  burns **45 % of a core** with "someone was just there" is the page's wave layers sliding on the compositor at
+  60 fps (`web/js/bg.js` notes ~0.65 % of a core per presented frame per second; 60 × 0.65 ≈ 39 %). After 90 s with nobody there (`ENGAGE_S`) FRONT idle
+  is **10 %**. Possible follow-up (not done, visual change): run those layers at 30 fps or shorten ENGAGE_S.
+- **Memory:** the renderer holds ~400 MB. After 5 minutes AWAY (`DISCARD_AFTER_MS`, VeryCoarse single-shot) the page
+  is released with `setLifecycleState(Discarded)`: **872 → 433 MB** and one process fewer; reports kept
+  arriving at 250/s. Returning reloads the page (`reveal=0`, settings replayed, `reloaded` signal): ready again in
+  ~1.5 s, same picture (screenshots in the media folder). A view hidden on another page reloads when shown. Not done
+  on BEHIND or short AWAY. `Frozen` (the cheaper state) frees nothing: 795 → 795 MB.
+- On weak machines OrbitView is still the lighter default; this pass doesn't change the default.
+
+**Files:** `ui/activity.py` (park_while_away), `ui/ambient.py`, `ui/pages/{sticks,calibrate_card,range_card}.py` (register
+timers), `ui/view3d/widget.py` + `web/js/main.js` (set_activity, calm, discard/restore), `ui/main_window.py`,
+`ui/widgets/hero3d.py` (a view born while away starts quiet), `ui/hub.py` + `appnap.py`, `tools/mac_bench.py`,
+`tests/test_mac_optimising.py` (19; `test_overview_hero.py` updated: BEHIND now throttles).
+
+## 96. Leak soak on the Mac, with a real event loop (2026-12-14)
+
+`tools/mac_bench.py`'s child runs `app.exec()` (the app's own loop; commands arrive through a QSocketNotifier), so Qt's
+deferred deletes run as in real use (§94). Each cycle: all 10 pages in turn (0.8 s each), back to Overview, then one of
+minimise 9 s (long enough for the 3D release to fire, set to 6 s for the test) / minimise 2 s / another app in front 3 s,
+then sampling after 4 s in front. 8–10 minutes, 27–34 cycles, about 10 3D releases and restores per run.
+- **No loss:** 121–151 k reports in each run, **0 dropped**.
+- **Memory:** `RSS` jumps around (macOS compresses idle pages: one run stepped 883 → 601 MB by itself, so RSS is not a
+  leak gauge here). With `footprint` (`phys_footprint`, compressed pages included) over 8 min: thirds **908 / 936 / 931 MB**:
+  the first minutes warm up, then flat (±50 MB cycle to cycle; 5.6 MB/min fitted slope across the run is the warm-up).
+  Threads 65–73 throughout, still two processes after every restore: no renderer left behind by a release.
+- **Discard/restore cycles:** with the release off, the same loop sat flat at ~590 MB RSS; with it on the tree swings
+  between ~430 MB (released) and ~950 MB (back), without growing from cycle to cycle.
+- Caveats: simulator, not a controller; 10 min is short: a multi-hour run would settle whether the 3D reload leaves
+  anything behind. One caution for whoever reruns it: the bench `page` command takes names with spaces (the first soak
+  hung on "Sound & light").
+
+## 97. Stray windows, the theme-switch sound, and the PS to Xbox page (2026-12-14)
 
 **Stray windows (owner: "for a split second multiple small windows open" on History and pop-ups).**
 - A window spy on the real app (an app-wide event filter logging every top-level Show, with the code that caused
@@ -4405,3 +4483,11 @@ of Xbox to test if all Xbox features are working").**
   - The FAQ's "(⌘ on a Mac)" is now "Cmd".
   - "Ctrl+1 to Ctrl+9 … Overview to Help" is now "in the order of the page list", since the new page shifts them.
   - The games-check tip says "PS to Xbox page" instead of "(Settings)".
+**Round 2 (after the owner's review).**
+- The page follows Settings: headings, row padding, group gaps and vertical centring.
+- Hiding is **opt-in**: `notice.HIDE_DEFAULT` and the settings default are both off, and turning it on asks first.
+- The notice's anti-cheat point is "your own choice", and `NOTICE_VERSION` is 3.
+- Researched: Epic and the EA app have no Steam Input equivalent, so their Xbox-only games need the translator.
+- The owner confirmed the theme switch freezes the whole app (sound and animations), which matches the
+  240–280 ms restyle above. Handed to the Mac agent: owner_ui_notes_2026-12-14.md, item 11.
+- Remaining UI and wording work on the page also went to the Mac agent (items 9–12 of the same file).

@@ -127,6 +127,7 @@ class AmbientStage(QWidget):
 
         self._level = activity().level
         activity().changed.connect(self._on_level)
+        activity().park_while_away(self._watch)  # the presence poll has nobody to find while AWAY (§95)
 
     def _on_level(self, level: str) -> None:
         """§44: full rate in front, a slow drift behind other apps, nothing at all when nobody can see it."""

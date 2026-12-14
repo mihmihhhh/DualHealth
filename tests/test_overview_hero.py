@@ -349,6 +349,8 @@ def test_the_hidden_view_is_paused_when_nobody_looks(driver):
     v.show()
     win = d.window
     win._on_activity("behind")
-    assert ("set_paused", (True,), {}) in v.calls, "another app in front: the 3D view stops drawing"
+    assert ("set_activity", ("behind",), {}) in v.calls, "another app in front: the 3D view slows down (§95)"
+    win._on_activity("away")
+    assert ("set_activity", ("away",), {}) in v.calls, "nobody can see it: the 3D view stops and may be released"
     win._on_activity("front")
-    assert ("set_paused", (False,), {}) in v.calls
+    assert ("set_activity", ("front",), {}) in v.calls

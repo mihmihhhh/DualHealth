@@ -492,9 +492,11 @@ class MainWindow(QMainWindow):
         from .activity import FRONT
 
         self.sound.set_active(level == FRONT)
-        # nobody is looking at the 3D view (another app in front, minimised, covered): it draws nothing, gets no pushes
+        # §95: the 3D view follows too: a lower frame cap behind another app; nothing drawn or pushed when away
         view = getattr(getattr(self, "hero", None), "view", None)
-        if view is not None and view.isVisible():
+        if view is not None and hasattr(view, "set_activity"):
+            view.set_activity(level)
+        elif view is not None and view.isVisible():
             view.set_paused(level != FRONT)
 
     def _hide_chrome(self) -> None:

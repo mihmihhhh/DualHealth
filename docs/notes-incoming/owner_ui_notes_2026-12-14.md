@@ -40,7 +40,7 @@ in the dropdown). Pull before translating Settings strings, to avoid conflicts.
 
 **Done on Windows since:** the PS to Xbox page (ui/pages/xbox.py, widgets/xbox_pad.py; Settings has no Xbox row now,
 and its Windows-only spacing is gone); Ctrl+1–9 still end at Help (the new page takes no number); the Sounds row and
-FAQ no longer show "⌘" on Windows (a box there); test_intro compares paths with as_posix(). Notes §95.
+FAQ no longer show "⌘" on Windows (a box there); test_intro compares paths with as_posix(). Notes §97.
 
 ---
 
