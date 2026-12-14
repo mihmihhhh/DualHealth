@@ -58,7 +58,7 @@ class WelcomeSheet(QWidget):
 
         row = QHBoxLayout()
         row.addStretch(1)
-        row.addWidget(col_w, 1)
+        row.addWidget(col_w, 100)  # the column takes the width up to its maximum (a bare 1 gave it a third)
         row.addStretch(1)
         outer.addLayout(row)
         outer.addStretch(3)

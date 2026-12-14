@@ -198,20 +198,60 @@ def test_tracking_off_is_said_once_by_the_switch(driver):
         page.track_status.text()
 
 
-def test_the_two_columns_end_at_about_the_same_height(driver):
+def _windows_settings(monkeypatch):
+    """Settings built as on Windows: only the page module sees win32, so the Xbox translator row exists (§87) without
+    the rest of the app taking its Windows paths on a Mac."""
+    import types
+
+    from dualsense_health.ui.pages import settings_page
+
+    monkeypatch.setattr(settings_page, "sys", types.SimpleNamespace(platform="win32"))
+
+
+@pytest.mark.parametrize("windows", [False, True], ids=["mac", "windows-with-xbox-row"])
+def test_the_two_columns_end_at_about_the_same_height(driver, monkeypatch, windows):
+    if windows:
+        _windows_settings(monkeypatch)
     d = driver()
     page = d.page("Settings")
     d.pump(0.5)
+    assert (page.xbox is not None) is windows  # the Windows run really measures the page with the row in it
     lays = [page.wrap.layout().itemAt(i).layout() for i in range(page.wrap.layout().count())]
     bottoms = []
-    # the Windows-only Xbox translator row (§87) adds 48 px to the left column; the shared layout is what's measured
-    # here, and the Mac UI session places that row for good (notes-incoming §6)
-    skip = getattr(page, "xbox_row", None)
     for lay in lays:
         if lay is None:
             continue
         bottoms.append(max(lay.itemAt(k).widget().mapTo(page.wrap, lay.itemAt(k).widget().rect().bottomLeft()).y()
-                           for k in range(lay.count())
-                           if lay.itemAt(k).widget() is not None and lay.itemAt(k).widget() is not skip))
+                           for k in range(lay.count()) if lay.itemAt(k).widget() is not None))
     # 60, not 30: the Light cues row joined the left column, which cannot be evened out row by row
     assert len(bottoms) == 2 and abs(bottoms[0] - bottoms[1]) <= 60, bottoms
+
+
+def test_settings_with_the_xbox_row_fits_1280_by_820_without_scrolling(driver, monkeypatch):
+    """§87: the Windows-only row must not make Settings scroll at 1280 × 820, off or on (its live line is one or two
+    lines instead of the explanation)."""
+    import types
+
+    from PySide6.QtWidgets import QScrollArea
+
+    from dualsense_health.translator import notice
+
+    _windows_settings(monkeypatch)
+    d = driver()
+    page = d.page("Settings")
+    d.pump(0.5)
+    area = page
+    while area is not None and not isinstance(area, QScrollArea):
+        area = area.parentWidget()
+    states = (
+        (False, ("ready", notice.READY), ("off", notice.HIDE_OFF)),
+        (True, ("running", notice.RUNNING + " (player 1)."), ("hidden", notice.HIDE_ON)),
+        (False, ("no_driver", notice.NO_DRIVER), ("off", "")),
+    )
+    for running, status, hide in states:
+        fake = types.SimpleNamespace(engine=types.SimpleNamespace(running=running), status=lambda s=status: s,
+                                     hide_status=lambda h=hide: h)  # the page's view of the translator only
+        monkeypatch.setattr(page, "_translator", lambda fake=fake: fake)
+        page._refresh_xbox()
+        d.pump(0.3)
+        assert area.verticalScrollBar().maximum() == 0, (status[0], area.verticalScrollBar().maximum())
