@@ -20,9 +20,9 @@ POINTS = (
     ("You choose what to install",
      "DualHealth never installs drivers. The list below shows what's already on this PC and where to get the "
      "rest, from the makers' own pages."),
-    ("Not for games with anti-cheat",
-     "Online games with strict anti-cheat (many shooters) may block a virtual controller or flag your account. "
-     "Switch it off before playing them."),
+    ("Not tested with anti-cheat",
+     "Not tested yet. Online games with strict anti-cheat may block a virtual controller or flag your "
+     "account. Switch it off before playing them."),
     ("One controller, not two",
      "With HidHide, games see only the Xbox controller while this is on (Xbox prompts, no adaptive triggers). "
      "The DualSense comes back when you switch off or close DualHealth. Without HidHide, some games see both."),

@@ -81,8 +81,9 @@ QA = (
      by_system("Windows only. Mac games already understand the DualSense, so there is nothing to switch on here.",
                "Some games only understand Xbox controllers. Settings ▸ Xbox translator makes them see your DualSense "
                "as one. It is off until you switch it on.\n\n"
-               "The risks: games with strict anti-cheat may block a virtual controller or flag your account, so switch "
-               "it off before playing them. Without HidHide, some games see two controllers.\n\n"
+               "The risks: it hasn't been tested with anti-cheat games yet. Games with strict anti-cheat may block a "
+               "virtual controller or flag your account, so switch it off before playing them. Without HidHide, "
+               "some games see two controllers.\n\n"
                "What it needs: the ViGEmBus driver (required) and HidHide (optional), which you install yourself from "
                "their makers' pages. DualHealth installs nothing: it only shows what is already on this PC and where "
                "to get the rest.\n\n"

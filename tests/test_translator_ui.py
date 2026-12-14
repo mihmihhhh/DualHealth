@@ -242,7 +242,7 @@ def test_the_anti_cheat_point_is_the_one_with_the_amber_edge(drv):
     d, _ = drv
     warned = [p.warn for p in d.window.translator_sheet.panels]
     titles = [t for t, _x in notice.POINTS]
-    assert [t for t, w in zip(titles, warned, strict=True) if w] == ["Not for games with anti-cheat"]
+    assert [t for t, w in zip(titles, warned, strict=True) if w] == ["Not tested with anti-cheat"]
 
 
 def test_the_needs_list_marks_what_is_installed_and_what_is_not(drv):
