@@ -15,10 +15,15 @@ import bench  # noqa: E402
 CWS = ["white", "midnight_black", "cosmic_red", "volcanic_red", "cobalt_blue", "starlight_blue", "nova_pink",
        "galactic_purple", "sterling_silver", "anniversary_30th"]
 # proto preset names for the master presets
-PROTO_PRESET = {"front": "front", "right_grip": "right_grip"}
-CAMS = {  # master-frame close-ups: pos, target (metres)
+PROTO_PRESET = {"front": "front", "right_grip": "right_grip", "back": "back", "top": "top", "left_grip": "left_grip", "sticks": "sticks"}
+UPRIGHT = [0, 0, -1]  # the master's up on screen for upright views (trigger edge at the top)
+CAMS = {  # master-frame close-ups: pos, target (metres), all UPRIGHT
     "lightbar": ([0.0, 0.10, -0.10], [0.0, 0.0, -0.05]),
     "pads": ([0.075, 0.115, -0.02], [0.03, 0.0, -0.02]),
+    "lb_top": ([-0.012, 0.075, -0.015], [-0.012, 0.018, -0.048]),   # the strip's top end + corner, seen from the face side
+    "lb_bottom": ([-0.06, 0.065, 0.025], [-0.028, 0.022, -0.024]),  # the strip's bottom end (PS-logo end of the side leg)
+    "lb_side": ([-0.11, 0.03, -0.035], [-0.03, 0.02, -0.035]),    # low side-on view of the side leg (the glow must not show through the shell)
+    "shell": ([0.1, 0.085, 0.02], [0.045, 0.01, -0.03]),            # shell close-up (right grip)
 }
 
 
@@ -26,7 +31,7 @@ def proto_cam(pos, tgt):  # the master's `camera` command has world-up = the fac
     p = [pos[0] * 100, -pos[2] * 100, pos[1] * 100]
     t = [tgt[0] * 100, -tgt[2] * 100, tgt[1] * 100]
     p = [t[i] + (p[i] - t[i]) * 1.45 for i in range(3)]   # the page frames the model ~1.45x further away than the camera pose says (front: 0.33 m = 48 cm)
-    return "look " + " ".join(f"{x:.4f}" for x in p + t + [0, 0, 1])
+    return "look " + " ".join(f"{x:.4f}" for x in p + t + [UPRIGHT[0], -UPRIGHT[2], UPRIGHT[1]])
 
 
 def main() -> None:
@@ -51,6 +56,9 @@ def main() -> None:
         if what in ("all", "cams"):
             for nm in CAMS:
                 jobs += [(f"{nm}", os.environ.get("FID_CAM_CW", "cosmic_red"), nm)]
+        extra_jobs = os.environ.get("FID_JOBS")  # name:colourway:pose;name:colourway:pose
+        if extra_jobs:
+            jobs = [tuple(x.split(":")) for x in extra_jobs.split(";") if x]
         only = os.environ.get("FID_ONLY")
         if only:
             jobs = [j for j in jobs if j[0] in only.split(",")]
@@ -64,7 +72,7 @@ def main() -> None:
                 pos, tgt = CAMS[pose]
                 if kind == "app":
                     import json
-                    send("run camera " + json.dumps({"pos": pos, "target": tgt}), 1.5)
+                    send("run camera " + json.dumps({"pos": pos, "target": tgt, "up": UPRIGHT}), 1.5)
                 else:
                     send(proto_cam(pos, tgt), 1.0)
             else:

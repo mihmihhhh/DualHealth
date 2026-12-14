@@ -18,14 +18,16 @@ Item {
     property real exposure: 1.05         // renderer.toneMappingExposure (dark theme)
     property string tonemap: "neutral"   // neutral (Khronos PBR Neutral, custom Effect) | linear | bloom (ExtendedSceneEnvironment glow + linear)
     property bool glowOn: true           // additive halo shells (lightbar glow meshes)
-    property real haloGain: 1.0
+    property real haloGain: 1.6
     property real lbStrength: 1.25       // LIGHT_STRENGTH.lightbar
-    property vector3d lbColor: Qt.vector3d(0.06, 0.18, 1.0)   // linear, peak channel 1 (the GLB's blue)
+    property vector3d lbColor: Qt.vector3d(0.0, 0.0, 1.0)     // linear, peak channel 1: the app's default lightbar [0,0,255] (state.py DEFAULT_LIGHTBAR), not the GLB's blue (0.06, 0.18, 1)
     property real bloomStrength: 0.9
     property real bloomThreshold: 1.0
     property real glassBoost: 2.0
-    property real ccBoost: 1.0           // clearcoat boost on the metallic-coat shells (Qt's coat reads weaker than three.js's; audited exception)
-    property real metalFill: 0.6         // energy-compensation emissive for metallic coats (Qt has no multiple-scattering specular, three.js does)
+    property real metalRoughMul: 0.45   // roughness scale on the metallic-coat shells (Qt rough-metal lobe vs three.js: tuning)
+    property real ccBoost: 0.4           // clearcoat scale on the metallic-coat shells (Qt's coat reads whiter/dominant: tuned against the master; audited exception)
+    property real metalComp: 2.0         // multi-scatter energy compensation gain on metallic coats (0 = off)
+    property real metalFill: 0.25        // small tinted emissive on NEUTRAL metals only (x (1 - saturation)): satin silver has no colour to compensate and reads dark otherwise; coloured metals get none
     property real lightIntensity: 1.0
     property int msaa: 4                 // 0 / 2 / 4 / 8
     property real probeExp: 1.0
@@ -172,6 +174,7 @@ Item {
         Effect {
             id: neutralFx
             property real exposure: root.exposure
+            property vector3d haloColor: root.lbColor
             passes: Pass { shaders: Shader { stage: Shader.Fragment; shader: "shaders/neutral.frag" } }
         }
 
@@ -190,7 +193,7 @@ Item {
         // key light: upper left, soft shadow onto the floor plane behind the controller
         DirectionalLight {
             id: key
-            brightness: root.keyBright * root.lightIntensity
+            brightness: root.keyBright * root.lightIntensity * root.keyOn
             color: "#fffcf8"
             castsShadow: root.shadowOn
             shadowMapQuality: Light.ShadowMapQualityHigh
@@ -211,7 +214,7 @@ Item {
         }
         // cool rim from behind, opposite the reflected room's key (studio.js _lights)
         DirectionalLight {
-            brightness: root.rimBright
+            brightness: root.rimBright * root.keyOn
             color: "#dde6f6"
             property vector3d toLight: {
                 var a = (root.lightAz + 162 + 180) * Math.PI / 180, e = 22 * Math.PI / 180
@@ -259,6 +262,17 @@ Item {
                 }
             }
         }
+        // the lightbar halo: the slot's own surfaces near the strip, drawn a second time with the line-light shader (gen_lbhalo.py)
+        Node {
+            id: patchRoot
+            scale: Qt.vector3d(100, 100, 100)
+            eulerRotation: Qt.vector3d(90, 0, 0)
+            RuntimeLoader {
+                id: patchLoader
+                source: Qt.resolvedUrl("halo_patches.glb")
+                onStatusChanged: if (status === RuntimeLoader.Success) Qt.callLater(root.finishPatches)
+            }
+        }
     }
 
     // ---------------------------------------------------------------------------------- colourways
@@ -288,12 +302,31 @@ Item {
     readonly property var capGroups: ["face_caps", "dpad_caps"]
     property var slots: []        // {model, index, group, matName, node, orig}
     property var halos: []        // glow shells (lightbar_*_glow) with their additive material
+    property var patchModels: []  // halo_patches.glb models (the surface halo)
+    property var lbHaloMat: null
+    property real lbLevel: 1.0    // 0 = light bar off (leak audit: on/off diff); scales emissive + halo
+    property bool leakControl: false   // leak-audit positive control: deliberately lets the light bar level bleed into the touchpad emissive
+    property real keyOn: 1.0      // 0 = key + rim directional lights off (leak audit)
+    property real haloK: 0.4      // GLOW_GAIN.lightbar
+    Texture { id: lbFadeTex; source: "lb_fade.png"; generateMipmaps: false; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
+    Texture { id: lbDimTex; source: "lb_dim.png"; generateMipmaps: false; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
+    property var lbHaloComp: Qt.createComponent("LbHaloMaterial.qml")
     property var lightbarMats: []
 
     function lin(hex) {
         var c = Qt.color(hex)
         function f(x) { return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4) }
         return Qt.vector3d(f(c.r), f(c.g), f(c.b))
+    }
+
+    // Qt's rough-metal lobe reads dimmer/more diffuse than three.js's: coloured metals get a lower roughness (metalRoughMul at full saturation),
+    // neutral metals (sterling silver) keep theirs (a lower one turns satin silver into chrome)
+    function satOf(l) { var mx = Math.max(l.x, l.y, l.z), mn = Math.min(l.x, l.y, l.z); return mx > 0 ? (mx - mn) / mx : 0 }
+    function metalRoughOf(r, l) { return Math.min(1, r * (1 - (1 - metalRoughMul) * satOf(l))) }
+    function msBoost(c, m) { return Math.min(1, c * (1 + metalComp * (0.04 + (c - 0.04) * m))) }
+    function srgbOf(v) {
+        function f(x) { return x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055 }
+        return Qt.rgba(f(v.x), f(v.y), f(v.z), 1)
     }
 
     function walk(n, ancestors, out) {
@@ -332,6 +365,7 @@ Item {
                 dump.push(nodeName + ":" + matName + "->" + grp)
             }
         }
+        for (var pm = 0; pm < models.length; pm++) models[pm].node.pickable = true
         slots = slotList
         infoText = "models=" + models.length + " slots=" + slotList.length + " :: " + dump.join(" | ")
         info(infoText)
@@ -389,6 +423,7 @@ Item {
             var mat = ownMats[key]
             if (!mat) { mat = cloneMaterial(s.orig); ownMats[key] = mat }
             setSlotMaterial(s, mat)
+
             // every key is (re)set on every apply: null / missing = the model's own value, so no state leaks between colourways
             mat.baseColor = spec.color ? spec.color : s.orig.baseColor
             if (spec.texture === "none") mat.baseColorMap = null
@@ -403,10 +438,24 @@ Item {
             if (present(spec.opacity) && spec.opacity < 1) { mat.alphaMode = PrincipledMaterial.Blend; mat.opacity = spec.opacity }
             else { mat.alphaMode = s.orig.alphaMode; mat.opacity = s.orig.opacity }
             mat.emissiveFactor = s.orig.emissiveFactor
-            if (s.group === "lightbar_diffuser") lightbarMats.indexOf(mat) < 0 && lightbarMats.push(mat)
+            // the printed back label is an alpha-masked decal in the master (alphaTest 0.5). A cloned Qt material with alphaMode Mask does not
+            // discard (it drew the whole quad as a dark rectangle); alpha-BLEND of the same RGBA texture gives the print with smooth edges.
+            if (s.group === "back_label") mat.alphaMode = PrincipledMaterial.Blend
+            if (s.group === "lightbar_diffuser") {
+                // the master's analytic fade (lights.js dsFade: smooth onset at the top, full along the leg, zero-slope tail to 0 before the end),
+                // baked as a LUT along u; the diffuse dims where the strip is lit (STRIP_DIM) so it reads as light, not grey plastic
+                mat.emissiveMap = lbFadeTex
+                mat.baseColorMap = lbDimTex
+                lightbarMats.indexOf(mat) < 0 && lightbarMats.push(mat)
+            }
             else if (mat.metalness > 0.3 && mat.metalness < 0.99) {   // metallic coat colourways (cobalt 0.7, volcanic 0.7, sterling 0.6)
-                var l = lin(mat.baseColor), k = metalFill * mat.metalness
-                mat.emissiveFactor = Qt.vector3d(l.x * k, l.y * k, l.z * k)
+                // multiple-scattering energy compensation (three.js has it, Qt's specular does not: its rough metals read 15-25 % dark and flat).
+                // Per channel, MULTIPLICATIVE on the colour so it scales the coloured specular and the diffuse together and never lifts the
+                // shadows (the old flat emissive fill did, which washed the colours into "glossy plastic"): kms = 1 + comp * F0, F0 = mix(0.04, c, metalness)
+                var l = lin(mat.baseColor), m = mat.metalness
+                mat.roughness = metalRoughOf(mat.roughness, l)
+                mat.baseColor = srgbOf(Qt.vector3d(msBoost(l.x, m), msBoost(l.y, m), msBoost(l.z, m)))
+                if (metalFill > 0) { var k = metalFill * m * (1 - satOf(l)); mat.emissiveFactor = Qt.vector3d(l.x * k, l.y * k, l.z * k) }
             }
         }
         applyLightbar()
@@ -457,31 +506,59 @@ Item {
     // light bar: the importer drops KHR_materials_emissive_strength (3 on the shipped lightbar): restore the master's
     // LIGHT_STRENGTH.lightbar (peak channel ~1.25 after Neutral), and drive the halo shells (additive) from the same colour
     function applyLightbar() {
-        var ef = Qt.vector3d(lbColor.x * lbStrength, lbColor.y * lbStrength, lbColor.z * lbStrength)
+        var ef = Qt.vector3d(lbColor.x * lbStrength * lbLevel, lbColor.y * lbStrength * lbLevel, lbColor.z * lbStrength * lbLevel)
         for (var i = 0; i < slots.length; i++) {
             var s = slots[i]
             var cur = s.model.materials[s.index]
             if (s.group === "lightbar_diffuser") cur.emissiveFactor = ef
+            else if (leakControl && s.group === "touchpad") cur.emissiveFactor = Qt.vector3d(ef.x * 0.3, ef.y * 0.3, ef.z * 0.3)
             else if (s.node === "lightbar_left_glow" || s.node === "lightbar_right_glow") {
-                var key = "halo|" + s.node
-                var h = ownMats[key]
-                if (!h) {
-                    h = haloComp.createObject(root)
-                    h.haloLut.texture = Qt.createQmlObject('import QtQuick3D; Texture { generateMipmaps: false; flipV: false; source: "' +
-                        Qt.resolvedUrl(s.node === "lightbar_left_glow" ? "halo_left.png" : "halo_right.png") + '" }', root, "haloLut")
-                    ownMats[key] = h
-                }
-                h.glowColor = lbColor
-                h.gain = haloGain
-                setSlotMaterial(s, h)
-                s.model.visible = glowOn
+                // the v2-v5 floating shells are retired (their quads clipped through the shell and showed their edges): zero scale, not
+                // visible=false (a hidden model inside a RuntimeLoader subtree made the idle CPU jump in the first report)
+                s.model.scale = Qt.vector3d(0, 0, 0)
             }
+        }
+        applyPatches()
+    }
+    function finishPatches() {
+        var models = []
+        walk(patchLoader, [], models)
+        patchModels = models.map(function (m) { return m.node })
+        applyPatches()
+    }
+    function applyPatches() {
+        if (patchModels.length === 0) return
+        if (!lbHaloMat) lbHaloMat = lbHaloComp.createObject(root)
+        lbHaloMat.gain = haloK * haloGain * lbLevel
+        for (var i = 0; i < patchModels.length; i++) {
+            var m = patchModels[i]
+            m.castsShadows = false
+            m.receivesShadows = false
+            m.materials = [lbHaloMat]
+            m.visible = glowOn
+            m.pickable = false
         }
     }
     onGlowOnChanged: applyLightbar()
     onHaloGainChanged: applyLightbar()
     onLbStrengthChanged: applyLightbar()
+    onLbLevelChanged: applyLightbar()
+    onLeakControlChanged: applyLightbar()
 
+
+    // ---------------------------------------------------------------------------------- leak audit (leak.py)
+    signal leakDone(string json)
+    // pts = [[x, y], ...] in view pixels: the frontmost pickable model, its scene position (cm), normal and distance at each
+    function leakPick(pts) {
+        var out = []
+        for (var i = 0; i < pts.length; i++) {
+            var r = view.pick(pts[i][0], pts[i][1])
+            if (!r || !r.objectHit) { out.push({hit: false}); continue }
+            var p = r.scenePosition, n = r.sceneNormal
+            out.push({hit: true, node: r.objectHit.objectName || "", p: [p.x, p.y, p.z], n: n ? [n.x, n.y, n.z] : null, d: r.distance})
+        }
+        leakDone(JSON.stringify(out))
+    }
 
     // ---------------------------------------------------------------------------------- completeness audit (audit.py)
     signal auditDone(string json)
@@ -489,6 +566,7 @@ Item {
     function colEq(c, hex) { var q = Qt.color(hex); return near(c.r, q.r) && near(c.g, q.g) && near(c.b, q.b) }
     function vecEq(v, hex) { var l = lin(hex); return near(v.x, l.x, 0.004) && near(v.y, l.y, 0.004) && near(v.z, l.z, 0.004) }
     function matKind(m) { return m.capAlpha !== undefined ? "glass" : m.logo0 !== undefined ? "logo" : m.inkOn !== undefined ? "ink" : "pbr" }
+    function isMetalCoat(m, s) { return m.metalness > 0.3 && m.metalness < 0.99 && s.group !== "lightbar_diffuser" }
     function present(v) { return v !== null && v !== undefined }
 
     // null = applied; a string = why not
@@ -497,19 +575,23 @@ Item {
         if (m === o) return "slot still holds the glTF material"
         switch (k) {
         case "color":
-            if (kind === "pbr") return colEq(m.baseColor, v) ? null : "baseColor " + m.baseColor + " != " + v
+            if (kind === "pbr") {
+                var wantC = v
+                if (isMetalCoat(m, s)) { var lv = lin(v); wantC = srgbOf(Qt.vector3d(msBoost(lv.x, m.metalness), msBoost(lv.y, m.metalness), msBoost(lv.z, m.metalness))) }   // energy compensation
+                return colEq(m.baseColor, wantC) ? null : "baseColor " + m.baseColor + " != " + wantC
+            }
             var cv = kind === "glass" ? m.capColor : m.bodyColor
             return vecEq(cv, v) ? null : "colour " + cv + " != lin(" + v + ")"
         case "texture":
             if (kind === "pbr") {
-                if (v === "none") return m.baseColorMap === null ? null : "map not dropped"
+                if (v === "none") return s.group === "lightbar_diffuser" ? (m.baseColorMap === lbDimTex ? null : "strip dim LUT not bound") : (m.baseColorMap === null ? null : "map not dropped")
                 if (v === "model") return m.baseColorMap === o.baseColorMap ? null : "map not the model's"
                 return (m.baseColorMap && String(m.baseColorMap.source).indexOf(v) >= 0) ? null : "overlay " + v + " not bound"
             }
             if (kind === "glass") return v === "none" ? null : "glass cap cannot take a map"
             return v === "model" ? null : "custom material cannot drop/replace the atlas"
         case "roughness":
-            if (kind === "pbr") return near(m.roughness, present(v) ? Math.min(1, v) : o.roughness) ? null : "roughness " + m.roughness
+            if (kind === "pbr") return near(m.roughness, present(v) ? (isMetalCoat(m, s) ? metalRoughOf(Math.min(1, v), lin(spec.color || "#FFFFFF")) : Math.min(1, v)) : o.roughness) ? null : "roughness " + m.roughness
             if (kind === "logo") return !present(v) ? null : "logo roughness is fixed"
             return near(m.rough, present(v) ? v : o.roughness !== undefined ? o.roughness : m.rough) ? null : "rough " + m.rough
         case "metalness":
@@ -585,6 +667,9 @@ Item {
             if (!near(em.z, lbColor.z * lbStrength, 0.01)) eb = "emissive " + em
         }
         rec("lightbar_diffuser", "emissive(runtime)", eb ? "FAIL" : "ok", eb || "")
+        var hb = patchModels.length === 0 ? "no halo patch models loaded" : null
+        for (var hp = 0; hp < patchModels.length && !hb; hp++) if (patchModels[hp].materials[0] !== lbHaloMat) hb = "patch without the halo material"
+        rec("lightbar_diffuser", "halo_patches(runtime)", hb ? "FAIL" : "ok", hb || "")
         return res
     }
 

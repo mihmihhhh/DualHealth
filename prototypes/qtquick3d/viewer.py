@@ -112,6 +112,7 @@ def main() -> None:
         print("QML failed:", [e.toString() for e in view_obj.errors()])
         sys.exit(2)
     root.info.connect(log)
+    root.leakDone.connect(lambda j: open(os.path.join(WORK, "leak_out.json"), "w").write(j))
     root.auditDone.connect(lambda j: open(os.path.join(WORK, "audit.json"), "w").write(j))
     st["t_loaded"] = None
 
@@ -247,6 +248,8 @@ def main() -> None:
                 call("setPreset", c[8:], True)
             elif c.startswith("cw "):
                 call("applyColourway", c[3:])
+            elif c.startswith("leakpick "):
+                call("leakPick", json.load(open(c[9:])))
             elif c == "audit":
                 call("audit")
             elif c.startswith("cam "):  # cam yaw pitch dist fx fy fz  (exact pose, degrees / cm)
