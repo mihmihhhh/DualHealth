@@ -3,6 +3,8 @@ name = "dualsense-health"
 version = "0.1.0"
 description = "DualSense controller health, diagnostics and live 3D view (Windows + macOS)"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     "hidapi>=0.16.0",
     "numpy>=2.5.5",
