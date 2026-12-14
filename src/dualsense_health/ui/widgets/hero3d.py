@@ -823,7 +823,7 @@ class ControllerHero(QWidget):
         settings.save("light_hint_seen", True)
         key = "Option" if sys.platform == "darwin" else "Alt"
         self._hint.show(tr("Tap the sun to change the light.\nOr hold {key} and drag.", key=key),
-                        self.window(), self._light_anchor(), HINT_SECONDS)
+                        self.window(), self._light_anchor(), HINT_SECONDS, owner=c)
 
     def _place_controls(self) -> None:
         c, stage = self.controls, self._stage()
@@ -1106,7 +1106,7 @@ class ControllerHero(QWidget):
             self.controls.set_editing(on)
             if on and self.controls.isVisible():
                 self._hint.show(tr("Drag on the controller to move the light.\nPress Esc when you are done."),
-                                self.window(), self._light_anchor())
+                                self.window(), self._light_anchor(), owner=self.controls)
             else:
                 self._hint.hide()
 
