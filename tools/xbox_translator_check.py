@@ -59,6 +59,14 @@ def read_xinput(index: int) -> xusb.XusbReport | None:
     return xusb.XusbReport(g.wButtons, g.bLeftTrigger, g.bRightTrigger, g.sThumbLX, g.sThumbLY, g.sThumbRX, g.sThumbRY)
 
 
+WHITE, BLUE, GREEN = (255, 255, 255), (0, 70, 255), (0, 255, 60)  # light-bar cues: hands off / your turn / rumble
+
+
+def cue(ds, send_lock, colour) -> None:
+    with send_lock:
+        ds.send(ds.output.with_(lightbar=colour))
+
+
 def connected_slots() -> set[int]:
     return {i for i in range(4) if read_xinput(i) is not None}
 
@@ -107,6 +115,7 @@ def main() -> int:
         th.start()
 
         # 1. hands off
+        cue(ds, send_lock, WHITE)
         time.sleep(3)
         x = read_xinput(slot)
         log(f"hands off: XInput {x}")
@@ -116,6 +125,7 @@ def main() -> int:
 
         # 2. your turn: compare XInput with the mapping of what the DualSense sent
         log(f"YOUR TURN ({seconds} s): every button except PS, both sticks round the edge, both triggers")
+        cue(ds, send_lock, BLUE)
         seen = 0
         lx = [0, 0]
         ly = [0, 0]
@@ -149,6 +159,7 @@ def main() -> int:
 
         # 3. rumble from the "game"
         if rumble_test:
+            cue(ds, send_lock, GREEN)
             for name, vib in (("big motor", VIBRATION(65535, 0)), ("small motor", VIBRATION(0, 65535))):
                 log(f"RUMBLE: the game asks for the {name}")
                 xinput.XInputSetState(slot, ctypes.byref(vib))
@@ -162,7 +173,7 @@ def main() -> int:
     finally:
         tr.stop()
         try:
-            ds.send(ds.output.with_(rumble_left=0, rumble_right=0))
+            ds.send(ds.output.with_(rumble_left=0, rumble_right=0, lightbar=None))  # lights back to normal
         finally:
             ds.close()
             lease.app_releases()
