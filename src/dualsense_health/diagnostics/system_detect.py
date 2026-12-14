@@ -182,8 +182,13 @@ def check_hid() -> tuple[Layer, str | None]:
     d = devs[0]
     bus = d.get("bus_type")
     transport = "bluetooth" if bus == 2 else "usb" if bus == 1 else None
-    if transport is None:  # older hidapi without bus_type: Bluetooth paths/interfaces look different
-        transport = "bluetooth" if d.get("interface_number", 0) == -1 else "usb"
+    if transport is None:  # unknown bus (Windows, right after a Bluetooth connect) or an older hidapi
+        from ..device import BT_PATH_MARKS
+
+        path = d.get("path") or b""
+        path = path.lower() if isinstance(path, bytes) else str(path).lower().encode()
+        bt = d.get("interface_number", 0) == -1 or any(m in path for m in BT_PATH_MARKS)
+        transport = "bluetooth" if bt else "usb"
     name = DUALSENSE_PIDS[d["product_id"]]
     return Layer("hid", "good", f"Input device: {name}",
                  f"Set up by the system as a game controller ({'Bluetooth' if transport == 'bluetooth' else 'USB'})."

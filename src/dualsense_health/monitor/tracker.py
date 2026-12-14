@@ -15,7 +15,7 @@ import time
 
 import hid
 
-from ..device import share_with_games
+from ..device import share_with_games, transport_of
 from ..health.recorder import HealthRecorder
 from ..protocol.constants import (
     FEATURE_CALIBRATION,
@@ -26,6 +26,7 @@ from ..protocol.constants import (
     INPUT_USB,
     SONY_VID,
     SUPPORTED_PIDS,
+    Transport,
 )
 from ..protocol.feature import parse_mac
 from ..storage.history import HistoryStore
@@ -87,7 +88,7 @@ class Tracker:
                         pass
                     return False
                 self.cid = cid
-                if info.get("bus_type") == 2:
+                if transport_of(info) is Transport.BLUETOOTH:  # bus type, else the path: Windows can say "unknown"
                     # Bluetooth: until something reads feature 0x05 the controller sends the short 0x01 report,
                     # which carries no sticks/motion/battery: with the app closed, nothing would ever be recorded
                     try:

@@ -28,7 +28,23 @@ from .protocol.feature import FirmwareInfo, MotionCalibration, parse_calibration
 from .protocol.input_report import ControllerState, ReportError, parse_input_report
 from .protocol.output_report import PATH_HEADPHONES, OutputState, build_output_report
 
+HIDAPI_BUS_USB = 1
 HIDAPI_BUS_BLUETOOTH = 2
+# Bluetooth HID service IDs in a device path (Windows: classic 0x1124, Bluetooth LE 0x1812). Used when hidapi says the
+# bus is unknown (0), which Windows can answer right after a Bluetooth controller connects (§83).
+BT_PATH_MARKS = (b"00001124-0000-1000-8000-00805f9b34fb", b"00001812-0000-1000-8000-00805f9b34fb")
+
+
+def transport_of(info: dict) -> Transport:
+    """USB or Bluetooth for one hid.enumerate entry. The bus type when hidapi knows it, else the path."""
+    bus = info.get("bus_type", HIDAPI_BUS_USB)
+    if bus == HIDAPI_BUS_BLUETOOTH:
+        return Transport.BLUETOOTH
+    if bus == HIDAPI_BUS_USB:
+        return Transport.USB
+    path = info.get("path") or b""
+    path = path.lower() if isinstance(path, bytes) else str(path).lower().encode()
+    return Transport.BLUETOOTH if any(m in path for m in BT_PATH_MARKS) else Transport.USB
 
 
 class DeviceError(RuntimeError):
@@ -65,13 +81,12 @@ def discover() -> list[DeviceInfo]:
         # Keep only the gamepad collection (usage page 1 / usage 5) when the OS reports it.
         if info.get("usage_page") not in (0, 1) or info.get("usage") not in (0, 5):
             continue
-        bus = info.get("bus_type", 1)
         found.append(
             DeviceInfo(
                 path=info["path"],
                 product_id=pid,
                 model=SUPPORTED_PIDS[pid],
-                transport=Transport.BLUETOOTH if bus == HIDAPI_BUS_BLUETOOTH else Transport.USB,
+                transport=transport_of(info),
                 product_string=info.get("product_string") or "",
             )
         )
