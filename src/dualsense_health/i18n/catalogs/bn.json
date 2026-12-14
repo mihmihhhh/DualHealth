@@ -268,7 +268,7 @@
  "Delete everything?": "সব মুছবেন?",
  "Delete history": "ইতিহাস মুছুন",
  "Deleted {folder}.": "{folder} মুছে ফেলা হয়েছে।",
- "Detected: {model}. Change it if the label on the back differs.": "শনাক্ত হয়েছে: {model}। পেছনের লেবেল অন্যরকম হলে বদলে নিন।",
+ "Detected: {model}. Change it if the label on the back differs.": "শনাক্ত: {model}। পেছনের লেবেল ভিন্ন হলে বদলান।",
  "Did both side strips show every colour?": "দুই পাশের স্ট্রিপে কি প্রতিটি রং এসেছে?",
  "Did each light come on in turn?": "প্রতিটি লাইট কি পর্যায়ক্রমে জ্বলেছে?",
  "Did the orange light come on, then pulse?": "কমলা আলো কি জ্বলেছে, তারপর স্পন্দিত হয়েছে?",

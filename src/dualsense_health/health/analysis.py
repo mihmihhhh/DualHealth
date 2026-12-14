@@ -77,11 +77,13 @@ def english_button_name(key: str) -> str:
 
 def stick_name(side: str) -> str:
     """'Left stick' / 'Right stick' in the language shown (anything else: '<Side> stick')."""
-    if side == "left":
+    key = side.strip().lower()  # "left", "Left" and "LEFT" are the same stick, however a caller spelled it
+    if key == "left":
         return tr("Left stick")
-    if side == "right":
+    if key == "right":
         return tr("Right stick")
-    return tr("{side} stick", side=side.title())
+    # any other word: its own translation if the catalog has one (never an English .title() in another language)
+    return tr("{side} stick", side=tr(side.strip().title()))
 
 
 def short_id(cid: str) -> str:
