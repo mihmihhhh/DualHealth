@@ -1062,3 +1062,66 @@ def test_the_icon_file_has_every_taskbar_size():
 def test_the_installed_app_uses_the_icon():
     spec = (Path(__file__).parent.parent / "packaging" / "windows" / "DualHealth.spec").read_text(encoding="utf-8")
     assert 'icon=str(PKG / "ui" / "assets" / "brand" / "app_icon.ico")' in spec
+
+
+# ------------------------------------------------------------------------------------------------ §83
+BT_PATH = (b"\\\\?\\HID#{00001124-0000-1000-8000-00805f9b34fb}_VID&0002054c_PID&0ce6#8&90d16e6&5&0000#"
+           b"{4d1e55b2-f16f-11cf-88cb-001111000030}")
+USB_PATH = b"\\\\?\\HID#VID_054C&PID_0CE6&MI_03#9&2a2b3c4d&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"
+
+
+def test_unknown_bus_on_a_bluetooth_path_is_bluetooth():
+    """Windows answered bus type 0 ("unknown") right after the owner's controller reconnected over Bluetooth
+    (2026-12-14 00:52): the tracker took it for USB, never asked for the full report, and mis-read a whole match."""
+    from dualsense_health.device import transport_of
+    from dualsense_health.protocol.constants import Transport
+
+    assert transport_of({"bus_type": 0, "path": BT_PATH}) is Transport.BLUETOOTH
+    assert transport_of({"bus_type": 0, "path": BT_PATH.decode()}) is Transport.BLUETOOTH
+    assert transport_of({"bus_type": 0, "path": USB_PATH}) is Transport.USB
+    assert transport_of({"bus_type": 1, "path": BT_PATH}) is Transport.USB  # a known bus always wins
+    assert transport_of({"bus_type": 2, "path": USB_PATH}) is Transport.BLUETOOTH
+    assert transport_of({"path": USB_PATH}) is Transport.USB
+
+
+def test_tracker_asks_for_the_full_report_when_windows_says_unknown(monkeypatch, tmp_path):
+    from dualsense_health.monitor import tracker as tr
+
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    asked = []
+
+    class Dev:
+        def open_path(self, _p):
+            pass
+
+        def set_nonblocking(self, _v):
+            pass
+
+        def get_feature_report(self, rid, size):
+            asked.append(rid)
+            if rid == 0x09:
+                return bytes([0x09, 0x7F, 0x36, 0x11, 0x22, 0x33, 0x44]) + bytes(13)
+            return bytes(size)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(tr.hid, "enumerate", lambda vid: [{"product_id": 0x0CE6, "usage": 5, "usage_page": 1,
+                                                           "bus_type": 0, "path": BT_PATH}])
+    monkeypatch.setattr(tr.hid, "device", Dev)
+    t = tr.Tracker()
+    try:
+        assert t._open()
+        assert 0x05 in asked, "the full Bluetooth report was never asked for"
+    finally:
+        t._close()
+
+
+def test_platform_check_reads_unknown_bus_from_the_path(monkeypatch):
+    import hid
+
+    from dualsense_health.diagnostics import system_detect as sd
+
+    monkeypatch.setattr(hid, "enumerate", lambda vid: [{"product_id": 0x0CE6, "bus_type": 0, "path": BT_PATH,
+                                                        "interface_number": 0}])
+    assert sd.check_hid()[1] == "bluetooth"

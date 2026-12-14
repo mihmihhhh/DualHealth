@@ -74,9 +74,7 @@ def enable() -> bool:
         elif sys.platform == "win32":
             import winreg
 
-            cmd = " ".join(f'"{a}"' if " " in a else a for a in _command())
-            if env := _env():  # Run entries have no env; the tracker accepts the folder as an argument instead
-                cmd += f' --data-dir "{env["DSH_DATA_DIR"]}"'
+            cmd = _win_command()
             with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
                 winreg.SetValueEx(k, WIN_VALUE, 0, winreg.REG_SZ, cmd)
         else:
@@ -109,6 +107,44 @@ def disable() -> None:
             _desktop_path().unlink(missing_ok=True)
     except OSError:
         pass
+
+
+def _win_command() -> str:
+    cmd = " ".join(f'"{a}"' if " " in a else a for a in _command())
+    if env := _env():  # Run entries have no env; the tracker accepts the folder as an argument instead
+        cmd += f' --data-dir "{env["DSH_DATA_DIR"]}"'
+    return cmd
+
+
+def registered() -> list[str] | str | None:
+    """What the login entry runs now (Windows: the command line; macOS: the arguments), None if there is none."""
+    try:
+        if sys.platform == "darwin":
+            p = _plist_path()
+            return plistlib.loads(p.read_bytes()).get("ProgramArguments") if p.exists() else None
+        if sys.platform == "win32":
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY) as k:
+                return winreg.QueryValueEx(k, WIN_VALUE)[0]
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return None
+    return None
+
+
+def repair() -> bool:
+    """The app moved or was updated: an existing login entry still points at the old program (it would fail at login
+    without a word). Point it at this one. Only touches an entry that already exists, never creates one, and never
+    for the simulator. True if it was rewritten."""
+    if _simulated() or sys.platform not in ("darwin", "win32"):
+        return False
+    now = registered()
+    if now is None:
+        return False
+    want = _command() if sys.platform == "darwin" else _win_command()
+    if now == want:
+        return False
+    return enable()
 
 
 def is_enabled() -> bool:

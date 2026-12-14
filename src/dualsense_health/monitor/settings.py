@@ -11,7 +11,8 @@ DEFAULTS = {"background_tracking": False, "reduced_motion": False, "health_notic
             "music": True, "intro": True,
             "sound_volume": 0.5, "music_volume": 0.5,
             "controller_nav": True, "light_cues": False,
-            "controller_colour": "white", "studio_light": None}  # 50 % = the levels the sounds were designed at (§46)
+            "controller_colour": "white", "studio_light": None,
+            "welcome_seen": 0}  # 50 % = the sounds' design levels (§46); welcome_seen: about.WELCOME_VERSION seen
 # controller_colour / studio_light: the Overview's 3D controller (ui/widgets/hero3d.py)
 
 

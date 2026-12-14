@@ -10,11 +10,27 @@ controller view is in progress.
 temporary calibration and HD haptics over Bluetooth too (saving a calibration permanently stays on the cable). Every
 check ends with *Hardware or not?*. **Windows (10 and 11) is the next phase: start with [docs/WINDOWS_HANDOVER.md](docs/WINDOWS_HANDOVER.md)** (setup, what works on the Mac, what to test and build on Windows).
 
-## Run
+## Install (Windows)
+Download `DualHealth-<version>-setup.exe` (Actions ▸ CI ▸ build, or a release) and run it. No administrator rights
+needed; it installs for you only. The app isn't code-signed yet, so Windows SmartScreen may say "Windows protected
+your PC": choose **More info ▸ Run anyway**. Windows 10 and 11 (11 not tested yet: [docs/LIMITATIONS.md](docs/LIMITATIONS.md)).
+
+**Uninstall:** Settings ▸ Apps ▸ DualHealth ▸ Uninstall. It stops background tracking and asks whether to keep your
+history (kept by default, so a reinstall carries on).
+
+## Privacy
+Nothing leaves your computer: no account, no analytics, no network code. Details: [PRIVACY.md](PRIVACY.md).
+
+## Licence
+MIT ([LICENSE](LICENSE)). Built on Qt (LGPL-3.0) and other open-source parts: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
+[CREDITS.md](CREDITS.md). DualSense and PlayStation are trademarks of Sony Interactive Entertainment; DualHealth is
+not affiliated with Sony.
+
+## Run from source
 ```sh
 uv sync
 uv run python -m dualsense_health      # the app
-uv run pytest && uv run ruff check .   # tests + lint (includes end-to-end UI tests on the simulator)
+uv run pytest && uv run ruff check src tests   # tests + lint (includes end-to-end UI tests on the simulator)
 
 # no controller? run on a simulated one (offset, drift, chatter, phantom, weak-range, dead-motor, disconnect)
 uv run python -m dualsense_health --simulate offset

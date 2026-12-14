@@ -844,22 +844,51 @@ def restart_with_scale(factor: float) -> None:
 def main() -> None:
     import os
 
+    from .. import applog
+
+    applog.setup("app")  # a local error log: the packaged app has no console (§84)
     if os.environ.get("DSH_NO_3D") != "1":
         try:  # registers the dsh3d:// scheme the 3D view is served from: Qt wants it before the QApplication
             from .view3d import widget as _view3d  # noqa: F401
         except Exception:  # noqa: BLE001 - no QtWebEngine: the Overview keeps its 2D orbit
             pass
     app = QApplication(sys.argv)
+    applog.install_qt_messages()
     if "QT_SCALE_FACTOR" not in os.environ and os.environ.get("DSH_NO_AUTOSCALE") != "1":
         factor = auto_scale_factor(app)
         if factor > 1.0:  # Qt reads the factor once at start: restart ourselves with it (no window shown yet)
             restart_with_scale(factor)
     app.setApplicationName(APP_NAME)
+    from .. import __version__
+
+    app.setApplicationVersion(__version__)
+    simulate = parse_simulate(sys.argv)
+    guard = None
+    if not simulate:  # one window per controller owner: a second launch brings the first forward (§84)
+        from . import single_instance
+
+        guard = single_instance.claim()
+        if guard is None:
+            applog.log.info("already open: asked the running window to come forward")
+            sys.exit(0)
+        from ..monitor import autostart
+
+        if autostart.repair():  # moved or updated: the login entry pointed at the old program
+            applog.log.info("start-at-login entry pointed elsewhere: repaired")
     from . import windows_icon
 
     windows_icon.apply(app)  # Windows only: our icon on the window and taskbar, not Python's
     theme.apply(app)
     app.setFont(theme.ui_font(13, QFont.Weight.Normal))
-    w = MainWindow(simulate=parse_simulate(sys.argv))
+    w = MainWindow(simulate=simulate)
+    if guard is not None:
+        guard.on_show(lambda: single_instance.bring_to_front(w))
+    # dying from an error: rumble and trigger effects off at once (not ~5 s of buzzing, not stiff triggers)
+    applog.on_fatal(lambda: w.hub.ds.reset_outputs() if w.hub.ds else None)
     w.show()
-    sys.exit(app.exec())
+    applog.loop_started()
+    code = app.exec()
+    applog.loop_started(False)
+    if guard is not None:
+        guard.release()
+    sys.exit(code)

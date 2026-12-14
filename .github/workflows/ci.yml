@@ -4,13 +4,16 @@
 # windows-2025 (Server 2025, the Windows 11 24H2 generation) are the closest. They cover the code, not the hardware:
 # the controller, Bluetooth, audio and games are tested on the owner's PC (docs/WINDOWS_HANDOVER.md, section 7).
 #
-# On push: lint + the fast tests (protocol, storage, tracker, diagnostics; about a minute) on both Windows versions.
-# By hand (Actions ▸ CI ▸ Run workflow): the full suite (25–55 min) on Windows and macOS.
+# On push: lint + the fast tests (protocol, storage, tracker, diagnostics; about a minute) on both Windows versions
+# and macOS.
+# By hand (Actions ▸ CI ▸ Run workflow): the full suite (25–55 min) on Windows and macOS, and/or "build": the Windows
+# app and its installer (DualHealth-<version>-setup.exe) as a downloadable artefact. A version tag (v0.2.0) builds too.
 name: CI
 
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -18,6 +21,10 @@ on:
         description: "Run the full test suite (slow) on Windows and macOS"
         type: boolean
         default: true
+      build:
+        description: "Build the Windows app and installer"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,14 +45,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --only-dev
-      - run: uv run ruff check src
+      - run: uv run ruff check src tests
 
   fast:
     if: github.event_name != 'workflow_dispatch' || !inputs.full
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025]
+        os: [windows-2022, windows-2025, macos-14]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -58,6 +65,8 @@ jobs:
           tests/test_input_report.py tests/test_output_report.py tests/test_feature.py
           tests/test_monitor.py tests/test_history_safety.py tests/test_settings_persist.py
           tests/test_recorder.py tests/test_diagnostics.py tests/test_other_pads.py tests/test_games_check.py
+          tests/test_issues.py tests/test_applog.py tests/test_single_instance.py tests/test_uninstall.py
+          tests/test_wipe.py tests/test_about.py
 
   full:
     if: github.event_name == 'workflow_dispatch' && inputs.full
@@ -73,3 +82,36 @@ jobs:
       - run: uv sync
       - name: Full test suite
         run: uv run pytest -q -p no:cacheprovider
+
+  build:
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build)
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Build the app (PyInstaller, onedir)
+        shell: pwsh
+        run: ./tools/windows/build.ps1
+      - name: Smoke test the built exe
+        shell: pwsh
+        run: |
+          $env:DSH_DATA_DIR = "$env:RUNNER_TEMP/dsh-smoke"  # never a real data folder
+          $p = Start-Process dist/DualHealth/DualHealth.exe -ArgumentList "--uninstall" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "DualHealth.exe --uninstall exited with $($p.ExitCode)" }
+          if (-not (Test-Path dist/DualHealth/_internal/licenses/LGPL-3.0.txt)) { throw "licences missing" }
+      - name: Build the installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $v = (Select-String -Path src/dualsense_health/__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe" "/DAppVersion=$v" packaging/windows/DualHealth.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash dist/DualHealth-*-setup.exe -Algorithm SHA256 | Format-List | Out-File dist/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DualHealth-windows-setup
+          path: |
+            dist/DualHealth-*-setup.exe
+            dist/SHA256.txt
+          retention-days: 30
