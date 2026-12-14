@@ -14,17 +14,19 @@ from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from ... import applog
+from ... import i18n
 from ...diagnostics import light_cues
 from ...monitor import control, settings
 from ...storage.paths import data_dir
 from .. import theme
 from ..design import Pill, ask, eased, focus_ring, mix, note_focus, run
 from ..keys import key_text
+from ..page_menu import MenuPanel, PageMenu
 from ..view3d import hdmodel
 from .common import actions_bar, hint, label, prose_html
 
 ROW_PAD = 6  # px above and below a row: airy, but 13 rows still fit at 1280 × 820 (UX audit N-10; 8 before the HD row)
-ROW_PAD_WIN = 4  # Windows has one more row (the Xbox translator): tighter keeps 1280 × 820 whole
+ROW_PAD_WIN = 3  # Windows has one more row (the Xbox translator): tighter keeps 1280 × 820 whole
 XBOX_SUB = "For games that only understand Xbox controllers. Only while this app is open."
 
 
@@ -378,6 +380,7 @@ class SettingsPage(QWidget):
         self.xbox = None
         if sys.platform == "win32":  # Windows only: Mac games already understand the DualSense (§85). No heading of
             left.addWidget(self._xbox_row())  # its own: Settings must fit 1280 × 820 without scrolling (N-10)
+            left.addWidget(self._language_row())
         left.addStretch(1)
 
         right.addWidget(_heading("Sound"))
@@ -393,6 +396,8 @@ class SettingsPage(QWidget):
         right.addWidget(self.music_row)
         right.addSpacing(_gap())
         right.addWidget(_heading("You"))
+        if sys.platform != "win32":  # Windows' right column is the taller one (it carries the HD row)
+            right.addWidget(self._language_row())
         right.addWidget(self._controller_row())
         right.addWidget(self._data_row())
         if sys.platform == "win32":
@@ -610,6 +615,37 @@ class SettingsPage(QWidget):
         bits = [reg.nickname, reg.model_code, f"bought {reg.purchase[5:]}/{reg.purchase[:4]}" if reg.purchase else ""]
         self.controller_sub.set_html(_html("  ·  ".join(b for b in bits if b)))
 
+    def _language_row(self) -> QWidget:
+        """The app's language: a glass list of the 12, each in its own name, plus "System default". One line high
+        (Settings must fit 1280 × 820). The choice is saved at once and takes over after a restart: every page's text
+        is built once, when the app starts, so a calm line says so."""
+        row = QWidget()
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(0, _row_pad(), 0, _row_pad())
+        lay.setSpacing(16)
+        lay.addWidget(_title(i18n.tr("Language")), 1, Qt.AlignmentFlag.AlignVCenter)
+        self._lang_codes = ["system", *i18n.LANGUAGES]
+        names = [i18n.tr("System default"), *(v[0] for v in i18n.LANGUAGES.values())]
+        self.lang_menu = PageMenu(names, [])
+        self.lang_menu.caps = False
+        self.lang_menu.setFixedSize(self.lang_menu.width_for(0), 32 if sys.platform == "win32" else 36)
+        self.lang_menu.setAccessibleName(i18n.tr("Language"))
+        self.lang_menu.setToolTip(i18n.tr("Applies after a restart."))
+        want = str(settings.load().get("language", "system"))
+        self.lang_menu.select(self._lang_codes.index(want) if want in self._lang_codes else 0, emit=False)
+        self.lang_menu.changed.connect(self._on_language)
+        lay.addWidget(self.lang_menu, 0, Qt.AlignmentFlag.AlignVCenter)
+        self._lang_shown = i18n.current()
+        row.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        return row
+
+    def _on_language(self, i: int) -> None:
+        code = self._lang_codes[i]
+        settings.save("language", code)
+        win = self.window()
+        if i18n.resolve(code) != self._lang_shown and hasattr(win, "toast"):
+            win.toast(i18n.tr("Saved. Restart to apply."))
+
     def _data_row(self) -> QWidget:
         """Everything stays on this computer; show where, and let the owner wipe it."""
         row = PlainRow("Your data", "History and calibrations stay on this computer. Nothing is sent anywhere.")
@@ -721,6 +757,9 @@ class SettingsPage(QWidget):
             self.status.set_plain("")
 
     def showEvent(self, e) -> None:  # noqa: N802
+        stage = getattr(self.window(), "stage", None)
+        if stage is not None and self.lang_menu.panel is None:  # the glass list lives on the stage, above the pages
+            MenuPanel(self.lang_menu, stage)
         super().showEvent(e)
         self._clear_note()
         self._update_controller_row()

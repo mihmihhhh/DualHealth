@@ -45,13 +45,14 @@ class PageMenu(QWidget):
         self.setAccessibleName("Pages")
         self.font_ = theme.label_font(11)
         self.panel: MenuPanel | None = None  # created by the window (it lives on the stage, above the pages)
+        self.caps = True  # page names are shown in capitals; a choice list (language names) keeps its own spelling
         self.setFixedSize(self.width_for(0), self.HEIGHT)
 
     # ------------------------------------------------------------------------------------------ old nav API
     def width_for(self, _level: int) -> int:
         """Wide enough for the longest page name, so the pill never changes size when the page changes."""
         fm = QFontMetrics(theme.label_font(11))
-        return max(fm.horizontalAdvance(t.upper()) for t in self.all_items) + 2 * CHEVRON_W
+        return max(fm.horizontalAdvance(t.upper() if self.caps else t) for t in self.all_items) + 2 * CHEVRON_W
 
     def set_density(self, level: int) -> None:
         self.density = level
@@ -129,7 +130,7 @@ class PageMenu(QWidget):
         # letter, so the box is nudged by half of it to put the *ink* in the middle
         nudge = self.font_.letterSpacing() / 2
         text_r = r.adjusted(CHEVRON_W + nudge, 0, nudge - CHEVRON_W, 0)
-        p.drawText(text_r, Qt.AlignmentFlag.AlignCenter, name.upper())
+        p.drawText(text_r, Qt.AlignmentFlag.AlignCenter, name.upper() if self.caps else name)
         # chevron: down when closed, up when open
         cx, cy = r.right() - CHEVRON_W / 2 - 4, r.center().y()
         d = -1 if self.is_open() else 1
@@ -175,9 +176,13 @@ class MenuPanel(QWidget):
     def _panel_rect(self) -> QRectF:
         pill = self.menu.mapTo(self.parentWidget(), self.menu.rect().bottomLeft())
         n = len(self.menu.all_items)
-        h = 2 * PANEL_PAD + n * ROW_H + SEPARATOR_H
+        h = 2 * PANEL_PAD + n * ROW_H + (SEPARATOR_H if self.menu.extras_from < n else 0)
         x = pill.x() + self.menu.width() / 2 - PANEL_W / 2
-        return QRectF(x, pill.y() + 10, PANEL_W, h)
+        y = pill.y() + 10
+        stage = self.parentWidget()
+        if stage is not None and y + h > stage.height() - 8:  # a long choice list stays on the stage
+            y = max(8.0, stage.height() - 8 - h)
+        return QRectF(x, y, PANEL_W, h)
 
     # ------------------------------------------------------------------------------------------ open / close
     def open_menu(self) -> None:
@@ -326,6 +331,7 @@ class MenuPanel(QWidget):
                 p.setPen(QColor(theme.MUTED))
                 p.drawText(r.adjusted(16, 0, -18, 0), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                            str(n) if n < 100 else "99+")
-        sep_y = self._rows()[self.menu.extras_from][1].top() - SEPARATOR_H / 2
-        p.setPen(QPen(QColor(theme.HAIRLINE), 1))
-        p.drawLine(QPointF(pr.left() + 18, sep_y), QPointF(pr.right() - 18, sep_y))
+        if self.menu.extras_from < len(self.menu.all_items):
+            sep_y = self._rows()[self.menu.extras_from][1].top() - SEPARATOR_H / 2
+            p.setPen(QPen(QColor(theme.HAIRLINE), 1))
+            p.drawLine(QPointF(pr.left() + 18, sep_y), QPointF(pr.right() - 18, sep_y))

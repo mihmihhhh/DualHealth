@@ -1,0 +1,1 @@
+# Strings that may stay literal in a UI sink: file|snippet|reason (all three required; snippet = part of the text)
