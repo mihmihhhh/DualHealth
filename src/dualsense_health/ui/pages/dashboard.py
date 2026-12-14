@@ -199,6 +199,10 @@ class DashboardPage(QWidget):
         self._show_status(False)
         self._compact(False)
 
+    def hideEvent(self, e) -> None:  # noqa: N802
+        self.checkup.end_cue()  # leaving Overview puts the light back (the Checkup's optional light cues)
+        super().hideEvent(e)
+
     def _checkup_clicked(self) -> None:
         if self.checkup.running:
             self.checkup.stop()

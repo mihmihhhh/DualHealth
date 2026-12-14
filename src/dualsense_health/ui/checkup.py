@@ -16,6 +16,7 @@ from ..diagnostics.sticks import analyse_circularity, analyse_rest
 from ..diagnostics.trigger_motor import ZONES, MotorStep, analyse_motor, reached
 from ..diagnostics.triggers import analyse_trigger
 from ..protocol import trigger_effects as te
+from .cue_flow import CueFlow
 from .internal_check import InternalCheckRunner
 
 RUMBLE = 200
@@ -43,6 +44,7 @@ class CheckupRunner(QObject):
         self._internal.failed.connect(self._fail)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
+        self._cue = CueFlow(hub, "checkup")  # optional light-bar guidance; never during its internal check
         hub.add_listener(self._feed)
         hub.disconnected.connect(lambda _r: self._fail("Stopped: the controller disconnected. Nothing was changed."))
 
@@ -88,6 +90,7 @@ class CheckupRunner(QObject):
         self.step.emit(index, title, text)
         if self._phase != key or not self.running:
             return  # skipped or stopped by a listener
+        self._cue_for(key)
         if key == "internals":
             self._internal.start()
             return
@@ -96,6 +99,24 @@ class CheckupRunner(QObject):
         elif key == "motors":
             self._begin_zone()
         self._timer.start(10 if key == "motors" else 50)
+
+    def _cue_for(self, key: str) -> None:
+        """The light follows the steps: nothing during the internal check (owner's rule); white then red for the
+        hands-off steps (vibration, trigger motors); white (pick it up) then blue for the hands-on ones."""
+        if key == "internals":
+            self._cue.end()
+        elif key == "vibration":
+            self._cue.begin("ready", then="stop")
+        elif key == "motors":
+            self._cue.show("stop")
+        elif key == "sticks":
+            self._cue.show("ready", then="go", after_ms=1500)  # "Pick it up", then circle
+        else:  # buttons, triggers
+            self._cue.show("go")
+
+    def end_cue(self) -> None:
+        """The page is left: the light goes back (the checkup itself carries on, as before)."""
+        self._cue.end()
 
     # ------------------------------------------------------------------------------------------ data (reader thread)
     def _feed(self, s, _t) -> None:
@@ -278,6 +299,7 @@ class CheckupRunner(QObject):
 
     def _complete(self) -> None:
         self.running = False
+        self._cue.done()
         self.hub.send(self._saved_output)
         result = cu.Result(self.items)
         try:
@@ -296,6 +318,7 @@ class CheckupRunner(QObject):
         self.finished.emit(result)
 
     def _fail(self, message: str) -> None:
+        self._cue.end()  # stopped, failed or disconnected: the light goes back at once
         if not self.running:
             return
         self.running = False
