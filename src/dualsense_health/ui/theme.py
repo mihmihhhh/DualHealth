@@ -28,7 +28,7 @@ PALETTES = {
     },
     "light": {
         "BG": "#FFFFFF", "INK": "#0B0B0C", "TEXT": "#0B0B0C", "MUTED": "#5F6672", "SUBTLE": "#6B7280",
-        "FAINT": "#C3C8D0", "HAIRLINE": "#ECEEF1", "OUTLINE": "#D2D6DC", "OUTLINE_HOVER": "#8C929C",
+        "FAINT": "#C3C8D0", "HAIRLINE": "#E6E8EC", "OUTLINE": "#D2D6DC", "OUTLINE_HOVER": "#8C929C",
         "HOVER_FILL": "#F4F5F7", "PRIMARY_BG": "#0B0B0C", "PRIMARY_FG": "#FFFFFF", "PRIMARY_HOVER": "#2A2C30",
         "GLYPH": "#868C96", "GLYPH_LIT": "#0B0B0C", "MENU_BG": "#FFFFFF",
         "ACCENT": "#0B0B0C", "GOOD": "#1E9E68", "WATCH": "#9A6512", "BAD": "#D9474F",  # WATCH 3.6 → 4.9:1 (P2-17)

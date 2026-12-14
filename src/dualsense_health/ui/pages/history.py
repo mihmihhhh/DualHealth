@@ -34,7 +34,7 @@ from .. import theme
 from ..design import Pill, eased, fade_in, glow, mix, run
 from ..hub import ControllerHub
 from .common import VerdictDot, actions_bar, hint, label, prose, prose_html, set_prose
-from .known_issues import KnownIssues
+from .known_issues import Caption, KnownIssues
 
 REFRESH_MS = 30_000
 BADGE_MS = 60_000  # how often the page menu's open-issue count is re-read, whichever page is showing (one small query)
@@ -80,7 +80,7 @@ def _absolute_times(text: str, now: float) -> str:
 
 
 # the word that goes with each dot, so the colour is never the only signal (UX audit P2-14)
-SEVERITY_WORDS = {"good": "good", "watch": "worth a look", "bad": "needs attention"}
+SEVERITY_WORDS = {"good": "Good", "watch": "Worth a look", "bad": "Needs attention"}  # labels: sentence case
 
 
 def _motion_off() -> bool:
@@ -171,6 +171,22 @@ class _Finding(QWidget):
             lab.setFixedHeight(lab.heightForWidth(w))
 
 
+class _Head(QWidget):
+    """A section heading of the page: the same tracked small caps as a chart's title, in a row as tall as the range
+    chips so that the left column's heading and the right column's chips share one line."""
+
+    HEIGHT = 40
+
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.setFixedHeight(self.HEIGHT)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.label = Caption(text.upper())
+        lay.addWidget(self.label, 0, Qt.AlignmentFlag.AlignVCenter)
+        lay.addStretch(1)
+
+
 class PeriodSwitch(QWidget):
     """7 days / 30 days / All time: the chosen one is the solid pill."""
 
@@ -181,7 +197,9 @@ class PeriodSwitch(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
-        lay.addStretch(1)  # centred under the navigation, not tucked under the brand line (UX audit P3-9)
+        lay.addStretch(1)  # a leading spacer centres the chips (the empty page); set_centred(False) removes it
+        self._lay = lay
+        self._centred = True
         self.pills: dict[str, Pill] = {}
         for key, text in PERIOD_ITEMS:
             pill = Pill(text)
@@ -196,6 +214,13 @@ class PeriodSwitch(QWidget):
         self.setSizePolicy(sp)
         self.current = current
         self._paint()
+
+    def set_centred(self, on: bool) -> None:
+        if on and not self._centred:
+            self._lay.insertStretch(0, 1)
+        elif not on and self._centred:
+            self._lay.takeAt(0)  # the leading spacer: the chips start at the left edge of the charts
+        self._centred = on
 
     def select(self, key: str, emit: bool = True) -> None:
         if key == self.current:
@@ -469,7 +494,7 @@ class BarChart(_Chart):
             p.setFont(theme.ui_font(10))
             p.setPen(QColor(theme.MUTED))
             p.drawText(QRectF(r.right() - 120, y - 15, 120, 13), Qt.AlignmentFlag.AlignRight,
-                       f"at the start {self.baseline:g} h")
+                       f"At the start {self.baseline:g} h")
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
         if not self.bars:
@@ -506,11 +531,18 @@ class HistoryPage(QWidget):
         self._note_until = 0.0
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 22, 0, 0)  # air above the period switch: the health note never crowds it (#14/#30)
+        outer.setContentsMargins(0, 14, 0, 0)  # air above the chips / headings (#14/#30)
         outer.setSpacing(12)
+        # the range chips belong to the charts: they sit in the right column's header (range_row), above the first
+        # chart, with room below. On the empty page ("Nothing in this period") they stand centred above the message.
         self.switch = PeriodSwitch(self.period)
+        self.switch.set_centred(False)
         self.switch.changed.connect(self._on_period)
-        outer.addWidget(self.switch)
+        self.range_row = QHBoxLayout()
+        self.range_row.setContentsMargins(0, 0, 0, 0)
+        self.empty_range = QHBoxLayout()
+        self.empty_range.setContentsMargins(0, 0, 0, 0)
+        self._switch_on_empty = False
 
         self.stack = QStackedWidget()
         outer.addWidget(self.stack, 1)
@@ -519,6 +551,7 @@ class HistoryPage(QWidget):
         el = QVBoxLayout(empty)
         el.setSpacing(14)
         el.addStretch(2)
+        el.addLayout(self.empty_range)
         # one calm message and one thing to do; no controls that have nothing to act on (UX audit P3-9)
         self.empty_title = label("No history yet", "instruction")
         self.empty_sub = prose("", "muted", 460, Qt.AlignmentFlag.AlignHCenter)
@@ -567,15 +600,20 @@ class HistoryPage(QWidget):
         cols.setSpacing(COL_GAP)
         self.left = QVBoxLayout()
         self.left.setSpacing(2)
+        self.left.addWidget(_Head("Findings"))
+        self.left.addSpacing(6)
         self.findings_box = QVBoxLayout()
         self.findings_box.setSpacing(2)
         self.left.addLayout(self.findings_box)
-        self.left.addSpacing(28)
+        self.left.addSpacing(34)
         self.issues = KnownIssues()  # the lasting record: what went wrong with this controller, and since when
         self.left.addWidget(self.issues)
         self.left.addStretch(1)
         right = QVBoxLayout()
         right.setSpacing(14)
+        self.range_row.addWidget(self.switch)
+        right.addLayout(self.range_row)
+        right.addSpacing(6)  # room between the chips and the first chart (14 + 6)
         self.drift = TrendChart("Stick drift")
         self.runs = BarChart("Battery per charge")
         self.usage = BarChart("Time connected")
@@ -801,6 +839,7 @@ class HistoryPage(QWidget):
             items = []
         empty = s is None or s.empty
         # period pills and Export only when they can do something (UX audit P3-9)
+        self._seat_switch(empty)
         self.switch.setVisible(not empty or anything)
         self.export_btn.setVisible(not empty)
         self.empty_issues.setVisible(empty and bool(items))
@@ -819,6 +858,16 @@ class HistoryPage(QWidget):
         self._update_hint()
         if first_time:
             fade_in(self.content, theme.DURATION)
+
+    def _seat_switch(self, empty: bool) -> None:
+        """The chips live in the charts' header; on the empty page they are centred above the message instead."""
+        if empty == self._switch_on_empty:
+            return
+        self._switch_on_empty = empty
+        (self.range_row if not empty else self.empty_range).removeWidget(self.switch)
+        target = self.empty_range if empty else self.range_row
+        target.addWidget(self.switch)
+        self.switch.set_centred(empty)
 
     @staticmethod
     def _clear(layout: QVBoxLayout) -> None:
@@ -862,7 +911,7 @@ class HistoryPage(QWidget):
                  if r.confidence == "medium" else 0.4,
                  f"{_day(r.ts)}   {r.hours:g} h · {r.steps} steps") for r in b.runs]
         lasts = b.recent_h or b.hours
-        self.runs.set_bars(bars, b.baseline_h, [(f"lasts about {lasts:g} h", "text")] if bars and lasts else [])
+        self.runs.set_bars(bars, b.baseline_h, [(f"Lasts about {lasts:g} h", "text")] if bars and lasts else [])
         self.runs.empty_text = "Needs a few runs over Bluetooth"
         # use: fill the days without play, so gaps look like gaps
         step = timedelta(days=7 if s.bucket == "week" else 1)

@@ -199,3 +199,77 @@ def test_a_frame_is_a_handful_of_blits(app):
     per = (time.perf_counter() - t0) / 10
     assert per < 0.02, f"{per * 1000:.1f} ms per frame"
     o.deleteLater()
+
+
+# ------------------------------------------------------------------------------------------------ on by default
+def _window(monkeypatch, tmp_path, simulate="healthy", intro_env="1", reduced="0"):
+    from dualsense_health.ui.main_window import MainWindow
+
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DSH_REDUCED_MOTION", reduced)
+    monkeypatch.setenv("DSH_SILENT", "1")
+    if intro_env is None:
+        monkeypatch.delenv("DSH_INTRO", raising=False)
+    else:
+        monkeypatch.setenv("DSH_INTRO", intro_env)
+    win = MainWindow(simulate=simulate)
+    win.resize(900, 600)
+    win.show()  # the titles are made when the window is first shown
+    return win
+
+
+def _close(app, win):
+    win.close()
+    end = time.monotonic() + 0.2
+    while time.monotonic() < end:
+        app.processEvents()
+
+
+def test_the_intro_is_on_by_default_and_only_the_settings_switch_turns_it_off(app, monkeypatch, tmp_path):
+    """An empty data folder (a fresh install) plays the intro: the setting defaults to on, and nothing but the
+    Settings switch writes it off. (The simulator skips it unless DSH_INTRO=1: a dev convenience, tested below.)"""
+    from dualsense_health.monitor import settings
+    from dualsense_health.ui.pages.settings_page import SettingsPage
+
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    assert settings.DEFAULTS["intro"] is True
+    assert not settings._file().exists() and settings.load()["intro"] is True  # a fresh data folder
+    win = _window(monkeypatch, tmp_path)
+    try:
+        assert win._intro_due and win.intro.isVisible()
+        page = next(p for p in win.pages if isinstance(p, SettingsPage))
+        assert page.intro.on  # the switch starts on
+        page.intro.toggled.emit(False)  # the person turns it off in Settings
+        assert settings.load()["intro"] is False
+    finally:
+        _close(app, win)
+    off = _window(monkeypatch, tmp_path)  # the next start
+    try:
+        assert not off._intro_due and getattr(off, "intro", None) is None
+    finally:
+        _close(app, off)
+    settings.save("intro", True)  # and back on in Settings
+    on = _window(monkeypatch, tmp_path)
+    try:
+        assert on._intro_due
+    finally:
+        _close(app, on)
+
+
+def test_nothing_in_the_app_writes_the_intro_off_except_the_settings_switch():
+    """Skipping the titles (key, click, ○) is for this start only; no other code saves the setting."""
+    import re
+    from pathlib import Path
+
+    root = Path(intro.__file__).parents[1]
+    writers = [str(p.relative_to(root)) for p in root.rglob("*.py")
+               if re.search(r"""save\(\s*["']intro["']""", p.read_text(encoding="utf-8"))]
+    assert writers == ["ui/pages/settings_page.py"]
+
+
+def test_the_simulator_skips_the_intro_unless_asked(app, monkeypatch, tmp_path):
+    sim = _window(monkeypatch, tmp_path, intro_env=None)  # `--simulate` without DSH_INTRO=1: a dev convenience
+    try:
+        assert not sim._intro_due
+    finally:
+        _close(app, sim)

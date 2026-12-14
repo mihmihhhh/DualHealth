@@ -82,7 +82,7 @@ def test_the_wording_is_plain_and_dated():
 def test_an_issue_says_when_it_began_and_what_changed_last(store):
     seed(store)
     l1 = next(i for i in issues.known(store, A) if i.key == "button:l1:bounce")
-    assert ki.first_noticed(l1, NOW).endswith("during play") and ki.first_noticed(l1, NOW).startswith("first noticed")
+    assert ki.first_noticed(l1, NOW).endswith("during play") and ki.first_noticed(l1, NOW).startswith("First noticed")
     assert ki.latest(l1, NOW) == "Confirmed by the bounce test · 2 days ago"
     assert [what for _day, what in ki.timeline(l1, NOW)] == ["Noticed during play", "Confirmed by the bounce test"]
 
@@ -104,7 +104,7 @@ def test_fixed_issues_sit_in_a_collapsed_group(app, store):
     w.fixed_toggle.set_open(True, emit=True)
     assert not w.fixed_wrap.isHidden()
     row = w.fixed_rows()[0]
-    assert row.resolved and "fixed" in row.level.text
+    assert row.resolved and "Fixed" == row.level.text
     assert [what for _d, what in ki.timeline(row.issue, NOW)][-2:] == ["Came back in the stick check",
                                                                       "Fixed: a clean result in the stick check"]
     w.set_issues(issues.known(store, A), NOW)  # a refresh with nothing new keeps it as it was

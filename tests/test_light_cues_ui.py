@@ -431,3 +431,79 @@ def test_the_internal_check_and_light_tests_never_get_a_cue():
     assert light_cues.available(None, "internal_check") == (False, "Not used in this test.")
     assert light_cues.available(None, "sound_light") == (False, "Not used in this test.")
     assert set(light_cues.NEVER).isdisjoint(light_cues.TESTS)
+
+
+# ---------------------------------------------------------------------------------- the line at a test's start
+def _hint(d):
+    return d.window.cue_hint
+
+
+def test_the_cue_line_is_on_the_test_pages_only_and_says_why_cues_are_off(driver):
+    from dualsense_health.diagnostics import light_cues
+    from dualsense_health.ui.cue_hint import PAGES as CUE_PAGES
+
+    d = driver()
+    hint = _hint(d)
+    d.page("Overview")
+    assert not hint.isVisibleTo(d.window)  # not a test page
+    for name in CUE_PAGES:
+        d.page(name)
+        assert hint.isVisibleTo(d.window), name
+        assert hint.state == "locked" and hint.line() == "Light cues off · Set up lights"  # lights never confirmed
+        assert hint.toolTip() == light_cues.available(d.hub, "")[1] and "Sound & light" in hint.toolTip()
+    d.page("Sound & light")  # the page whose own light tests never use cues
+    assert not hint.isVisibleTo(d.window)
+    d.page("Settings")
+    assert not hint.isVisibleTo(d.window)
+
+
+def test_clicking_the_locked_line_goes_to_sound_and_light(driver):
+    from dualsense_health.ui.main_window import PAGES
+
+    d = driver()
+    d.page("Sticks")
+    QTest.mouseClick(_hint(d), Qt.MouseButton.LeftButton)
+    d.pump(0.3)
+    assert d.window.stack.currentIndex() == PAGES.index("Sound & light")
+
+
+def test_the_line_turns_the_cues_on_and_off_in_place_and_settings_agrees(driver):
+    from dualsense_health.diagnostics import light_cues
+    from dualsense_health.monitor import settings
+
+    d = driver()
+    light_cues.confirm(d.hub, True)  # a person answered Yes in Sound & light
+    d.page("Buttons")
+    hint = _hint(d)
+    hint.refresh()
+    assert hint.state == "off" and hint.line() == "Light cues off · Turn on" and "light" in hint.toolTip().lower()
+    QTest.mouseClick(hint, Qt.MouseButton.LeftButton)  # on, without leaving the test page
+    assert hint.state == "on" and hint.line() == "Light cues on · Turn off"
+    assert settings.load()[light_cues.SETTING] is True and "Blue: do it" in hint.toolTip()
+    assert d.window.stack.currentIndex() == 2  # still on Buttons
+    settings_page = d.page("Settings")  # the switch there shows the same choice
+    assert settings_page.cues.on
+    d.page("Buttons")
+    QTest.keyClick(hint, Qt.Key.Key_Space)  # the keyboard works too
+    assert hint.state == "off" and settings.load()[light_cues.SETTING] is False
+    d.page("Settings")
+    assert not settings_page.cues.on
+
+
+def test_the_line_follows_the_switch_in_settings_and_hides_without_a_controller(driver):
+    from dualsense_health.diagnostics import light_cues
+    from dualsense_health.monitor import settings
+
+    d = driver()
+    light_cues.confirm(d.hub, True)
+    settings.save(light_cues.SETTING, True)  # switched on in Settings
+    d.page("Triggers")
+    assert _hint(d).state == "on"
+    pad, d.hub.ds = d.hub.ds, None
+    try:
+        _hint(d).refresh()
+        assert not _hint(d).isVisibleTo(d.window)  # no controller: the page is veiled, there is nothing to guide
+    finally:
+        d.hub.ds = pad
+    _hint(d).refresh()
+    assert _hint(d).isVisibleTo(d.window)

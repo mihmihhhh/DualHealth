@@ -12,7 +12,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from dualsense_health.ui import waves  # noqa: E402
+from dualsense_health.ui import theme, waves  # noqa: E402
 
 WEB = __import__("dualsense_health.ui.view3d.widget", fromlist=["WEB_DIR"]).WEB_DIR
 
@@ -55,9 +55,49 @@ def test_the_ribbon_is_defined_once_and_bg_js_matches_it():
     for (lines, per, speed), (wl, wper, wspeed) in zip(layers, waves.LAYERS, strict=True):
         assert tuple(int(x) for x in lines.split(",")) == wl
         assert float(per) == wper and float(speed) == wspeed
-    for k in range(waves.LINES):  # the same line geometry (the page writes the sin terms out in drawLayer)
-        assert f"{waves.line_alpha(k, True):.3f}"  # (computed in JS from the same two numbers: 0.07 + 0.012 sin(1.3k))
-    assert "0.0075 * k" in js and "0.012 * Math.sin(k * 1.3)" in js and "0.45 * Math.sin(2 * u - ph * 1.7)" in js
+    # the same line geometry (the page writes the sin terms out in drawLayer) and the same per-theme opacities
+    for mode, (base, spread) in waves.ALPHA.items():
+        assert re.search(rf"{mode}: \{{ base: {base}, spread: {spread} \}}", js), mode
+    assert "A.base + A.spread * Math.sin(k * 1.3)" in js
+    assert "0.0075 * k" in js and "0.45 * Math.sin(2 * u - ph * 1.7)" in js
+
+
+def _lightness(rgb) -> float:
+    """CIE L* of an sRGB colour (0-255 channels)."""
+
+    def lin(c):
+        c /= 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    y = 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2])
+    return 116 * y ** (1 / 3) - 16 if y > 216 / 24389 else 24389 / 27 * y
+
+
+def _separation(mode: str) -> tuple[float, float]:
+    """(wave, UI hairline) L* distance from the page background, in a theme."""
+    p = theme.PALETTES[mode]
+
+    def rgb(h):
+        return [int(h[i:i + 2], 16) for i in (1, 3, 5)]
+
+    bg, ink = rgb(p["BG"]), rgb(p["TEXT"])
+    a = sum(waves.line_alpha(k, mode == "dark") for k in range(waves.LINES)) / waves.LINES
+    wave = [i * a + b * (1 - a) for i, b in zip(ink, bg, strict=True)]
+    return abs(_lightness(wave) - _lightness(bg)), abs(_lightness(rgb(p["HAIRLINE"])) - _lightness(bg))
+
+
+def test_the_waves_stay_quieter_than_the_uis_own_hairlines_in_both_themes():
+    """Why the lines read badly on white: the ribbon (ink at ~7.5 %) was 6.3 L* from the page, MORE than a card edge /
+    chart grid (the HAIRLINE, 6.0 L*), so the two were the same line. In the dark theme the ribbon is a third of a
+    hairline. Both themes now keep the ribbon at about that third to 0.45 of the hairline, and it stays visible."""
+    ratios = {}
+    for mode in ("dark", "light"):
+        wave, hair = _separation(mode)
+        ratios[mode] = wave / hair
+        assert wave >= 2.5, f"{mode}: the ribbon must stay visible ({wave:.2f} L*)"
+        assert hair >= 2 * wave - 0.5, f"{mode}: hairlines must be clearly stronger than the waves"
+    assert ratios["dark"] <= 0.4 and ratios["light"] <= 0.45
+    assert abs(ratios["light"] - ratios["dark"]) < 0.1  # one separation ratio, whichever theme
 
 
 def test_a_layer_is_a_seamless_tile_that_slides_both_ways():

@@ -28,7 +28,7 @@ from ..design import focus_ring, note_focus
 from .common import VerdictDot
 
 # the word next to each level's dot, so the colour is never the only signal (the same words as History's findings)
-LEVEL_WORDS = {"good": "fixed", "watch": "worth a look", "bad": "needs attention"}
+LEVEL_WORDS = {"good": "Fixed", "watch": "Worth a look", "bad": "Needs attention"}  # labels: sentence case
 QUIET_OPACITY = 0.55
 
 
@@ -93,7 +93,7 @@ def words(entry: dict) -> str:
 
 def first_noticed(issue: issue_log.Issue, now: float | None = None) -> str:
     where = _by(issue.first_source())
-    return " ".join(p for p in (f"first noticed {day(issue.first_seen, now)}", where) if p)
+    return " ".join(p for p in (f"First noticed {day(issue.first_seen, now)}", where) if p)
 
 
 def latest(issue: issue_log.Issue, now: float | None = None) -> str:
@@ -126,6 +126,30 @@ class _Level(QWidget):
         p.setFont(self._font)
         p.setPen(QColor(theme.VERDICT_COLOURS.get(self.level, theme.MUTED)))
         p.drawText(self.rect(), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text)
+
+
+class Caption(QWidget):
+    """A small tracked-caps heading, drawn exactly like a chart's title (the global label stylesheet would override a
+    QLabel's own font, so the page's headings are painted)."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self._font = theme.label_font(10)
+        self._text = text
+        self.setFixedHeight(16)
+        self.setFixedWidth(QFontMetrics(self._font).horizontalAdvance(text) + 6)
+
+    def text(self) -> str:
+        return self._text
+
+    def font(self) -> QFont:  # noqa: D102 - the painted font, for tests
+        return self._font
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setFont(self._font)
+        p.setPen(QColor(theme.MUTED))
+        p.drawText(self.rect(), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self._text)
 
 
 class Toggle(QWidget):
@@ -268,7 +292,7 @@ class IssueRow(QWidget):
         self.level = _Level("good" if self.resolved else issue.level)
         meta.addWidget(self.level)
         began = first_noticed(issue, now)
-        # fixed: the level word already says it, so the date follows it ("fixed  8 Dec · first noticed …")
+        # fixed: the level word already says it, so the date follows it ("Fixed  8 Dec · First noticed …")
         self.began = QLabel((day(issue.resolved or issue.last_seen, now) + " · " + began) if self.resolved else began)
         self.began.setObjectName("faint")
         meta.addWidget(self.began)
@@ -339,8 +363,7 @@ class KnownIssues(QWidget):
         col.setSpacing(2)
         head = QHBoxLayout()
         head.setSpacing(10)
-        self.heading = QLabel("KNOWN ISSUES")
-        self.heading.setObjectName("eyebrow")
+        self.heading = Caption("KNOWN ISSUES")  # the same small caps as the History headings and chart titles
         self.count = QLabel("")
         self.count.setObjectName("faint")
         head.addWidget(self.heading)

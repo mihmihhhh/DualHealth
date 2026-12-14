@@ -24,8 +24,17 @@ def period_px(width: int, frac: float) -> int:
     return max(MIN_PERIOD, round(width * frac))
 
 
+# Ink opacity of a line, by theme. The light values are about half the dark ones ON PURPOSE: light ink on black is a
+# separation of ~5 L* (CIE lightness) while the UI's own hairlines (theme HAIRLINE) sit at ~15.5 L*, so the lines stay
+# a third as strong as the UI's. Dark ink on white at the same opacity separates by 6.3 L*, MORE than a light-theme
+# hairline (6.0 L*): the ribbon and the card edges / chart grids / rings were the same line. Light is now 3.0 L*
+# against a hairline of 8.0 L* (ratio ~0.37, dark 0.33). tests/test_waves_light.py holds the ratio.
+ALPHA = {"dark": (0.07, 0.012), "light": (0.036, 0.006)}  # (base, spread) = bg.js
+
+
 def line_alpha(k: int, dark: bool) -> float:
-    return (0.07 if dark else 0.075) + 0.012 * math.sin(k * 1.3)
+    base, spread = ALPHA["dark" if dark else "light"]
+    return base + spread * math.sin(k * 1.3)
 
 
 def line_y(k: int, s: float, period: int, band_h: float, win_h: float) -> float:

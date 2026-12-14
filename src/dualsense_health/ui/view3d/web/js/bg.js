@@ -16,6 +16,7 @@ const SPEED = 9; // px per second of the first layer (the second runs a little s
 const BAND = 0.56; // height of the wave band as a fraction of the window
 const CENTRE = 0.5; // where its middle sits, as a fraction of the window's height: the same on every page (ui/waves.py)
 const INK = { dark: [243, 244, 246], light: [11, 11, 12] }; // theme.TEXT
+const ALPHA = { dark: { base: 0.07, spread: 0.012 }, light: { base: 0.036, spread: 0.006 } }; // = waves.ALPHA
 const BG = { dark: "#000000", light: "#ffffff" }; // theme.BG
 const LINES = 9;
 // layer = which lines it holds, its period as a fraction of the window width, speed multiplier (sign = direction)
@@ -49,7 +50,7 @@ export function initBackground({ theme, offsetS = 0, epochS = 0, reduced = () =>
     canvas.style.width = cw + "px"; canvas.style.height = bh + "px";
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cw, bh);
-    const [r, g, b] = INK[mode];
+    const [r, g, b] = INK[mode], A = ALPHA[mode];
     ctx.lineWidth = 1;
     for (const k of spec.lines) {
       const amp = h * (0.03 + 0.0075 * k), ph = k * 0.62;
@@ -59,7 +60,7 @@ export function initBackground({ theme, offsetS = 0, epochS = 0, reduced = () =>
         const y = bh / 2 + (k - LINES / 2) * 3.2 + amp * Math.sin(u + ph) + amp * 0.45 * Math.sin(2 * u - ph * 1.7);
         if (s === 0) ctx.moveTo(s, y); else ctx.lineTo(s, y);
       }
-      ctx.strokeStyle = `rgba(${r},${g},${b},${(mode === "dark" ? 0.07 : 0.075) + 0.012 * Math.sin(k * 1.3)})`;
+      ctx.strokeStyle = `rgba(${r},${g},${b},${A.base + A.spread * Math.sin(k * 1.3)})`;
       ctx.stroke();
     }
   }

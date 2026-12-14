@@ -24,7 +24,7 @@ LAYER_ORDER = ("usb", "hid", "sdl", "native")
 STATUS_LEVEL = {"good": "good", "watch": "watch", "bad": "bad", "info": "info"}
 VERDICT_LEVEL = {"native": "good", "steam": "good", "xinput": "watch", "dinput": "watch", "unknown": "info"}
 # The state is said in words as well as colour (UX audit P2-14): same four words on every page.
-STATE_WORD = {"good": "good", "watch": "worth a look", "bad": "needs attention", "info": "info"}
+STATE_WORD = {"good": "Good", "watch": "Worth a look", "bad": "Needs attention", "info": "Info"}  # sentence case
 # Help text. The app font (Hind) already carries generous leading: at common.PROSE_LINE's 150 % a wrapped line sits
 # ~2.4 em from the last, so a paragraph gap no longer reads as a gap. 105 % is a calm ~1.7 em, and the paragraph gap
 # is clearly larger than the line gap (owner readability request, 2026-12-13).
@@ -91,7 +91,7 @@ class StateRow(QWidget):
     def __init__(self, level: str, title: str, detail: str = "", tooltip: str = "") -> None:
         super().__init__()
         self.level = level
-        word = STATE_WORD.get(level, "info")
+        word = STATE_WORD.get(level, "Info")
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 6, 0, 6)
         lay.setSpacing(10)

@@ -67,10 +67,11 @@ MAX_SYNC_WAIT_S = 0.8  # the music is rendered on the fly: hold the first (empty
 CREDIT = "developed by M"
 FPS = 30  # everything moves slowly (lines ~9 px/s, fades >= 1 s): 30 repaints a second look the same, at half the cost
 
+# (light gain 4.3 = the old 2.2 x 0.075/0.036: the waves' light lines got fainter, the titles' keep their strength)
 # palettes: glow = (centre colour, alpha) over the app's own background; gain = how much brighter than the app's lines;
 # page = how bright the 3D page's copy of the lines measures next to Qt's at the same strength (filmed: .75 / .80)
 _DARK = dict(glow=(46, 56, 96), glow_a=0.55, gain=2.6, page=0.75)
-_LIGHT = dict(glow=(200, 206, 232), glow_a=0.60, gain=2.2, page=0.80)
+_LIGHT = dict(glow=(200, 206, 232), glow_a=0.60, gain=4.3, page=0.80)
 
 
 def _smooth(x: float) -> float:

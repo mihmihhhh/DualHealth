@@ -37,6 +37,8 @@ from .about_sheet import AboutSheet
 from .ambient import AmbientStage
 from .brand import APP_NAME, BrandMark
 from .chrome_fade import ChromeFader
+from .cue_hint import WIDTH as CUE_HINT_WIDTH
+from .cue_hint import CueHint
 from .design import FadeStack, RoundButton, fade_in
 from .hub import ControllerHub
 from .notice import NoticeBar, NoticeWatcher
@@ -279,10 +281,18 @@ class MainWindow(QMainWindow):
         keep = self.actions.sizePolicy()
         keep.setRetainSizeWhenHidden(True)
         self.actions.setSizePolicy(keep)
+        # light cues are found where a test starts, not only in Settings: a quiet line at the bottom-left of the test
+        # pages (ui/cue_hint.py). The same width is kept free on the right, so the pills stay centred.
+        self.cue_hint = CueHint(self.hub)
+        self.cue_hint.go_to.connect(self.go)
+        bottom.addWidget(self.cue_hint, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft)
         bottom.addWidget(self.hints, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft)
         bottom.addStretch(1)
         bottom.addWidget(self.actions, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter)
         bottom.addStretch(1)
+        bottom.addSpacing(CUE_HINT_WIDTH)
+        for sig in ("connected", "disconnected"):
+            getattr(self.hub, sig).connect(lambda *_: self.cue_hint.refresh())
         root.addLayout(bottom)
         # no hint text any more (owner, 2026-12-13: "it reads too AI"): what it said now lives where it is needed
         # (tooltips on the actions, the test's own instruction, Help ▸ Questions); passing messages use the soft pill
@@ -632,6 +642,8 @@ class MainWindow(QMainWindow):
         owners.add(who) if covered else owners.discard(who)
         self._covering = owners
         self.actions.setVisible(not owners)
+        if hasattr(self, "cue_hint"):
+            self.cue_hint.setEnabled(not owners)  # not clickable under a sheet; the veil hides the page's own line
         if hasattr(self, "nav"):
             self.nav.setEnabled(not owners & {"sheet", "translator"})  # the menu pill can't be reached under a sheet
         if hasattr(self, "hero"):
@@ -651,6 +663,8 @@ class MainWindow(QMainWindow):
             self.hold_hint.dismiss()  # the hold cue belongs to Buttons only
         self.stack.setCurrentIndex(i)
         self.hints.setCurrentIndex(i)
+        if hasattr(self, "cue_hint"):
+            self.cue_hint.set_page(PAGES[i])
         QTimer.singleShot(0, self._update_veil)
         self.actions.setCurrentIndex(i)
         if changed and not self.stage.reduced_motion and self.actions.graphicsEffect() is None:
