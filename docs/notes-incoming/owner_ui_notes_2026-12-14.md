@@ -1,0 +1,35 @@
+# Owner's UI notes, 2026-12-14: for the Mac agent
+
+Pull `windows-phase` first. It holds your mac-overview-3d merged in, plus:
+- Stray-window fixes (known_issues.IssueRow and common.status_slot now only ever *hide* a widget before it has a
+  parent; trap: tests/test_no_stray_windows.py);
+- `fade_in` doing nothing while AWAY (§94).
+
+**The Windows agent is moving the Xbox translator out of Settings into its own "PS to Xbox" page** (Windows only,
+in the dropdown). Pull before translating Settings strings, to avoid conflicts.
+
+**Yours (UI), in the owner's words where it helps:**
+1. **Overview gyro:** off by default, with a switch to turn it on, close to "Free view". The gyro test stays where
+   it is. The camera-undo icon "is a bit weird": find a clearer one.
+2. **Overview sticks:** "when using the joysticks on overview, I believe it's not doing the full motion". Check
+   that the 3D stick tilt reaches its full range at full deflection (view3d mapping and limits).
+3. **Lighting on the Overview and on the light test:** turn the light bar on or off, and pick colours, including
+   the white profiles.
+4. **Light cues:** not as a line in the bottom corner of the test pages. Put the choice in a hover on the Fix
+   button ("do you want the light-cues help or not").
+5. **Known issues:** the date repeats ("messy"). Show it once, as "First noticed".
+6. **"Needs attention" is too harsh.** The owner's remote: 6 bounces in 1,511 presses "is fine, still playable",
+   and red is too strong for that.
+   - Tell the person whether an issue is fixable here (calibration and the like) or needs physical repair.
+7. **History conclusion:** a calm summary such as "Controller is playable: these don't affect normal play", when
+   true.
+   - It must never give a false "all fine" (or a false alarm). Build it with fake scenarios and traps, as
+     the games check was built (tests/test_game_translator_advice.py).
+8. **Export report:** always on the right, so you don't have to scroll to it.
+
+**Windows findings on your code, FYI:**
+- Every QtWebEngine run on Windows logs ~100 Chromium GPU errors ("context lost", d3d_image_backing) at startup;
+  the view still renders.
+- The 3D view costs ~775 MB on Windows: the app was 615 MB plus 270 MB in QtWebEngineProcess, against ~110 MB
+  without it.
+- See mac_optimising_brief.md for the pause-when-AWAY request.
