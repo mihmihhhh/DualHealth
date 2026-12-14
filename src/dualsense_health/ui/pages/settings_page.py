@@ -12,13 +12,14 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
+from ... import applog
 from ...diagnostics import light_cues
 from ...monitor import control, settings
 from ...storage.paths import data_dir
 from .. import theme
 from ..design import Pill, ask, eased, focus_ring, mix, note_focus, run
 from ..keys import key_text
-from .common import hint, label, prose_html
+from .common import actions_bar, hint, label, prose_html
 
 ROW_PAD = 8  # px above and below a row: airy, but 12 rows still fit at 1280 × 820 (UX audit N-10)
 CUE_LEGEND = "White: get ready  ·  Blue: do it  ·  Red: stop, hands off  ·  Green: done"
@@ -380,7 +381,11 @@ class SettingsPage(QWidget):
         hub.disconnected.connect(lambda _r: self._update_cues())
         self.motion.toggled.connect(lambda on: (settings.save("reduced_motion", on), on_motion(on)))
         self.hint = hint("Changes apply straight away.\n" + key_text("Ctrl+M turns all sound off or on."))
-        self.actions = None
+        # About lives in the bottom row (Settings has no spare height for it: it must not scroll at 1280 × 820)
+        self.about_btn = Pill("About")
+        self.about_btn.setObjectName("secondary")
+        self.about_btn.clicked.connect(lambda: self.window().show_about())
+        self.actions = actions_bar(self.about_btn)
         self._note_gen = 0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._refresh)  # the tracker's CPU/memory line: only while this page is shown
@@ -459,15 +464,24 @@ class SettingsPage(QWidget):
         show.setObjectName("secondary")
         show.setToolTip(str(data_dir()))
         show.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(data_dir()))))
+        logs = Pill("Open logs")
+        logs.setObjectName("secondary")
+        logs.setToolTip(str(applog.log_dir()))
+        logs.clicked.connect(self._open_logs)
         wipe = Pill("Delete history")
         wipe.setObjectName("secondary")
         wipe.clicked.connect(self._delete_history)
-        buttons = QHBoxLayout()
-        buttons.setSpacing(8)
-        buttons.addWidget(show)
-        buttons.addWidget(wipe)
-        buttons.addStretch(1)
-        row.outer.addLayout(buttons)
+        everything = Pill("Delete everything")
+        everything.setObjectName("secondary")
+        everything.clicked.connect(self._delete_everything)
+        self.open_logs_btn, self.delete_history_btn, self.delete_everything_btn = logs, wipe, everything
+        for pair in ((show, logs), (wipe, everything)):  # looking on one line, deleting on the next
+            buttons = QHBoxLayout()
+            buttons.setSpacing(8)
+            for b in pair:
+                buttons.addWidget(b)
+            buttons.addStretch(1)
+            row.outer.addLayout(buttons)
         # one-off result of Delete history, under the buttons (beside them it squeezed the two pills in a narrow
         # window); its line is reserved, so the message appearing moves nothing; clears itself (brief rule 4)
         self.status = _sub("", min_h=20)
@@ -493,6 +507,52 @@ class SettingsPage(QWidget):
             self._note(f"Couldn't delete the history: {exc}")
             return
         self._note("History deleted.")
+
+    @staticmethod
+    def _open_logs() -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(applog.log_dir())))
+
+    def _delete_everything(self) -> None:
+        if not ask(self, "Delete everything?",
+                   "This removes everything DualHealth has saved on this computer: the history, your controllers' "
+                   "names and purchase dates, the saved calibrations that Restore uses, your settings, the logs and "
+                   "all backups. It can't be undone.\n\n"
+                   "Calibrations saved on a controller itself stay on the controller.",
+                   "Delete everything", "Keep"):  # Enter/Esc keep it: the safe answer is the default
+            return
+        from ...storage import wipe
+
+        result = wipe.everything(getattr(self.hub, "_store", None))  # the app's own open history, if there is one
+        self._reset_after_wipe()
+        window = self.window()
+        if hasattr(window, "after_wipe"):
+            window.after_wipe()
+        if result.complete:
+            self._note("Everything deleted. The app starts fresh next time.")
+        else:
+            left = ", ".join(result.failed[:2]) + ("…" if len(result.failed) > 2 else "")
+            self._note(f"Almost everything deleted; couldn't remove {left}.")
+
+    def _reset_after_wipe(self) -> None:
+        """The settings went with the data: the switches and sliders show (and apply) the defaults again. Tracking was
+        already stopped by the wipe, so its switch is only shown off."""
+        cfg = settings.load()
+        self.track.set_on(False)
+        for key, sw in (("health_notices", self.notes), ("intro", self.intro), ("controller_nav", self.pad),
+                        ("reduced_motion", self.motion), ("sounds", self.sounds), ("music", self.music)):
+            if sw.on != bool(cfg[key]):
+                sw.set_on(bool(cfg[key]), emit=True)  # the same path as the person flipping it: applies and saves
+        for key, slider in self.volume.sliders.items():
+            slider.blockSignals(True)
+            slider.setValue(round(cfg[key] * 100))
+            slider.blockSignals(False)
+            self.volume.values[key].setText(f"{slider.value()} %")
+        self.volume._pending.clear()
+        from ...sound import player
+
+        player().set_volume(cfg["sound_volume"], cfg["music_volume"])
+        self._update_cues()
+        self._update_controller_row()
 
     def _note(self, text: str) -> None:
         """A one-off message under Your data; it clears itself after a few seconds (brief rule 4)."""

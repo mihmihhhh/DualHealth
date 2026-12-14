@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 
 from ..storage import registry
 from . import theme
+from .about_sheet import AboutSheet
 from .ambient import AmbientStage
 from .brand import APP_NAME, BrandMark
 from .chrome_fade import ChromeFader
@@ -52,6 +53,7 @@ from .pages.sticks import SticksPage
 from .pages.triggers import TriggersPage
 from .pages.troubleshoot import TroubleshootPage
 from .register import RegisterSheet
+from .welcome import WelcomeSheet
 
 PAGES = ("Overview", "Sticks", "Buttons", "Triggers", "Haptics", "Sound & light", "Touch & motion", "History", "Help",
          "Settings")
@@ -314,6 +316,11 @@ class MainWindow(QMainWindow):
         self.toast_pill = self.hold_hint  # ONE pill for the cue and the toast, queued (UX explore #15)
         self.register = RegisterSheet(stage)  # first connection of a controller: optional registration (§23, §41)
         self.register.done.connect(self._after_register)
+        self.welcome = WelcomeSheet(stage)  # first launch: what the app promises (§84); before the registration
+        self.welcome.done.connect(self._after_welcome)
+        self.about_sheet = AboutSheet(stage)  # Settings ▸ About
+        self.about_sheet.done.connect(self._update_veil)
+        self.about_sheet.welcome_again.connect(self._welcome_again)
         self.hub.connected.connect(lambda _i: self._set_offline(False))
         self.hub.disconnected.connect(lambda _r: self._set_offline(True))
         QTimer.singleShot(OFFLINE_GRACE_MS, lambda: self._set_offline(self.hub.ds is None, wait=False))
@@ -337,6 +344,10 @@ class MainWindow(QMainWindow):
         # lets the mouse through), and returns as the camera comes out
         self.fader = ChromeFader([brand_w, self.nav, right_w, self.stack, self.actions], self)
         self.hero.zoomChanged.connect(self.fader.set_level)
+        from .. import about
+
+        # due once per WELCOME_VERSION; the simulator (tests, tools) skips it unless asked, like the registration
+        self._welcome_pending = about.welcome_due(cfg) and (simulate is None or os.environ.get("DSH_WELCOME") == "1")
         self._intro_due = (cfg.get("intro", True) and not self.stage.reduced_motion
                            and (simulate is None or os.environ.get("DSH_INTRO") == "1"))
         # the opening titles bring their own music; without them, a soft bloom as the app opens
@@ -420,7 +431,7 @@ class MainWindow(QMainWindow):
         self.nav.select(self._stepped(delta))
 
     def _shortcut_page(self, i: int) -> None:
-        if not self.register.isVisible():
+        if not any(s.isVisible() for s in self._sheets()):
             self.nav.select(i)
 
     def _escape(self) -> None:
@@ -441,6 +452,10 @@ class MainWindow(QMainWindow):
         """○ on the controller: skip the intro, close the registration sheet or the health note."""
         if getattr(self, "intro", None) is not None and self.intro.isVisible():
             self.intro.skip()
+        elif self.welcome.isVisible() and self.welcome.isEnabled():
+            self.welcome.dismiss()
+        elif self.about_sheet.isVisible():
+            self.about_sheet.close_sheet()
         elif self.register.isVisible() and self.register.isEnabled():
             self.register.skip()
         elif self.notice.isVisible():
@@ -508,6 +523,7 @@ class MainWindow(QMainWindow):
         """The opening is over: the chrome may now step back for a close-up."""
         self.hero.show_chrome(True)
         self.fader.enabled = True
+        self._maybe_welcome()
 
     def toggle_all_sound(self) -> None:
         """Ctrl+M: everything quiet in one go (or back on); the Settings switches follow."""
@@ -577,12 +593,19 @@ class MainWindow(QMainWindow):
             return
         if hasattr(self, "register") and self.register.isVisible():
             self.register.setGeometry(self._veil_rect())
+        for sheet in (self.welcome, self.about_sheet) if hasattr(self, "about_sheet") else ():
+            if sheet.isVisible():
+                sheet.setGeometry(self._veil_rect())
         live = PAGES[self.stack.currentIndex()] not in ("History", "Help", "Settings")
         settled = time.monotonic() - getattr(self, "_offline_since", 0.0) >= VEIL_WAIT_MS / 1000
         veiled = getattr(self, "_offline", False) and live and settled
         self.offline.set_shown(veiled, self._veil_rect())
         self._cover_actions(veiled, "veil")
-        self._cover_actions(hasattr(self, "register") and self.register.isVisible(), "sheet")
+        self._cover_actions(any(s.isVisible() for s in self._sheets()), "sheet")
+
+    def _sheets(self) -> list:
+        """The opaque sheets that can cover the page: registration, welcome, About."""
+        return [getattr(self, n) for n in ("register", "welcome", "about_sheet") if hasattr(self, n)]
 
     def _cover_actions(self, covered: bool, who: str) -> None:
         """The page's action pills are hidden (not just dimmed) while a veil or the registration sheet covers the
@@ -646,6 +669,8 @@ class MainWindow(QMainWindow):
                 self._ask_after_intro = True
                 self.intro.finished.connect(lambda: QTimer.singleShot(900, self.ask_registration))
             return
+        if getattr(self, "_welcome_pending", False) or self.welcome.isVisible():
+            return  # the welcome comes first; _after_welcome asks again
         if self.register.isVisible() and self.register.mac == info.mac:
             return  # already open (a reconnect): keep what's been typed
         if force or registry.needs_asking(info.mac):
@@ -653,6 +678,61 @@ class MainWindow(QMainWindow):
                 self.menu_panel.close_menu(back_to_pill=False)
             self.register.open_for(info.mac, info.firmware.hw_info if info.firmware else None, self._veil_rect())
             self._cover_actions(True, "sheet")  # the page behind is hidden whole, and the menu pill is off (#25)
+
+    # ------------------------------------------------------------------------------------------ welcome (§84)
+    def _maybe_welcome(self) -> None:
+        """First launch: the notice comes once the app has fully arrived (the intro, the controller's entrance alone,
+        then the UI), over the settled window, and before the controller is registered. Never over another flow."""
+        if not getattr(self, "_welcome_pending", False) or getattr(self, "_welcome_queued", False):
+            return
+        self._welcome_queued = True
+        intro = getattr(self, "intro", None)
+        if intro is not None and intro.isVisible():  # still dissolving: wait for the titles to be gone
+            intro.finished.connect(lambda: QTimer.singleShot(600, self.show_welcome))
+        else:
+            QTimer.singleShot(900, self.show_welcome)
+
+    def show_welcome(self, force: bool = False) -> None:
+        """Open the notice (force: Settings ▸ About ▸ Read the welcome again)."""
+        if self.welcome.isVisible():
+            return
+        if not force and not getattr(self, "_welcome_pending", False):
+            return
+        if self.register.isVisible():  # (a re-read from Settings while the registration is open: not now)
+            return
+        if self.nav.is_open():
+            self.menu_panel.close_menu(back_to_pill=False)
+        self.welcome.open_at(self._veil_rect())
+        self._cover_actions(True, "sheet")
+
+    def _after_welcome(self, acknowledged: bool) -> None:
+        first = getattr(self, "_welcome_pending", False)
+        self._welcome_pending = False
+        self._update_veil()
+        if first and self.hub.info is not None:  # the controller was waiting for its turn
+            QTimer.singleShot(400, self.ask_registration)
+
+    def show_about(self) -> None:
+        """Settings ▸ About."""
+        if any(s.isVisible() for s in self._sheets()):
+            return
+        if self.nav.is_open():
+            self.menu_panel.close_menu(back_to_pill=False)
+        self.about_sheet.open_at(self._veil_rect())
+        self._cover_actions(True, "sheet")
+
+    def _welcome_again(self) -> None:
+        """About ▸ Read the welcome again: the About sheet leaves, then the notice opens."""
+        self.about_sheet.hide()
+        self.show_welcome(force=True)
+
+    def after_wipe(self) -> None:
+        """Settings ▸ Your data ▸ Delete everything has run: what the window shows from the old data is cleared. The
+        welcome is due again (its flag went with the settings) and shows the next time the app starts; the controller
+        is asked about again when it next connects."""
+        self._controller_name = ""
+        self.subtitle.setText(self.hub.info.transport_name if self.hub.info is not None else "Not connected")
+        self.pages[PAGES.index("History")].refresh(force=True)
 
     def _after_register(self) -> None:
         self._update_veil()  # the sheet is gone: the pills and the menu pill come back
