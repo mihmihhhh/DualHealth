@@ -2,8 +2,11 @@
 
 Fed by health/issues.py (`known(store, cid)`): open issues first (needs attention, then worth a look), a quiet one
 dimmed ("not seen since …"), and everything a test showed fixed in a collapsed "Fixed (n)" group. Each issue is one
-unboxed row like History's findings: a dot, the title, one line of when it began, the latest change, and a short
-timeline that opens on request. All the wording lives in `words()` / `ago()` so it can be tested without a window.
+unboxed row like History's findings: a dot, the title, ONE line of when it was first noticed and where, one calm line
+on whether it is fixable here or needs a physical fix (issue_advice.py), the latest change only when something
+changed after that first sighting, and a short timeline of those changes that opens on request. How loudly a level
+reads ("Worth a look" amber, "Needs attention" red) is issue_advice.display_level. All the wording lives in `words()`
+/ `ago()` so it can be tested without a window.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ from PySide6.QtWidgets import (
 from ... import i18n
 from ...health import issues as issue_log
 from ...i18n import mark, tr, trn
-from .. import theme
+from .. import issue_advice, theme
 from ..design import focus_ring, note_focus
 from .common import VerdictDot
 
@@ -97,17 +100,30 @@ def first_noticed(issue: issue_log.Issue, now: float | None = None) -> str:
                 tr("First noticed {day}", day=when))
 
 
+def changes(issue: issue_log.Issue) -> list[dict]:
+    """The log after the first sighting: what changed since it was first noticed (oldest first). The first entry IS
+    the first sighting, which the header already says once ("First noticed 13 Dec during play")."""
+    return list(issue.log[1:])
+
+
 def latest(issue: issue_log.Issue, now: float | None = None) -> str:
-    """'Confirmed by the bounce test · 2 days ago' from the newest log line."""
-    if not issue.log:
+    """'Confirmed by the bounce test · 2 days ago' from the newest change; empty while nothing changed since the first
+    sighting (a newly noticed issue shows just the one "First noticed" line)."""
+    ch = changes(issue)
+    if not ch:
         return ""
-    last = issue.log[-1]
+    last = ch[-1]
     return tr("{what} · {when}", what=words(last), when=ago(last["ts"], now))
 
 
 def timeline(issue: issue_log.Issue, now: float | None = None) -> list[tuple[str, str]]:
-    """(date, words) per log line, oldest first."""
-    return [(day(e["ts"], now), words(e)) for e in issue.log]
+    """(date, words) per change after the first sighting, oldest first."""
+    return [(day(e["ts"], now), words(e)) for e in changes(issue)]
+
+
+def shown_level(issue: issue_log.Issue) -> str:
+    """The level the row wears: good once fixed, else the proportionate display level (issue_advice)."""
+    return "good" if not issue.active else issue_advice.for_issue(issue)
 
 
 # ---------------------------------------------------------------------------------------------- small widgets
@@ -279,7 +295,8 @@ class IssueRow(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 7, 0, 7)
         lay.setSpacing(10)
-        lay.addWidget(VerdictDot("good" if self.resolved else issue.level, top=9), 0, Qt.AlignmentFlag.AlignTop)
+        self.shown = shown_level(issue)
+        lay.addWidget(VerdictDot(self.shown, top=9), 0, Qt.AlignmentFlag.AlignTop)
         col = QVBoxLayout()
         col.setSpacing(3)
         self.title = QLabel(i18n.tr_stored(issue.title))
@@ -290,7 +307,7 @@ class IssueRow(QWidget):
         col.addWidget(self.title, 0, Qt.AlignmentFlag.AlignLeft)
         meta = QHBoxLayout()
         meta.setSpacing(8)
-        self.level = _Level("good" if self.resolved else issue.level)
+        self.level = _Level(self.shown)
         meta.addWidget(self.level)
         began = first_noticed(issue, now)
         # fixed: the level word already says it, so the date follows it ("Fixed  8 Dec · First noticed …")
@@ -300,6 +317,14 @@ class IssueRow(QWidget):
         meta.addWidget(self.began)
         meta.addStretch(1)
         col.addLayout(meta)
+        self.advice_kind = issue_advice.advice(issue.key).kind
+        self.advice = QLabel(tr(issue_advice.advice(issue.key).line))  # fixable here, or needs a physical fix
+        self.advice.setObjectName("muted")
+        self.advice.setFont(theme.ui_font(12))
+        self.advice.setWordWrap(True)
+        if self.resolved:  # fixed: nothing left to advise (hide only: a not-yet-placed widget would open a window)
+            self.advice.hide()
+        col.addWidget(self.advice, 0, Qt.AlignmentFlag.AlignLeft)
         self.latest = QLabel(latest(issue, now))
         self.latest.setObjectName("muted")
         self.latest.setFont(theme.ui_font(12))
@@ -313,7 +338,7 @@ class IssueRow(QWidget):
             self.quiet_note.hide()
         col.addWidget(self.quiet_note, 0, Qt.AlignmentFlag.AlignLeft)
         self.toggle = Toggle(tr("Timeline"))
-        if not (issue.log or issue.detail):
+        if not (changes(issue) or issue.detail):
             self.toggle.hide()
         col.addWidget(self.toggle, 0, Qt.AlignmentFlag.AlignLeft)
         self.timeline = _Timeline(issue, now)
@@ -323,13 +348,13 @@ class IssueRow(QWidget):
         lay.addLayout(col, 0)
         lay.addStretch(1)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-        self._labels = [self.title, self.latest]
+        self._labels = [self.title, self.advice, self.latest]
         if self.quiet:  # an old, unconfirmed worry: still there, but not as loud as a current one
             fx = QGraphicsOpacityEffect(self)
             fx.setOpacity(QUIET_OPACITY)
             self.setGraphicsEffect(fx)
         self.setAccessibleName(
-            tr("{title}, {level}", title=self.title.text(), level=tr(LEVEL_WORDS.get(issue.level, issue.level)))
+            tr("{title}, {level}", title=self.title.text(), level=tr(LEVEL_WORDS.get(self.shown, self.shown)))
             if not self.resolved else tr("{title}, fixed", title=self.title.text()))
         if open_:
             self.toggle.set_open(True)
@@ -345,6 +370,8 @@ class IssueRow(QWidget):
         otherwise reports its narrowest wrap, and the page scrolls although everything fits)."""
         w = max(120, min(480, width - 24))  # 24 = the dot and its gap
         for lab in self._labels:
+            if lab.isHidden():  # hidden for good (fixed: no advice; nothing changed: no latest line)
+                continue
             lab.setMinimumSize(0, 0)
             lab.setMaximumSize(16777215, 16777215)
             lab.setFixedWidth(w)
@@ -413,7 +440,8 @@ class KnownIssues(QWidget):
                 w = box.takeAt(0).widget()
                 if w is not None:
                     w.deleteLater()
-        open_ = [i for i in items if i.active]
+        open_ = sorted((i for i in items if i.active),  # the loudest first, by how loudly each one reads
+                       key=lambda i: (-issue_log.RANK.get(shown_level(i), 0), -i.last_seen))
         fixed = [i for i in items if not i.active]
         for i in open_:
             self._add(self.open_box, i)
