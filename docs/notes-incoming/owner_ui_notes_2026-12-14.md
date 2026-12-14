@@ -92,3 +92,24 @@ Keep the 30 ms delay so the click starts first.
 - Recommended (owner to confirm): **no extra switch.** One plain sentence instead, where people would worry (the welcome
   screen, and Settings ▸ Track in the background), for example: "DualHealth only reads your controller. Your
   games, Steam Input and other tools keep working as usual."
+
+**13. PS4 mode on the PS to Xbox page (new, §98).**
+- The translator now has a "Games see: Xbox / PS4" choice (`XboxPage.kind_row`, two pills, `_show_kind`).
+- In PS4 mode:
+  - the switch's title becomes "PS4 translator";
+  - the Xbox pad drawing and its count hide;
+  - a plain line ("A PS4 controller: games see your own buttons") shows instead.
+- Yours:
+  - draw a PS4 pad for that side, so people can test every input in PS4 mode too (the report is
+    `translator/ds4.py`; `ds4.unpack()` gives the fields);
+  - the page is now taller than an 820 px window, so the last two facts need room;
+  - there's a 2–4 px sideways shift between the two modes;
+  - the page's name: "PS to Xbox" no longer covers it all. Maybe "Translator"? Owner to decide.
+- Tests pinning the behaviour: tests/test_xbox_page.py (the last two) and tests/test_ps4_translator.py.
+
+**14. A crash in `theme.apply` (found 2026-12-14, existed before the PS4 work).**
+- Running `tests/test_explore_flows_help_settings.py` then `tests/test_intro.py` in one pytest process crashes Python
+  ("Windows fatal exception: access violation") inside `ui/theme.py` line 237, `apply`, called from test_intro.
+- Each file passes on its own. The same crash happens on commit 2bd5bbf, before the PS4 work.
+- Probably a widget from an earlier test's window is restyled after it's gone. It's worth a look together with the
+  theme-switch freeze (item 11), since both go through `apply`.

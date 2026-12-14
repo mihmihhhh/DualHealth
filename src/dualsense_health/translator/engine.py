@@ -1,5 +1,6 @@
-"""The Xbox translator at run time (§85): every DualSense report becomes the virtual Xbox pad's state, and a game's
-rumble comes back to the DualSense's motors.
+"""The translator at run time (§85, §98): every DualSense report becomes the virtual pad's state (an Xbox 360 pad,
+or a PS4 controller with kind=DS4), and a game's rumble comes back to the DualSense's motors (a PS4 game's light-bar
+colour too, to the DualSense's light bar).
 
 Qt-free so it can be tested anywhere and run in the app or, later, the background tracker:
     t = Translator(send_rumble=lambda large, small: ...)   # send_rumble: safe to call from the driver's thread
@@ -24,16 +25,23 @@ import threading
 import time
 from collections.abc import Callable
 
-from . import xusb
+from . import ds4, xusb
 
 STALE_S = 0.25  # no report for this long while translating: the game gets a neutral pad (see `stale`)
 RUMBLE_HZ = 30  # most rumble updates per second sent to the DualSense (latest value wins)
 
 
 class Translator:
-    def __init__(self, send_rumble: Callable[[int, int], None], pad_factory=None) -> None:
+    def __init__(self, send_rumble: Callable[[int, int], None], pad_factory=None, kind: str = "x360",
+                 send_light: Callable[[tuple[int, int, int] | None], None] | None = None) -> None:
         self._send_rumble = send_rumble
+        self._send_light = send_light  # None = give the light bar back (the translator stopped)
         self._factory = pad_factory
+        self.kind = kind
+        self._counter = 0
+        self.last_light: tuple[int, int, int] | None = None  # last colour sent to the DualSense
+        self._pending_light: tuple[int, int, int] | None = None
+        self._last_light_t = -1.0
         self._pad = None
         self._lock = threading.Lock()
         self.reports = 0
@@ -60,7 +68,10 @@ class Translator:
                 from .vigem import VirtualPad
 
                 factory = VirtualPad.open
-            self._pad = factory(on_rumble=self._on_rumble)
+            if self.kind == "ds4":
+                self._pad = factory(on_rumble=self._on_rumble, kind="ds4", on_light=self._on_light)
+            else:
+                self._pad = factory(on_rumble=self._on_rumble)
             self._neutral = True
             self._last_feed = time.monotonic()
 
@@ -76,14 +87,19 @@ class Translator:
         self.reports += 1
         self._last_feed = t if t is not None else time.monotonic()
         self._neutral = False
-        if not pad.update(xusb.from_state(state)):
+        if self.kind == "ds4":
+            self._counter = (self._counter + 1) & 0xFFFF
+            report = ds4.from_state(state, self._counter)
+        else:
+            report = xusb.from_state(state)
+        if not pad.update(report):
             self.updates_failed += 1
 
     def neutral(self) -> None:
         """Centre the sticks, release everything (the DualSense went away mid-game)."""
         pad = self._pad
         if pad is not None and not self._neutral:
-            pad.update(xusb.XusbReport())
+            pad.update(self._neutral_report())
             self._neutral = True
 
     def stale(self, now: float | None = None) -> bool:
@@ -95,6 +111,14 @@ class Translator:
             return True
         return False
 
+    def _neutral_report(self):
+        return ds4.neutral() if self.kind == "ds4" else xusb.XusbReport()
+
+    def _on_light(self, red: int, green: int, blue: int) -> None:  # the driver's thread: record only
+        if self._pad is not None:
+            with self._rumble_lock:
+                self._pending_light = ds4.light(red, green, blue)
+
     def _on_rumble(self, large: int, small: int) -> None:  # the driver's thread: record only, never send from here
         self.rumble_events += 1
         if self._pad is not None:
@@ -105,6 +129,7 @@ class Translator:
         """Timer tick on the caller's thread: let go if stale, send the game's latest rumble (rate-limited)."""
         now = now if now is not None else time.monotonic()
         self.stale(now)
+        self._pump_light(now)
         with self._rumble_lock:  # take it and clear it as one step: a newer request (often the game's "stop")
             want = self._pending  # written between the two would otherwise be wiped (audit, 2026-12-14)
             if want is None or self._pad is None:
@@ -120,17 +145,41 @@ class Translator:
         self.rumble_sent += 1
         self._send_rumble(*want)
 
+    def _pump_light(self, now: float) -> None:
+        if self._send_light is None:
+            return
+        with self._rumble_lock:
+            want = self._pending_light
+            if want is None or self._pad is None:
+                return
+            if want == self.last_light:
+                self._pending_light = None
+                return
+            if now - self._last_light_t < 1.0 / RUMBLE_HZ:
+                return
+            self._pending_light = None
+        self._last_light_t = now
+        self.last_light = want
+        self._send_light(want)
+
     def stop(self) -> None:
         """Unplug the virtual pad and stop any rumble the game left on. Safe twice."""
         with self._lock:
             pad, self._pad = self._pad, None
             self._pending = None
+            self._pending_light = None
         if pad is None:
             return
         try:
-            pad.update(xusb.XusbReport())
+            pad.update(self._neutral_report())
         finally:
             pad.close()
+        if self.last_light is not None:
+            self.last_light = None
+            try:
+                self._send_light(None)  # the game's colour doesn't outlive the translator
+            except Exception:  # noqa: BLE001
+                pass
         if self.last_rumble != (0, 0):
             self.last_rumble = (0, 0)
             try:

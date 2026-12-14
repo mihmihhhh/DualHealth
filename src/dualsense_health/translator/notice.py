@@ -12,6 +12,8 @@ import sys
 SETTING = "xbox_translator"  # on/off, off by default
 HIDE_SETTING = "xbox_translator_hide"  # hide the DualSense from games while translating (HidHide)
 HIDE_DEFAULT = False  # opt-in (owner, 2026-12-14): HidHide is an extra you install and then confirm
+KIND_SETTING = "xbox_translator_kind"  # what games see: XBOX (default) or PLAYSTATION (a PS4 controller, §98)
+XBOX, PLAYSTATION = "xbox", "playstation"
 ACCEPTED = "xbox_translator_accepted"  # the NOTICE_VERSION last agreed to (0 = never)
 NOTICE_VERSION = 3  # 2: Steam games don't need it; HidHide is rarely needed (§90). 3: anti-cheat is your
 # own choice; HidHide is turned on from the PS to Xbox page (owner, 2026-12-14)
@@ -42,6 +44,7 @@ NO_DRIVER = ("Needs the ViGEmBus driver, which isn't on this PC. Switch on to se
              "doesn't install drivers.")
 READY = "Off. Games that only understand Xbox controllers won't see the DualSense."
 RUNNING = "On: games see an Xbox controller"  # status() adds " (player N)."
+RUNNING_PS4 = "On: games see a PS4 controller."
 
 # HidHide is rarely needed (§89–90): only a game that also reads the DualSense shows two controllers. Calm words.
 HIDE_NOT_INSTALLED = "If a game shows two controllers, the optional HidHide fixes that."
@@ -106,7 +109,15 @@ def accept() -> None:
     settings.save(ACCEPTED, NOTICE_VERSION)
 
 
-def status(running: bool = False, player: int | None = None) -> tuple[str, str]:
+def kind(cfg: dict | None = None) -> str:
+    """What games see while the translator is on: XBOX or PLAYSTATION."""
+    from ..monitor import settings
+
+    value = (cfg if cfg is not None else settings.load()).get(KIND_SETTING, XBOX)
+    return value if value in (XBOX, PLAYSTATION) else XBOX
+
+
+def status(running: bool = False, player: int | None = None, kind_: str = XBOX) -> tuple[str, str]:
     """(state, words): state is unsupported | no_driver | ready | running."""
     if sys.platform != "win32":
         return "unsupported", UNSUPPORTED
@@ -115,9 +126,12 @@ def status(running: bool = False, player: int | None = None) -> tuple[str, str]:
     if not driver_installed():
         return "no_driver", NO_DRIVER
     if running:
+        if kind_ == PLAYSTATION:
+            return "running", RUNNING_PS4
         return "running", RUNNING + (f" (player {player})." if player else ".")
     return "ready", READY
 
 
-__all__ = ["ACCEPTED", "NEEDS", "NOTICE_VERSION", "POINTS", "SETTING", "accept", "accepted", "ready",
+__all__ = ["ACCEPTED", "KIND_SETTING", "NEEDS", "NOTICE_VERSION", "PLAYSTATION", "POINTS", "SETTING", "XBOX",
+           "accept", "accepted", "kind", "ready",
            "requirements", "status"]

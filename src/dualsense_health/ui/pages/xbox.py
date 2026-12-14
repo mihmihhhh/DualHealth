@@ -1,7 +1,7 @@
 """PS to Xbox (Windows only, owner 2026-12-14): the Xbox translator as a feature of its own, out of Settings.
 
 Built like Settings (same headings, rows, gaps and centring) so it reads as part of the same app:
-    left    TRANSLATOR      the switch and its live line
+    left    TRANSLATOR      the switch and its live line, then what games see: Xbox or PS4 (§98)
             OPTIONAL        hiding the DualSense from games (HidHide): an extra the person installs themselves and
                             then confirms; until it's installed the row says so and offers the maker's page
             GOOD TO KNOW    Steam, Epic / EA / other launchers, anti-cheat, two controllers, privacy
@@ -28,6 +28,16 @@ from .settings_page import PlainRow, SettingRow, Switch, _gap, _heading, _margin
 
 XBOX_TITLE = "Xbox translator"
 XBOX_SUB = "Lets games that only understand Xbox controllers use your DualSense. Only while this app is open."
+PS4_TITLE = "PS4 translator"
+PS4_SUB = ("Lets games that know the PS4 controller, but not the DualSense, use your DualSense. Only while this app "
+           "is open.")
+KIND_TITLE = "Games see"
+KIND_SUB = {notice.XBOX: "An Xbox controller. For games made for Xbox controllers.",
+            notice.PLAYSTATION: "A PS4 controller: the same buttons, touchpad, motion and light bar. Adaptive "
+                                "triggers stay off."}
+KIND_LABELS = ((notice.XBOX, "Xbox"), (notice.PLAYSTATION, "PS4"))
+PS4_PAD_TITLE = "A PS4 controller"
+PS4_PAD_LINE = "Games see your own buttons, so there's nothing to map."
 HIDE_TITLE = "Hide the DualSense from games"
 HIDE_SUB = ("Only for the few games that show two controllers. Needs HidHide, a free tool you install yourself. "
             "No adaptive triggers while it's on.")
@@ -89,6 +99,15 @@ class XboxPage(QWidget):
         self.xbox_row.setToolTip(PS_HINT)
         self.xbox.setToolTip(PS_HINT)
         self.xbox.toggled.connect(self._on_xbox)
+        self.kind_row = PlainRow(KIND_TITLE, KIND_SUB[notice.XBOX])
+        self.kind_sub = self.kind_row.sub
+        self.kind_pills: dict[str, Pill] = {}
+        for key, label in KIND_LABELS:
+            pill = Pill(label)
+            pill.clicked.connect(lambda _=False, k=key: self._on_kind(k))
+            self.kind_pills[key] = pill
+            self.kind_row.top.addWidget(pill, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.kind_row.beside = 2 * (72 + 8) + 16
 
         self.hide = Switch(False)
         self.hide_row = SettingRow(HIDE_TITLE, HIDE_SUB, self.hide)
@@ -105,6 +124,7 @@ class XboxPage(QWidget):
 
         left.addWidget(_heading("Translator"))
         left.addWidget(self.xbox_row)
+        left.addWidget(self.kind_row)
         left.addSpacing(_gap())
         left.addWidget(_heading("Optional"))
         left.addWidget(self.hide_row)
@@ -123,6 +143,9 @@ class XboxPage(QWidget):
         self.pad.setMinimumHeight(250)
         self.pad.setToolTip(MAPPING)
         right.addWidget(self.pad)
+        self.ps4_line = PlainRow(PS4_PAD_TITLE, PS4_PAD_LINE)
+        self.ps4_line.hide()  # shown instead of the Xbox drawing in PS4 mode (only hidden before placement)
+        right.addWidget(self.ps4_line)
         right.addSpacing(18)  # air between the drawing and the words under it
         self.count_row = PlainRow(count_text(0), PAD_HINT_OFF)
         self.count = self.count_row.text.itemAt(0).widget()  # the row's title: the count
@@ -139,7 +162,8 @@ class XboxPage(QWidget):
         right.addWidget(self.games)
         right.addStretch(1)
 
-        self.rows = [self.xbox_row, self.hide_row, self.get_row, *self.facts, self.count_row]
+        self.rows = [self.xbox_row, self.kind_row, self.hide_row, self.get_row, *self.facts, self.count_row,
+                     self.ps4_line]
         self._hooked = False
         if hasattr(hub, "state"):
             hub.state.connect(self.on_state)
@@ -181,6 +205,31 @@ class XboxPage(QWidget):
         tr.set_enabled(on)
         self.refresh()
 
+    def _on_kind(self, kind: str) -> None:
+        tr = self._translator()
+        if tr is None or notice.kind() == kind:
+            self.refresh()
+            return
+        tr.set_kind(kind)
+        self.reset()
+        self.refresh()
+
+    def _show_kind(self, kind: str) -> None:
+        ps4 = kind == notice.PLAYSTATION
+        for key, pill in self.kind_pills.items():
+            name = "" if key == kind else "secondary"  # the chosen one is the filled pill
+            if pill.objectName() != name:
+                pill.setObjectName(name)
+                pill.style().unpolish(pill)
+                pill.style().polish(pill)
+            pill.setAccessibleDescription("Chosen" if key == kind else "")
+        self.kind_sub.set_html(line_html(KIND_SUB[kind], ""))
+        self.xbox_row.text.itemAt(0).widget().setText(PS4_TITLE if ps4 else XBOX_TITLE)
+        self.xbox.setAccessibleName(PS4_TITLE if ps4 else XBOX_TITLE)
+        self.pad.setVisible(not ps4)
+        self.count_row.setVisible(not ps4)
+        self.ps4_line.setVisible(ps4)
+
     def _confirm_hide(self) -> bool:
         return ask(self, HIDE_ASK_TITLE, HIDE_ASK, HIDE_ASK_YES)
 
@@ -203,13 +252,16 @@ class XboxPage(QWidget):
         if tr is None:
             return
         running = tr.engine.running
+        kind = notice.kind()
+        self._show_kind(kind)
+        idle = PS4_SUB if kind == notice.PLAYSTATION else XBOX_SUB
         if self.xbox.on != running:
             self.xbox.set_on(running)
         state, words = tr.status()
         line = words if running or state in ("no_driver", "error") else ""
         tone = "bad" if state == "error" else "watch" if state == "no_driver" else ""
-        self.xbox_sub.setAccessibleDescription(line or XBOX_SUB)
-        self.xbox_sub.set_html(line_html(line or XBOX_SUB, tone if line else ""))
+        self.xbox_sub.setAccessibleDescription(line or idle)
+        self.xbox_sub.set_html(line_html(line or idle, tone if line else ""))
 
         hstate, hwords = tr.hide_status()
         installed = hstate != "not_installed"

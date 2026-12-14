@@ -4491,3 +4491,62 @@ of Xbox to test if all Xbox features are working").**
 - The owner confirmed the theme switch freezes the whole app (sound and animations), which matches the
   240–280 ms restyle above. Handed to the Mac agent: owner_ui_notes_2026-12-14.md, item 11.
 - Remaining UI and wording work on the page also went to the Mac agent (items 9–12 of the same file).
+
+## 98. The PS4 translator: games can see a PS4 controller too (2026-12-14)
+
+The owner asked for a PlayStation translator next to the Xbox one: "PS3, PS4 and PS5". It's a switch on the PS to Xbox
+page: **Games see: Xbox / PS4**. It's off unless the translator is on, and Xbox is the default.
+
+**Why only PS4.** ViGEmBus (the one driver we use, never installed by us) can present exactly two controllers: an
+Xbox 360 pad and a DualShock 4. This comes from nefarius/ViGEmClient `include/ViGEm/Common.h`: `VIGEM_TARGET_TYPE` is
+`Xbox360Wired` or `DualShock4Wired`. It has no PS3 and no PS5 target, and ViGEmBus is retired, so none is coming.
+- A PS5 controller isn't needed anyway: games that support the DualSense read it directly.
+- PC games that know the PS3 controller also know the PS4 one or Xbox.
+- The PS4 mode is for games that know the PS4 controller but not the DualSense, which is common among PS4-era ports.
+
+**How it works.**
+- `translator/ds4.py` maps a ControllerState to ViGEm's `DS4_REPORT_EX`: 63 bytes, a real DS4 USB input report
+  without its ID. The layout comes from the official header above.
+  - The D-pad codes are the DualSense's own (0–7, 8 = none), and the sticks keep their direction (no Y flip, unlike
+    Xbox).
+  - Create maps to Share; Mute and the Edge paddles map to nothing.
+  - Motion is passed through raw: same sensor scale.
+  - The timestamp is converted from 0.33 µs to 5.33 µs units (÷16).
+  - Touch y is scaled 1080 → 943.
+  - Battery level, with the cable bit on USB.
+  - A report counter keeps games seeing new reports.
+- `vigem.VirtualPad(kind=DS4)` plugs it in, using `vigem_target_ds4_update_ex_ptr`.
+  - The bundled ViGEmClient.dll is an older build, without `ds4_await_output_report`, so a game's output comes
+    through the classic `vigem_target_ds4_register_notification` callback (large, small, DS4_LIGHTBAR_COLOR by value).
+    The same keep-alive rule as §86 applies on unplug.
+- The engine sends the game's rumble *and light-bar colour* to the DualSense, both rate-limited (RUMBLE_HZ) from the
+  window thread.
+  - When the translator stops, the person's own colour comes back, or the app's normal `DEFAULT_LIGHTBAR` if there
+    was none.
+  - A bug caught while writing its test: the game's first colour must never be remembered as "ours" (`_light_taken`).
+- Switching Xbox ↔ PS4 while on unplugs one virtual pad and plugs in the other. It's a single listener, never two
+  pads.
+- **Our own virtual pad isn't "another controller".** It shows up as a real-looking 054C:05C4 "Wireless Controller",
+  so without care, a dropped DualSense would make the app say "a PS4 controller is connected".
+  - `device.is_virtual(path)` walks the Windows device tree (cfgmgr32). A virtual pad's bus node sits on `ROOT\…`
+    (seen: HID → USB\VID_054C&PID_05C4 → ROOT\SYSTEM\0002); a real one sits on a USB port or Bluetooth.
+  - `other_pads()` skips virtual pads, so DS4Windows and DSX ones don't count either.
+  - Checked live: the owner's DualSense counts as real, the virtual DS4 as virtual.
+
+**Checked on the owner's PC** (tools/ps4_translator_check.py, normal user, nothing sent to the real DualSense):
+- Windows sees the virtual "Wireless Controller".
+- Made-up states read back through HID like a game would: every button, the D-pad, sticks, triggers, motion and two
+  fingers. All matched.
+- Acting as a game, an output report 0x05 sent rumble 220/40 and light bar 255/64/0, and both came back.
+- `--live`: the real DualSense at 250 reports/s for 4 s. 1,001 of 1,001 reached the virtual pad, with sticks and
+  motion matching every time. The translator adds well under a millisecond.
+- Unplugged cleanly every time, including after a killed process: ViGEm removes the pad when its handle closes.
+- One tool bug found on the way: hidapi's `read(64, 0)` means *wait forever*. The live loop now reads non-blocking.
+
+**Not done yet.**
+- A real PS4-only game test.
+- The games check still only advises about Xbox.
+- The page's PS4 view: the Mac agent draws a PS4 pad and does the wording and spacing (owner_ui_notes item 13).
+
+**Limits, said on the page.** A virtual PS4 controller has no adaptive triggers and no HD haptics: classic rumble
+only. Anti-cheat is still the person's own choice (§97).
