@@ -1,5 +1,6 @@
 """What a person reads, and agrees to, before the Xbox translator is first switched on (§85). Words and state only;
-the screens are ui/translator_sheet.py and the Settings ▸ Xbox translator switch, which opens this notice first.
+the screens are ui/translator_sheet.py and the PS to Xbox page's switch (ui/pages/xbox.py), which opens this notice
+first.
 
 Every sentence must stay true (tests/test_translator.py checks the ones code can check).
 """
@@ -9,9 +10,11 @@ from __future__ import annotations
 import sys
 
 SETTING = "xbox_translator"  # on/off, off by default
-HIDE_SETTING = "xbox_translator_hide"  # hide the DualSense from games while translating (HidHide), on by default
+HIDE_SETTING = "xbox_translator_hide"  # hide the DualSense from games while translating (HidHide)
+HIDE_DEFAULT = False  # opt-in (owner, 2026-12-14): HidHide is an extra you install and then confirm
 ACCEPTED = "xbox_translator_accepted"  # the NOTICE_VERSION last agreed to (0 = never)
-NOTICE_VERSION = 2  # 2: Steam games don't need it; HidHide is rarely needed (§90)
+NOTICE_VERSION = 3  # 2: Steam games don't need it; HidHide is rarely needed (§90). 3: anti-cheat is your
+# own choice; HidHide is turned on from the PS to Xbox page (owner, 2026-12-14)
 
 TITLE = "Xbox translator"
 LEAD = ("Some games only understand Xbox controllers. While this is on, they see your DualSense as an Xbox "
@@ -21,12 +24,12 @@ POINTS = (
     ("You choose what to install",
      "DualHealth never installs drivers. The list below shows what's already on this PC and where to get the "
      "rest, from the makers' own pages."),
-    ("Not tested with anti-cheat",
-     "Not tested yet. Online games with strict anti-cheat may block a virtual controller or flag your "
-     "account. Switch it off before playing them."),
+    ("Anti-cheat: your own choice",
+     "Not fully tested. Online games with strict anti-cheat may block a virtual controller or flag your account. "
+     "Using it with them is up to you."),
     ("If a game shows two controllers",
-     "Most games see only the Xbox one. For the few that also see the DualSense, the optional HidHide hides it. "
-     "No adaptive triggers while it's on."),
+     "Most games see only the Xbox one. If one shows both, install HidHide, then turn on \"Hide the DualSense from "
+     "games\" on the PS to Xbox page."),
     ("Stays on this computer",
      "Nothing is sent anywhere. It runs only while DualHealth is open."),
 )
@@ -88,6 +91,13 @@ def accepted(cfg: dict | None = None) -> bool:
         return int(cfg.get(ACCEPTED, 0)) >= NOTICE_VERSION
     except (TypeError, ValueError):
         return False
+
+
+def hide_wanted(cfg: dict | None = None) -> bool:
+    """Whether the person turned on hiding the DualSense from games (off until they do)."""
+    from ..monitor import settings
+
+    return bool((cfg if cfg is not None else settings.load()).get(HIDE_SETTING, HIDE_DEFAULT))
 
 
 def accept() -> None:

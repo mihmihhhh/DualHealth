@@ -262,7 +262,7 @@ def test_nothing_in_the_app_writes_the_intro_off_except_the_settings_switch():
     from pathlib import Path
 
     root = Path(intro.__file__).parents[1]
-    writers = [str(p.relative_to(root)) for p in root.rglob("*.py")
+    writers = [p.relative_to(root).as_posix() for p in root.rglob("*.py")  # as_posix: Windows writes \\
                if re.search(r"""save\(\s*["']intro["']""", p.read_text(encoding="utf-8"))]
     assert writers == ["ui/pages/settings_page.py"]
 

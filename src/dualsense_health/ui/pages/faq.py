@@ -102,7 +102,7 @@ QA = (
      "It pauses while a test needs your buttons, like the Buttons page or the Checkup."),
     ("Are there keyboard shortcuts?",
      "Yes.\n\n"
-     "1. Ctrl+1 to Ctrl+9 open the pages, Overview to Help (⌘ on a Mac).\n"
+     "1. Ctrl+1 to Ctrl+9 open the pages, Overview to Help (Cmd instead of Ctrl on a Mac).\n"
      "2. Ctrl+, opens Settings.\n"
      "3. Ctrl+M turns all sound off or on.\n"
      "4. Esc closes the page list or a note, and cancels a running calibration."),
