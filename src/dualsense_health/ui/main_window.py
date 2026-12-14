@@ -764,16 +764,29 @@ def main() -> None:
         if factor > 1.0:  # Qt reads the factor once at start: restart ourselves with it (no window shown yet)
             restart_with_scale(factor)
     app.setApplicationName(APP_NAME)
+    simulate = parse_simulate(sys.argv)
+    guard = None
+    if not simulate:  # one window per controller owner: a second launch brings the first forward (§84)
+        from . import single_instance
+
+        guard = single_instance.claim()
+        if guard is None:
+            applog.log.info("already open: asked the running window to come forward")
+            sys.exit(0)
     from . import windows_icon
 
     windows_icon.apply(app)  # Windows only: our icon on the window and taskbar, not Python's
     theme.apply(app)
     app.setFont(theme.ui_font(13, QFont.Weight.Normal))
-    w = MainWindow(simulate=parse_simulate(sys.argv))
+    w = MainWindow(simulate=simulate)
+    if guard is not None:
+        guard.on_show(lambda: single_instance.bring_to_front(w))
     # dying from an error: rumble and trigger effects off at once (not ~5 s of buzzing, not stiff triggers)
     applog.on_fatal(lambda: w.hub.ds.reset_outputs() if w.hub.ds else None)
     w.show()
     applog.loop_started()
     code = app.exec()
     applog.loop_started(False)
+    if guard is not None:
+        guard.release()
     sys.exit(code)
