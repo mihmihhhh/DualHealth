@@ -13,9 +13,10 @@ from ...protocol.constants import TOUCHPAD_HEIGHT, TOUCHPAD_WIDTH
 from ...protocol.input_report import ControllerState
 from .. import theme
 from ..cue_flow import CueFlow
+from ..cue_menu import CueMenu
 from ..design import Chip, Pill, glow
 from ..hub import ControllerHub
-from .common import actions_bar, label, prose, set_prose, status_slot, verdict_badge
+from .common import actions_bar, label, menu_pill, prose, set_prose, status_slot, verdict_badge
 from .haptics import RESULT_WORDS, StatusFlash, centred
 
 IDLE_LINE = tr("Touch the pad")
@@ -189,7 +190,9 @@ class SensorsPage(QWidget):
         self.jitter_btn.setObjectName("secondary")
         self.motion_btn = Pill(tr("Check motion"))
         self.motion_btn.setToolTip(tr("Controller flat on a table, hands off."))
-        self.actions = actions_bar(clear, self.jitter_btn, self.motion_btn)
+        self.more = menu_pill(tr("More"), [], kind="ghost")  # holds the light-cue choice, as the other pages' lists do
+        self.cue_menu = CueMenu(hub, self.more.menu_, self.more)
+        self.actions = actions_bar(self.more, clear, self.jitter_btn, self.motion_btn)
 
         clear.clicked.connect(self.clear)
         self.jitter_btn.clicked.connect(lambda: self._timed("jitter", JITTER_SECONDS))
