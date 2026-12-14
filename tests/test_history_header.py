@@ -1,7 +1,8 @@
-"""History's header (owner notes 7 and 8, 2026-12-14): the calm conclusion on the left and Export on the right, both above
-the scrolling page, so Export is reachable without scrolling at any window size. The conclusion's own logic is
+"""History's header (owner notes 7 and 8, 2026-12-14): the calm conclusion on the left and Export on the right, both
+above the scrolling page, so Export is reachable without scrolling at any window size. The conclusion's own logic is
 tests/test_history_conclusion.py; here only that the page shows it, where, and when."""
 
+# ruff: noqa: F811  (the History fixtures are imported from tests/test_history.py)
 from __future__ import annotations
 
 import pytest
