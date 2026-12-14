@@ -81,6 +81,58 @@ class WaveRenderer:
                 p.drawPixmap(x - i - 1, y, pm)
 
 
+    def _grid(self, w: int, h: int) -> list:
+        """Per layer, the trig of the tile's 8 px sample grid, made once: a morphing frame is then a few multiplies per
+        point (the sines of u + phase expanded: sin u cos p + cos u sin p), not 2 sin() calls."""
+        key = (w, h)
+        if getattr(self, "_gkey", None) == key:
+            return self._grids
+        grids = []
+        for lines, per, speed in waves.LAYERS:
+            period = waves.period_px(w, per)
+            xs = list(range(0, w + period + 8, 8))
+            us = [x / period * 2 * math.pi for x in xs]
+            trig = [(math.sin(u), math.cos(u), math.sin(2 * u), math.cos(2 * u)) for u in us]
+            grids.append((lines, period, speed, xs, trig))
+        self._gkey, self._grids = key, grids
+        return grids
+
+    def paint_morph(self, p: QPainter, w: int, h: int, x: int, y: int, t: float, alpha: float) -> None:
+        """The ribbon while it undulates (the opening titles, waves.morph(t) > 0): every line redrawn as a vector
+        path on the tiles' 8 px sample grid (so at e = 0 it is the tile to the sub-pixel). ~9 lines x ~170 points a
+        frame: cheap for the few seconds it runs; the background never does this."""
+        e = waves.morph(t)
+        bh = math.ceil(h * waves.BAND)
+        dark = theme.MODE == "dark"
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setOpacity(alpha)
+        for lines, period, speed, xs, trig in self._grid(w, h):
+            off = waves.offset(t, speed, period)
+            n = min(len(xs), int((off + w) // 8) + 3)  # only the columns that can be on screen
+            lo = max(0, int(off // 8) - 1)
+            for k in lines:
+                amp = h * (0.03 + 0.0075 * k) * (1.0 + waves.SWELL * e)
+                ph = k * 0.62
+                d1, d2 = waves.morph_phases(k)
+                a1, a2 = ph - d1 * e, -ph * 1.7 - d2 * e
+                c1, s1, c2, s2 = math.cos(a1), math.sin(a1), math.cos(a2), math.sin(a2)
+                base = bh / 2 + (k - waves.LINES / 2) * 3.2 + y
+                amp2 = amp * 0.45
+                path = QPainterPath()
+                for i in range(lo, n):
+                    su, cu, s2u, c2u = trig[i]
+                    yy = base + amp * (su * c1 + cu * s1) + amp2 * (s2u * c2 + c2u * s2)
+                    px = x + xs[i] - off
+                    path.moveTo(px, yy) if i == lo else path.lineTo(px, yy)
+                col = QColor(theme.TEXT)
+                col.setAlphaF(min(1.0, waves.line_alpha(k, dark) * self.gain))
+                p.setPen(QPen(col, 1.0))
+                p.drawPath(path)
+        p.restore()
+
+
 class AmbientStage(QWidget):
     resized = Signal()  # the stage changed size: widgets floating on it (the Overview's view pill) re-seat themselves
     engagedChanged = Signal(bool)  # noqa: N815 - someone is there (True) / nobody for ENGAGE_S: the waves hold still
