@@ -61,12 +61,14 @@ class Guard(QObject):
             fn()
 
     def _incoming(self) -> None:
+        """Read the few bytes there and then, and close: no callbacks left on a socket Qt deletes later (they
+        crashed a later event loop with an access violation in the test run)."""
         while self.server.hasPendingConnections():
             sock = self.server.nextPendingConnection()
-            sock.readyRead.connect(lambda s=sock: self._read(s))
-            sock.disconnected.connect(sock.deleteLater)
-            if sock.bytesAvailable():
+            if sock.bytesAvailable() or sock.waitForReadyRead(WAIT_MS):
                 self._read(sock)
+            sock.abort()
+            sock.deleteLater()
 
     def _read(self, sock: QLocalSocket) -> None:
         if bytes(sock.readAll()).startswith(SHOW):
@@ -76,6 +78,7 @@ class Guard(QObject):
                 self._pending = True
 
     def release(self) -> None:
+        self.server.newConnection.disconnect(self._incoming)
         self.server.close()
         self._lock.unlock()
 

@@ -32,9 +32,10 @@ def env(tmp_path):
 
 
 def _app():
-    from PySide6.QtCore import QCoreApplication
+    """The full QApplication, as every other Qt test needs: a bare QCoreApplication here made later ones crash."""
+    from PySide6.QtWidgets import QApplication
 
-    return QCoreApplication.instance() or QCoreApplication([])
+    return QApplication.instance() or QApplication([])
 
 
 def test_a_second_launch_is_refused_and_brings_the_first_forward(env, monkeypatch, tmp_path):
