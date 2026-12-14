@@ -4715,3 +4715,46 @@ The new strings are not in the catalogs yet (one translation pass later): `tests
 **Only Windows can answer:** that ViGEm removes a pad when its process is killed; the same-exe whitelist for
 HidHide; a real game or the check tool seeing the pad across window open/close; Bluetooth rumble under load from the
 tracker; start-at-login with only the translator on; the tracker's real CPU while a game runs.
+
+
+## 100. The Compatibility page (owner, 2026-12-14, items 9, 9b, 12, 13, 15)
+
+**Name.** "PS to Xbox" became **Compatibility** (the translator has a PS4 mode now, so the old name said too little). The
+name is the page's menu entry and title (`main_window.XBOX = mark("Compatibility")`), and the notice, FAQ, game support
+hint, README and `docs/LIMITATIONS.md` send people to "the Compatibility page". The file stays `ui/pages/xbox.py`; the
+internal ids (`XBOX`, `XboxPage`, the settings keys) did not change.
+
+**Layout** (fits 1280 × 820 without scrolling in both modes; `tests/test_xbox_page.py`, the fit audit's `xbox_states`):
+left column TRANSLATOR (switch, Games see: Xbox / PS4), OPTIONAL (hide the DualSense, HidHide), WILL MY GAME NEED IT?;
+right column WHAT GAMES SEE (the pad, then its count) and GOOD TO KNOW (Steam, Epic / EA app / other launchers, anti-cheat
+as one block, each with a bold lead-in). The page is wider than Settings (1120 px, not 1040) because it has more to
+say. The "two controllers" and "after you close the window" facts live where they belong now (the HidHide rows and the
+switch's own line) instead of repeating as rows.
+- The pad drawing has `PAD_AIR` = 26 px under it, as on the test pages.
+- **PS4 pad** (`ui/widgets/ps4_pad.py`): drawn from `ds4.from_state` read back with `ds4.unpack`, so it is the 63 bytes a
+  game gets. 21 inputs: 4 face buttons, L1 R1, L2 R2 (filled by depth), the d-pad's four directions, both sticks (cap follows),
+  L3 R3, Share (the DualSense's Create), Options, PS, a touchpad click, and a finger on the touchpad (a dot where it is).
+  Shares its pens and captions with the Xbox pad (`xbox_pad.PadBase`). Both pads are physical: always left to right.
+- **The 2–4 px sideways shift** was the page scroll bar appearing in one mode and not the other (the content is
+  centred, so a bar shifts it by half its width). Both modes now take the same room (one pad slot, reserved lines),
+  and the page no longer scrolls at 1280 × 820 in either; a test pins the page's and the drawing's position in both.
+- **HidHide** is looked for again whenever the window comes back to the front (`QApplication.applicationStateChanged`,
+  and the window's own activation), not only when the page is shown: a person installs it from the maker's page in the
+  browser and returns, and the switch is there. The page says: "Once HidHide is installed, DualHealth finds it by itself.
+  The first time, you may need to replug the controller or restart." (`HIDE_JOINS`; `HIDE_REPLUG` still covers it live.)
+- Not changed: hiding stays opt-in and asks first, the disabled switch plus "Get HidHide", `NOTICE_VERSION` 5.
+
+**"DualHealth only reads your controller"** (item 12; no switch): a point on the welcome sheet ("Plays well with your
+other tools"; `WELCOME_VERSION` 4) and a line under Settings ▸ Track in the background. On Windows both begin "Unless
+you turn on Compatibility, …" because the translator is the one thing that writes to a (virtual) controller, and only
+when the person turns it on. Still true: the tracker opens the controller shared and only reads; the open app writes
+during a test or calibration the person starts. The welcome sheet closes its gaps a little on a window under 620 px so
+the fourth point fits 900 × 600; the Settings tracker status line takes no room while it is empty.
+
+**History** (item 15) fits 1280 × 820 whole on the Mac too (it was 6 px over with the pinned Export header and the
+conclusion line): tighter head spacing and row padding. `test_history_fits_without_scrolling_at_1280` asserts 0 on every system.
+
+**Translations.** 77 new strings in all 11 languages (1634/1634 each); stale entries (the old page's words, the old cue
+lines) were removed; the glossaries have the new terms (Compatibility, light bar, translator, light cues, Share).
+**Fit audit** (`tools/i18n_audit.py`): 12 languages × 1280 × 820 and 900 × 600, plus History with data; new views: the
+Compatibility page's states (with its scroll range), the close-window question (both variants), and the cue menus.

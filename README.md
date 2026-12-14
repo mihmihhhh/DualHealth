@@ -38,7 +38,7 @@ Test every part, fix stick drift, and keep a record of how your controller is do
 | **Stick drift, fixed** | Recalibrate the sticks. It's temporary until you choose to keep it, with undo and restore. |
 | **History** | Follows drift, battery life, button bounces, phantom presses and knocks over weeks, and tells you calmly when something is getting worse. Export a report to share. |
 | **Background tracking** | Optional. Keeps the history going while you play, using almost no power. |
-| **Controller translator** | Windows, optional. Games that don't know the DualSense can see it as an **Xbox** or a **PS4** controller, and it keeps working after you close the window, until you turn it off. |
+| **Controller translator** (the **Compatibility** page) | Windows, optional. Games that don't know the DualSense can see it as an **Xbox** or a **PS4** controller, and it keeps working after you close the window, until you turn it off. |
 | **Live 3D view** | A 3D DualSense that mirrors yours: every press, tilt and trigger pull. |
 
 For the **DualSense**, over **USB or Bluetooth**. The DualSense Edge is recognised but not tested yet.
@@ -48,11 +48,11 @@ For the **DualSense**, over **USB or Bluetooth**. The DualSense Edge is recognis
 <table>
   <tr>
     <td width="50%"><img src="docs/assets/screens/history.png" alt="History: findings on the left, stick drift, battery and time connected charts on the right"></td>
-    <td width="50%"><img src="docs/assets/screens/translator.png" alt="The controller translator page, with an Xbox controller lit by your DualSense"></td>
+    <td width="50%"><img src="docs/assets/screens/translator.png" alt="The Compatibility page, with an Xbox controller lit by your DualSense"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>History</b>: what's changing, in plain words</sub></td>
-    <td align="center"><sub><b>Controller translator</b>: Xbox or PS4, your choice</sub></td>
+    <td align="center"><sub><b>Compatibility</b>: the controller translator, Xbox or PS4</sub></td>
   </tr>
 </table>
 
