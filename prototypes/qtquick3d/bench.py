@@ -113,6 +113,9 @@ def child_app() -> None:
         elif c == "fstop":
             win.hero.view.page().runJavaScript("JSON.stringify(dsh.frameStats())", 0,
                                                lambda j: (WORK / "frames.json").write_text(j or "{}"))
+        elif c.startswith("run "):  # run <cmd> <json kwargs>  (any page command, e.g. camera / studioLight)
+            _, name, kw = (c.split(None, 2) + ["{}"])[:3]
+            win.hero.view.run(name, **json.loads(kw))
         elif c.startswith("cw "):
             win.hero.view.set_colourway(c[3:], instant=True)
         elif c.startswith("preseti "):
@@ -130,7 +133,11 @@ def child_app() -> None:
                 p.end()
                 out.save(path)
 
-            win.hero.view.snapshot(WIN[2], WIN[3], done)
+            sw, sh = WIN[2], WIN[3]
+            if " " in path:  # snap <path> <w> <h>
+                path, sw, sh = path.rsplit(None, 2)
+                sw, sh = int(sw), int(sh)
+            win.hero.view.snapshot(sw, sh, done)
         elif c.startswith("shot "):
             g = win.geometry()
             win.screen().grabWindow(0, g.x(), g.y(), g.width(), g.height()).save(c[5:])

@@ -104,7 +104,7 @@ def main() -> None:
     view_obj.setInitialProperties({
         "modelUrl": QUrl.fromLocalFile(GLB), "envUrl": QUrl.fromLocalFile(os.path.join(HERE, "studio_env.hdr")),
         "colourways": cws, "colourway": a.colourway, "shadowOn": not a.no_shadow, "msaa": a.msaa,
-        **{k: (float(x) if x.replace(".", "", 1).replace("-", "", 1).isdigit() else x)
+        **{k: (x == "true" if x in ("true", "false") else float(x) if x.replace(".", "", 1).replace("-", "", 1).isdigit() else x)
            for k, x in (p.split("=", 1) for p in a.prop)}})
     view_obj.setSource(QUrl.fromLocalFile(os.path.join(HERE, "viewer.qml")))
     root = view_obj.rootObject()
@@ -112,6 +112,7 @@ def main() -> None:
         print("QML failed:", [e.toString() for e in view_obj.errors()])
         sys.exit(2)
     root.info.connect(log)
+    root.auditDone.connect(lambda j: open(os.path.join(WORK, "audit.json"), "w").write(j))
     st["t_loaded"] = None
 
     def on_loaded(_ms) -> None:
@@ -246,6 +247,12 @@ def main() -> None:
                 call("setPreset", c[8:], True)
             elif c.startswith("cw "):
                 call("applyColourway", c[3:])
+            elif c == "audit":
+                call("audit")
+            elif c.startswith("cam "):  # cam yaw pitch dist fx fy fz  (exact pose, degrees / cm)
+                call("setCam", *[float(x) for x in c[4:].split()])
+            elif c.startswith("look "):  # look px py pz tx ty tz ux uy uz  (viewer frame, cm)
+                call("setLook", *[float(x) for x in c[5:].split()])
             elif c.startswith("light "):
                 az, el = (float(x) for x in c[6:].split(","))
                 root.setProperty("lightAz", az)
@@ -253,7 +260,7 @@ def main() -> None:
             elif c.startswith("prop "):
                 _, k, val = c.split(None, 2)
                 try:
-                    root.setProperty(k, float(val))
+                    root.setProperty(k, (val == "true") if val in ("true", "false") else float(val))
                 except ValueError:
                     root.setProperty(k, val)
             elif c.startswith("shadow "):

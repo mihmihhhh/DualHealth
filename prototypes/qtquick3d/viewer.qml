@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick3D
 import QtQuick3D.AssetUtils
+import QtQuick3D.Helpers
 
 // Qt Quick 3D prototype of the Overview controller viewer. Model space after the load rotation: +Y = top edge of the
 // controller on screen (the web "UPRIGHT" front view), +Z = toward the camera (the face), 1 unit = 1 cm.
@@ -12,18 +13,29 @@ Item {
     property var colourways: ({})
     property string colourway: "white"
     property bool shadowOn: true
-    property real lightAz: -28           // degrees, 0 = from the camera, negative = from the left
+    property real lightAz: -134          // studio.js convention: 0 = from the player's side (screen down), -134 = upper left; elevation from the face plane
     property real lightEl: 52
+    property real exposure: 1.05         // renderer.toneMappingExposure (dark theme)
+    property string tonemap: "neutral"   // neutral (Khronos PBR Neutral, custom Effect) | linear | bloom (ExtendedSceneEnvironment glow + linear)
+    property bool glowOn: true           // additive halo shells (lightbar glow meshes)
+    property real haloGain: 1.0
+    property real lbStrength: 1.25       // LIGHT_STRENGTH.lightbar
+    property vector3d lbColor: Qt.vector3d(0.06, 0.18, 1.0)   // linear, peak channel 1 (the GLB's blue)
+    property real bloomStrength: 0.9
+    property real bloomThreshold: 1.0
+    property real glassBoost: 2.0
+    property real ccBoost: 1.0           // clearcoat boost on the metallic-coat shells (Qt's coat reads weaker than three.js's; audited exception)
+    property real metalFill: 0.6         // energy-compensation emissive for metallic coats (Qt has no multiple-scattering specular, three.js does)
     property real lightIntensity: 1.0
     property int msaa: 4                 // 0 / 2 / 4 / 8
-    property real probeExp: 1.7
-    property real keyBright: 1.5
-    property string tonemap: "linear"
+    property real probeExp: 1.0
+    property real keyBright: 0.5
+    property real rimBright: 0.8
     property real floorAlpha: 1.0
     property real floorBlend: 1
     property bool testCube: false
     property real floorW: 0.62
-    property color floorColor: "#2e3037"
+    property color floorColor: "#333436"
     property bool measuring: false
     signal loaded(real ms)
     signal info(string text)
@@ -33,17 +45,17 @@ Item {
     // ---- camera state (target* = what the user asked for, the others ease toward it: damping/inertia)
     property real yaw: 0
     property real pitch: 0
-    property real dist: 46
+    property real dist: 48
     property vector3d camTarget: Qt.vector3d(0, -1.5, 0)
     property real tYaw: 0
     property real tPitch: 0
-    property real tDist: 46
+    property real tDist: 48
     property string preset: "front"
 
     readonly property var presets: ({
-        "front":      {yaw: 0,    pitch: 0,   dist: 46, fx: 0, fy: -1.5, fz: 0},
+        "front":      {yaw: 0,    pitch: 0,   dist: 48, fx: 0, fy: -1.5, fz: 0},
         "three_q":    {yaw: 35,   pitch: 48,  dist: 39, fx: 0, fy: -0.4, fz: -0.8},
-        "right_grip": {yaw: 43.8, pitch: 23.2, dist: 23.6, fx: 5, fy: -2.2, fz: -0.6},
+        "right_grip": {yaw: 43.8, pitch: 23.2, dist: 35.0, fx: 5, fy: -2.2, fz: -0.6},
         "back":       {yaw: 180,  pitch: 0,   dist: 46, fx: 0, fy: 0,    fz: 0},
         "top":        {yaw: 0,    pitch: -72, dist: 32, fx: 0, fy: 0.2,  fz: 0},
         "left_grip":  {yaw: -52,  pitch: -14, dist: 24, fx: -5, fy: -0.6, fz: 0},
@@ -64,10 +76,38 @@ Item {
             flyAnim.restart()
         }
     }
+    property bool useLook: false
+    function syncRig() { if (!useLook) rig.eulerRotation = Qt.vector3d(pitch, yaw, 0) }
+    onYawChanged: syncRig()
+    onPitchChanged: syncRig()
+    function setCam(y, p, d, fx, fy, fz) {
+        useLook = false
+        yaw = tYaw = y; pitch = tPitch = p; dist = tDist = d
+        camTarget = Qt.vector3d(fx, fy, fz)
+        syncRig()
+    }
+    // exact pose with an arbitrary up vector (the master's `camera` command: pos/target/up in the viewer frame, cm)
+    function setLook(px, py, pz, tx, ty, tz, ux, uy, uz) {
+        var zx = px - tx, zy = py - ty, zz = pz - tz
+        var d = Math.sqrt(zx * zx + zy * zy + zz * zz); zx /= d; zy /= d; zz /= d
+        var xx = uy * zz - uz * zy, xy = uz * zx - ux * zz, xz = ux * zy - uy * zx
+        var n = Math.sqrt(xx * xx + xy * xy + xz * xz); xx /= n; xy /= n; xz /= n
+        var yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx
+        var tr = xx + yy + zz, qw, qx, qy, qz
+        if (tr > 0) { var S = Math.sqrt(tr + 1) * 2; qw = S / 4; qx = (yz - zy) / S; qy = (zx - xz) / S; qz = (xy - yx) / S }
+        else if (xx > yy && xx > zz) { S = Math.sqrt(1 + xx - yy - zz) * 2; qw = (yz - zy) / S; qx = S / 4; qy = (yx + xy) / S; qz = (zx + xz) / S }
+        else if (yy > zz) { S = Math.sqrt(1 + yy - xx - zz) * 2; qw = (zx - xz) / S; qx = (yx + xy) / S; qy = S / 4; qz = (zy + yz) / S }
+        else { S = Math.sqrt(1 + zz - xx - yy) * 2; qw = (xy - yx) / S; qx = (zx + xz) / S; qy = (zy + yz) / S; qz = S / 4 }
+        useLook = true
+        dist = tDist = d
+        camTarget = Qt.vector3d(tx, ty, tz)
+        rig.rotation = Qt.quaternion(qw, qx, qy, qz)
+    }
     property var flyFrom: ({})
     property var flyTo: ({})
     property real flyT: 0
     function applyFly(t) {
+        if (useLook) { useLook = false }
         var a = flyFrom, b = flyTo
         function m(k) { return a[k] + (b[k] - a[k]) * t }
         yaw = tYaw = m("yaw"); pitch = tPitch = m("pitch"); dist = tDist = m("dist")
@@ -90,27 +130,54 @@ Item {
         }
     }
 
+    Rectangle { anchors.fill: parent; color: "#0b0c10" }   // the page's dark stage (the web canvas is transparent over it: Neutral must not tone the backdrop)
     View3D {
         id: view
         anchors.fill: parent
         camera: cam
         renderMode: View3D.Offscreen
-        environment: SceneEnvironment {
-            backgroundMode: SceneEnvironment.Color
-            clearColor: "#0b0c10"
+        environment: root.tonemap === "bloom" ? envBloom : envPlain
+        Texture { id: probeTex; source: root.envUrl }
+        SceneEnvironment {
+            id: envPlain
+            backgroundMode: SceneEnvironment.Transparent
             antialiasingMode: root.msaa > 0 ? SceneEnvironment.MSAA : SceneEnvironment.NoAA
             antialiasingQuality: root.msaa >= 8 ? SceneEnvironment.VeryHigh : root.msaa >= 4 ? SceneEnvironment.High : SceneEnvironment.Medium
-            tonemapMode: root.tonemap === "linear" ? SceneEnvironment.TonemapModeLinear : root.tonemap === "aces" ? SceneEnvironment.TonemapModeAces : root.tonemap === "hejl" ? SceneEnvironment.TonemapModeHejlDawson : SceneEnvironment.TonemapModeFilmic
-            lightProbe: Texture { source: root.envUrl }
+            tonemapMode: SceneEnvironment.TonemapModeLinear
+            lightProbe: probeTex
             probeExposure: root.probeExp
-            probeOrientation: Qt.vector3d(0, root.lightAz + 28, 0)   // the baked key panel sits at az -28
-            skyboxBlurAmount: 0
+            probeOrientation: Qt.vector3d(0, 0, root.lightAz + 134)   // the baked room has its key panel at the Studio preset's azimuth
+            effects: root.tonemap === "neutral" ? [neutralFx] : []
+        }
+        ExtendedSceneEnvironment {
+            id: envBloom
+            backgroundMode: SceneEnvironment.Transparent
+            antialiasingMode: root.msaa > 0 ? SceneEnvironment.MSAA : SceneEnvironment.NoAA
+            antialiasingQuality: SceneEnvironment.High
+            tonemapMode: SceneEnvironment.TonemapModeLinear
+            exposure: root.exposure
+            lightProbe: probeTex
+            probeExposure: root.probeExp
+            probeOrientation: Qt.vector3d(0, 0, root.lightAz + 134)
+            glowEnabled: true
+            glowStrength: root.bloomStrength
+            glowIntensity: 0.8
+            glowBloom: 0.2
+            glowHDRMinimumValue: root.bloomThreshold
+            glowHDRMaximumValue: 8
+            glowHDRScale: 2
+            glowBlendMode: ExtendedSceneEnvironment.GlowBlendMode.Additive
+            glowLevel: ExtendedSceneEnvironment.GlowLevel.One | ExtendedSceneEnvironment.GlowLevel.Two | ExtendedSceneEnvironment.GlowLevel.Three
+        }
+        Effect {
+            id: neutralFx
+            property real exposure: root.exposure
+            passes: Pass { shaders: Shader { stage: Shader.Fragment; shader: "shaders/neutral.frag" } }
         }
 
         Node {
             id: rig
             position: root.camTarget
-            eulerRotation: Qt.vector3d(root.pitch, root.yaw, 0)
             PerspectiveCamera {
                 id: cam
                 z: root.dist
@@ -124,13 +191,14 @@ Item {
         DirectionalLight {
             id: key
             brightness: root.keyBright * root.lightIntensity
-            color: "#fff4e6"
+            color: "#fffcf8"
             castsShadow: root.shadowOn
             shadowMapQuality: Light.ShadowMapQualityHigh
             shadowFactor: 70
             property vector3d toLight: {
+                // studio.js lightDir (master frame x, y = face normal, z = player side) -> viewer frame (x, -z, y)
                 var a = root.lightAz * Math.PI / 180, e = root.lightEl * Math.PI / 180
-                return Qt.vector3d(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e))
+                return Qt.vector3d(Math.sin(a) * Math.cos(e), -Math.cos(a) * Math.cos(e), Math.sin(e))
             }
             rotation: {
                 // rotate -Z onto -toLight
@@ -141,11 +209,21 @@ Item {
                 return Qt.quaternion(w / l, ax.x / l, ax.y / l, ax.z / l)
             }
         }
-        // cool rim from behind
+        // cool rim from behind, opposite the reflected room's key (studio.js _lights)
         DirectionalLight {
-            brightness: 0.35
-            color: "#bcd0ff"
-            eulerRotation: Qt.vector3d(-20, 160, 0)
+            brightness: root.rimBright
+            color: "#dde6f6"
+            property vector3d toLight: {
+                var a = (root.lightAz + 162 + 180) * Math.PI / 180, e = 22 * Math.PI / 180
+                return Qt.vector3d(Math.sin(a) * Math.cos(e), -Math.cos(a) * Math.cos(e), Math.sin(e))
+            }
+            rotation: {
+                var b = Qt.vector3d(-toLight.x, -toLight.y, -toLight.z)
+                var ax = Qt.vector3d(b.y, -b.x, 0)
+                var w = 1 - b.z
+                var l = Math.sqrt(w * w + ax.x * ax.x + ax.y * ax.y + ax.z * ax.z)
+                return Qt.quaternion(w / l, ax.x / l, ax.y / l, ax.z / l)
+            }
         }
 
         // the floor: 4.7 cm behind the controller, a neutral soft pool that only catches the shadow
@@ -184,7 +262,7 @@ Item {
     }
 
     // ---------------------------------------------------------------------------------- colourways
-    // group -> [node names, material names]; a mesh joins the first matching group (same table as colourway.js)
+    // group -> [node names, material names]; a mesh joins the first matching group (the same table as colourway.js GROUPS)
     readonly property var groups: ({
         shell_front: [["body_shell_white"], ["base_core_1011"]],
         shell_back: [["back_shell"], ["base_back_1002"]],
@@ -195,15 +273,28 @@ Item {
         triggers: [["trigger_l2", "trigger_r2"], ["base_parts_1001"]],
         bumpers: [["btn_l1", "btn_r1"], ["base_parts_1001"]],
         face_buttons: [["btn_circle", "btn_cross", "btn_square", "btn_triangle"], ["face_button_1011"]],
+        face_symbols: [["btn_circle", "btn_cross", "btn_square", "btn_triangle"], ["face_button_core"]],
         face_caps: [["btn_circle", "btn_cross", "btn_square", "btn_triangle"], ["face_button_glass"]],
         dpad: [["dpad_up", "dpad_down", "dpad_left", "dpad_right"], ["dpad_1011"]],
-        dpad_caps: [["dpad_up", "dpad_down", "dpad_left", "dpad_right"], ["dpad_glass"]],
+        dpad_symbols: [["dpad_up", "dpad_down", "dpad_left", "dpad_right"], ["dpad_core", "face_button_core"]],   // the importer merges identical materials: the D-pad's core/glass arrive under the face buttons' names
+        dpad_caps: [["dpad_up", "dpad_down", "dpad_left", "dpad_right"], ["dpad_glass", "face_button_glass"]],
         create_options: [["btn_create", "btn_options"], ["small_button_gloss_1011", "small_button_gloss_core"]],
         small_buttons: [["btn_ps"], ["small_button_gloss_1011", "small_button_gloss_core"]],
-        mute_button: [["btn_mute"], ["base_core_1011", "base_parts_1001"]]
+        mute_button: [["btn_mute"], ["base_core_1011", "base_parts_1001"]],
+        lightbar_diffuser: [["lightbar_left", "lightbar_right"], ["lightbar_left", "lightbar_right"]],
+        back_label: [["back_label"], ["back_label_ink"]]
     })
-    property var slots: []        // {model, index, group, matName}
-    property var cloneSrc: ({})
+    readonly property var inkGroups: ["face_symbols", "dpad_symbols"]
+    readonly property var capGroups: ["face_caps", "dpad_caps"]
+    property var slots: []        // {model, index, group, matName, node, orig}
+    property var halos: []        // glow shells (lightbar_*_glow) with their additive material
+    property var lightbarMats: []
+
+    function lin(hex) {
+        var c = Qt.color(hex)
+        function f(x) { return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4) }
+        return Qt.vector3d(f(c.r), f(c.g), f(c.b))
+    }
 
     function walk(n, ancestors, out) {
         if (!n) return
@@ -214,10 +305,9 @@ Item {
     }
 
     function finishLoad() {
-        
-        var inst = loader
-        indexModel(inst)
+        indexModel(loader)
         applyColourway(colourway)
+        applyLightbar()
         loadDone = true
         loaded(Date.now())
     }
@@ -231,19 +321,15 @@ Item {
             for (var j = 0; j < m.materials.length; j++) {
                 var mat = m.materials[j]
                 var matName = mat.objectName
-                var grp = ""
+                var grp = "", nodeName = anc[anc.length - 1]
                 for (var g in groups) {
                     var spec = groups[g]
                     var nodeOk = false
                     for (var a = 0; a < anc.length && !nodeOk; a++) nodeOk = spec[0].indexOf(anc[a]) >= 0
                     if (nodeOk && spec[1].indexOf(matName) >= 0) { grp = g; break }
                 }
-                if (matName === "lightbar_left" || matName === "lightbar_right") {
-                    // the importer drops KHR_materials_emissive_strength (strength 3 on the shipped lightbar): restore it (x1.25 like lights.js)
-                    mat.emissiveFactor = Qt.vector3d(0.075, 0.225, 1.25)
-                }
-                slotList.push({model: m, index: j, group: grp, matName: matName, orig: mat})
-                dump.push(anc[anc.length - 1] + ":" + matName + "->" + grp)
+                slotList.push({model: m, index: j, group: grp, matName: matName, node: nodeName, anc: anc, orig: mat})
+                dump.push(nodeName + ":" + matName + "->" + grp)
             }
         }
         slots = slotList
@@ -266,6 +352,25 @@ Item {
     }
 
     property var ownMats: ({})
+    property var inkComp: Qt.createComponent("InkMaterial.qml")
+    property var glassComp: Qt.createComponent("GlassMaterial.qml")
+    property var haloComp: Qt.createComponent("HaloMaterial.qml")
+    property var logoComp: Qt.createComponent("LogoMaterial.qml")
+    property var overlayTex: ({})
+
+    function setSlotMaterial(s, mat) {
+        if (s.model.materials[s.index] === mat) return
+        var arr = []
+        for (var k = 0; k < s.model.materials.length; k++) arr.push(s.model.materials[k])
+        arr[s.index] = mat
+        s.model.materials = arr
+    }
+    function ovTex(file) {
+        if (!overlayTex[file]) overlayTex[file] = Qt.createQmlObject('import QtQuick3D; Texture { flipV: false }', root, "ov")
+        overlayTex[file].source = Qt.resolvedUrl("../../src/dualsense_health/ui/view3d/web/colourways/" + file)
+        return overlayTex[file]
+    }
+
     function applyColourway(name) {
         colourway = name
         var cw = colourways[name]
@@ -273,33 +378,221 @@ Item {
         for (var i = 0; i < slots.length; i++) {
             var s = slots[i]
             if (!s.group) continue
-            var spec = cw.groups[s.group]
+            var spec = cw.groups[s.group] || {}
+            if (cw.symbol_tint && inkGroups.indexOf(s.group) >= 0 && !spec.color) spec = Object.assign({}, spec, {color: cw.symbol_tint})
+            if (inkGroups.indexOf(s.group) >= 0) { applyInk(s, spec); continue }
+            if (capGroups.indexOf(s.group) >= 0) { applyGlass(s, spec); continue }
+            if (s.group === "small_buttons" && s.node === "btn_ps" && s.matName === "small_button_gloss_core" && spec.logo && spec.logo.length === 4) {
+                applyLogo(s, spec); continue
+            }
             var key = s.group + "|" + s.matName
             var mat = ownMats[key]
-            if (!mat) {
-                mat = cloneMaterial(s.orig)
-                ownMats[key] = mat
-                var arr = []
-                for (var k = 0; k < s.model.materials.length; k++) arr.push(s.model.materials[k])
-                // (re)assign this slot's material; other slots keep theirs
-                arr[s.index] = mat
-                s.model.materials = arr
-            } else if (s.model.materials[s.index] !== mat) {
-                var arr2 = []
-                for (var k2 = 0; k2 < s.model.materials.length; k2++) arr2.push(s.model.materials[k2])
-                arr2[s.index] = mat
-                s.model.materials = arr2
-            }
-            if (!spec) continue
-            if (spec.color) mat.baseColor = spec.color
+            if (!mat) { mat = cloneMaterial(s.orig); ownMats[key] = mat }
+            setSlotMaterial(s, mat)
+            // every key is (re)set on every apply: null / missing = the model's own value, so no state leaks between colourways
+            mat.baseColor = spec.color ? spec.color : s.orig.baseColor
             if (spec.texture === "none") mat.baseColorMap = null
-            else if (spec.texture === "model" && !mat.baseColorMap) mat.baseColorMap = s.orig.baseColorMap
-            if (spec.roughness !== null && spec.roughness !== undefined) mat.roughness = Math.min(1, spec.roughness)
-            if (spec.metalness !== null && spec.metalness !== undefined) mat.metalness = spec.metalness
-            if (spec.clearcoat !== null && spec.clearcoat !== undefined) mat.clearcoatAmount = spec.clearcoat
-            if (spec.clearcoat_roughness !== null && spec.clearcoat_roughness !== undefined)
-                mat.clearcoatRoughnessAmount = spec.clearcoat_roughness
+            else if (spec.texture && spec.texture !== "model") mat.baseColorMap = ovTex(spec.texture)
+            else mat.baseColorMap = s.orig.baseColorMap
+            mat.metalnessMap = spec.metal_map === "none" ? null : s.orig.metalnessMap
+            mat.roughness = present(spec.roughness) ? Math.min(1, spec.roughness) : s.orig.roughness
+            mat.metalness = present(spec.metalness) ? spec.metalness : s.orig.metalness
+            mat.clearcoatAmount = present(spec.clearcoat) ? spec.clearcoat : s.orig.clearcoatAmount
+            if (mat.metalness > 0.3 && mat.metalness < 0.99 && mat.clearcoatAmount > 0) mat.clearcoatAmount = Math.min(1, mat.clearcoatAmount * ccBoost)
+            mat.clearcoatRoughnessAmount = present(spec.clearcoat_roughness) ? spec.clearcoat_roughness : s.orig.clearcoatRoughnessAmount
+            if (present(spec.opacity) && spec.opacity < 1) { mat.alphaMode = PrincipledMaterial.Blend; mat.opacity = spec.opacity }
+            else { mat.alphaMode = s.orig.alphaMode; mat.opacity = s.orig.opacity }
+            mat.emissiveFactor = s.orig.emissiveFactor
+            if (s.group === "lightbar_diffuser") lightbarMats.indexOf(mat) < 0 && lightbarMats.push(mat)
+            else if (mat.metalness > 0.3 && mat.metalness < 0.99) {   // metallic coat colourways (cobalt 0.7, volcanic 0.7, sterling 0.6)
+                var l = lin(mat.baseColor), k = metalFill * mat.metalness
+                mat.emissiveFactor = Qt.vector3d(l.x * k, l.y * k, l.z * k)
+            }
         }
+        applyLightbar()
+    }
+
+    function applyInk(s, spec) {
+        var key = "ink|" + s.node + "|" + s.matName
+        var mat = ownMats[key]
+        if (!mat) {
+            mat = inkComp.createObject(root)
+            mat.atlas.texture = s.orig.baseColorMap
+            mat.specAmt = s.orig.specularAmount
+            mat.objectName = s.matName
+            ownMats[key] = mat
+        }
+        setSlotMaterial(s, mat)
+        mat.bodyColor = lin(spec.color || "#FFFFFF")
+        var ink = (spec.ink_by_node && spec.ink_by_node[s.node]) || spec.ink
+        mat.inkOn = ink ? 1 : 0
+        mat.inkColor = lin(ink || "#FFFFFF")
+        mat.rough = present(spec.roughness) ? spec.roughness : s.orig.roughness
+    }
+
+    function applyLogo(s, spec) {
+        var key = "logo|" + s.node
+        var mat = ownMats[key]
+        if (!mat) { mat = logoComp.createObject(root); mat.atlas.texture = s.orig.baseColorMap; ownMats[key] = mat }
+        setSlotMaterial(s, mat)
+        mat.bodyColor = lin(spec.color || "#FFFFFF")
+        mat.ccAmt = present(spec.clearcoat) ? spec.clearcoat : 0.8
+        mat.ccRough = present(spec.clearcoat_roughness) ? spec.clearcoat_roughness : 0.05
+        mat.logo0 = lin(spec.logo[0]); mat.logo1 = lin(spec.logo[1]); mat.logo2 = lin(spec.logo[2]); mat.logo3 = lin(spec.logo[3])
+    }
+
+    function applyGlass(s, spec) {
+        var key = "glass|" + s.node + "|" + s.matName
+        var mat = ownMats[key]
+        if (!mat) { mat = glassComp.createObject(root); ownMats[key] = mat }
+        setSlotMaterial(s, mat)
+        mat.capColor = lin(spec.color || "#F7F8FA")
+        mat.capAlpha = spec.opacity !== undefined && spec.opacity !== null ? spec.opacity : 0.1
+        mat.rough = present(spec.roughness) ? spec.roughness : s.orig.roughness
+        mat.ccRough = present(spec.clearcoat_roughness) ? spec.clearcoat_roughness : 0.02
+        mat.ccAmt = present(spec.clearcoat) ? spec.clearcoat : 1.0
+        mat.glassBoost = root.glassBoost
+    }
+
+    // light bar: the importer drops KHR_materials_emissive_strength (3 on the shipped lightbar): restore the master's
+    // LIGHT_STRENGTH.lightbar (peak channel ~1.25 after Neutral), and drive the halo shells (additive) from the same colour
+    function applyLightbar() {
+        var ef = Qt.vector3d(lbColor.x * lbStrength, lbColor.y * lbStrength, lbColor.z * lbStrength)
+        for (var i = 0; i < slots.length; i++) {
+            var s = slots[i]
+            var cur = s.model.materials[s.index]
+            if (s.group === "lightbar_diffuser") cur.emissiveFactor = ef
+            else if (s.node === "lightbar_left_glow" || s.node === "lightbar_right_glow") {
+                var key = "halo|" + s.node
+                var h = ownMats[key]
+                if (!h) {
+                    h = haloComp.createObject(root)
+                    h.haloLut.texture = Qt.createQmlObject('import QtQuick3D; Texture { generateMipmaps: false; flipV: false; source: "' +
+                        Qt.resolvedUrl(s.node === "lightbar_left_glow" ? "halo_left.png" : "halo_right.png") + '" }', root, "haloLut")
+                    ownMats[key] = h
+                }
+                h.glowColor = lbColor
+                h.gain = haloGain
+                setSlotMaterial(s, h)
+                s.model.visible = glowOn
+            }
+        }
+    }
+    onGlowOnChanged: applyLightbar()
+    onHaloGainChanged: applyLightbar()
+    onLbStrengthChanged: applyLightbar()
+
+
+    // ---------------------------------------------------------------------------------- completeness audit (audit.py)
+    signal auditDone(string json)
+    function near(a, b, e) { return Math.abs(a - b) <= (e === undefined ? 0.006 : e) }
+    function colEq(c, hex) { var q = Qt.color(hex); return near(c.r, q.r) && near(c.g, q.g) && near(c.b, q.b) }
+    function vecEq(v, hex) { var l = lin(hex); return near(v.x, l.x, 0.004) && near(v.y, l.y, 0.004) && near(v.z, l.z, 0.004) }
+    function matKind(m) { return m.capAlpha !== undefined ? "glass" : m.logo0 !== undefined ? "logo" : m.inkOn !== undefined ? "ink" : "pbr" }
+    function present(v) { return v !== null && v !== undefined }
+
+    // null = applied; a string = why not
+    function checkKey(s, k, v, spec, cw) {
+        var m = s.model.materials[s.index], kind = matKind(m), o = s.orig
+        if (m === o) return "slot still holds the glTF material"
+        switch (k) {
+        case "color":
+            if (kind === "pbr") return colEq(m.baseColor, v) ? null : "baseColor " + m.baseColor + " != " + v
+            var cv = kind === "glass" ? m.capColor : m.bodyColor
+            return vecEq(cv, v) ? null : "colour " + cv + " != lin(" + v + ")"
+        case "texture":
+            if (kind === "pbr") {
+                if (v === "none") return m.baseColorMap === null ? null : "map not dropped"
+                if (v === "model") return m.baseColorMap === o.baseColorMap ? null : "map not the model's"
+                return (m.baseColorMap && String(m.baseColorMap.source).indexOf(v) >= 0) ? null : "overlay " + v + " not bound"
+            }
+            if (kind === "glass") return v === "none" ? null : "glass cap cannot take a map"
+            return v === "model" ? null : "custom material cannot drop/replace the atlas"
+        case "roughness":
+            if (kind === "pbr") return near(m.roughness, present(v) ? Math.min(1, v) : o.roughness) ? null : "roughness " + m.roughness
+            if (kind === "logo") return !present(v) ? null : "logo roughness is fixed"
+            return near(m.rough, present(v) ? v : o.roughness !== undefined ? o.roughness : m.rough) ? null : "rough " + m.rough
+        case "metalness":
+            if (kind === "pbr") return near(m.metalness, present(v) ? v : o.metalness) ? null : "metalness " + m.metalness
+            return (!present(v) || v === 0) ? null : "custom materials are non-metal"
+        case "clearcoat":
+            if (kind === "pbr") return near(m.clearcoatAmount, present(v) ? ((m.metalness > 0.3 && m.metalness < 0.99 && v > 0) ? Math.min(1, v * ccBoost) : v) : o.clearcoatAmount) ? null : "clearcoat " + m.clearcoatAmount
+            if (kind === "ink") return (!present(v) || v === 0) ? null : "ink material has no coat"
+            return near(m.ccAmt, present(v) ? v : m.ccAmt) ? null : "ccAmt " + m.ccAmt
+        case "clearcoat_roughness":
+            if (kind === "pbr") return (near(m.clearcoatAmount, 0, 1e-4) || near(m.clearcoatRoughnessAmount, present(v) ? v : o.clearcoatRoughnessAmount)) ? null : "ccRough " + m.clearcoatRoughnessAmount
+            if (kind === "ink") return (!present(spec.clearcoat) || spec.clearcoat === 0) ? null : "ink material has no coat"
+            return near(m.ccRough, present(v) ? v : m.ccRough) ? null : "ccRough " + m.ccRough
+        case "opacity":
+            if (kind === "glass") return near(m.capAlpha, present(v) ? v : 0.1) ? null : "capAlpha " + m.capAlpha
+            if (kind === "pbr") return (!present(v) || v >= 1) ? (near(m.opacity, o.opacity) ? null : "opacity changed") : (near(m.opacity, v) && m.alphaMode === PrincipledMaterial.Blend ? null : "opacity " + m.opacity)
+            return (!present(v) || v >= 1) ? null : "custom opaque material"
+        case "metal_map":
+            if (v === "none") return kind !== "pbr" ? null : (m.metalnessMap === null ? null : "metalness map kept")
+            return null
+        case "ink":
+            if (kind !== "ink") return "not an ink material"
+            var want = (spec.ink_by_node && spec.ink_by_node[s.node]) || v
+            return (m.inkOn === 1 && vecEq(m.inkColor, want)) ? null : "ink " + m.inkColor + " != " + want
+        case "ink_by_node":
+            if (kind !== "ink") return "not an ink material"
+            var w2 = spec.ink_by_node[s.node]
+            return (!w2 || (m.inkOn === 1 && vecEq(m.inkColor, w2))) ? null : "node ink " + m.inkColor
+        case "logo":
+            if (kind !== "logo") return "logo pieces not painted"
+            return (vecEq(m.logo0, v[0]) && vecEq(m.logo1, v[1]) && vecEq(m.logo2, v[2]) && vecEq(m.logo3, v[3])) ? null : "logo colours differ"
+        case "_target":
+            return "DOC"
+        }
+        return "UNKNOWN KEY (no code path)"
+    }
+
+    function auditOne(name) {
+        var cw = colourways[name], res = {name: name, keys: [], counts: {}}
+        for (var i = 0; i < slots.length; i++) if (slots[i].group) res.counts[slots[i].group] = (res.counts[slots[i].group] || 0) + 1
+        function rec(g, k, st, msg) { res.keys.push({g: g, k: k, s: st, m: msg || ""}) }
+        for (var g in cw.groups) {
+            var spec = cw.groups[g], members = []
+            for (var i2 = 0; i2 < slots.length; i2++) if (slots[i2].group === g) members.push(slots[i2])
+            if (members.length === 0) { rec(g, "*", "nomember", "no mesh in this model"); continue }
+            for (var k in spec) {
+                var v = spec[k], bad = null, seen = 0
+                for (var j = 0; j < members.length && !bad; j++) {
+                    var s = members[j]
+                    if (k === "logo" && !(s.node === "btn_ps" && s.matName === "small_button_gloss_core")) continue   // master paints only the core mesh
+                    if ((k === "ink" || k === "ink_by_node") && inkGroups.indexOf(g) < 0) { bad = "ink on a non-symbol group"; break }
+                    var r = checkKey(s, k, v, spec, cw)
+                    seen++
+                    if (r) bad = r
+                }
+                if (bad === "DOC") rec(g, k, "doc", "documentation key, ignored by the master too")
+                else if (bad) rec(g, k, "FAIL", bad)
+                else rec(g, k, "ok", "")
+            }
+        }
+        if (cw.symbol_tint) {
+            for (var gi = 0; gi < inkGroups.length; gi++) {
+                var gg = inkGroups[gi], bad2 = null
+                if (cw.groups[gg] && cw.groups[gg].color) continue
+                for (var q = 0; q < slots.length; q++) if (slots[q].group === gg && !vecEq(slots[q].model.materials[slots[q].index].bodyColor, cw.symbol_tint)) bad2 = "tint not applied"
+                rec(gg, "symbol_tint", bad2 ? "FAIL" : "ok", bad2 || "")
+            }
+        } else rec("*", "symbol_tint", "nullkey", "null in this colourway (master: no-op)")
+        // runtime emissive of the light bar (not a JSON key; the master drives it from lights.js)
+        var eb = null
+        for (var z = 0; z < slots.length; z++) if (slots[z].group === "lightbar_diffuser") {
+            var em = slots[z].model.materials[slots[z].index].emissiveFactor
+            if (!near(em.z, lbColor.z * lbStrength, 0.01)) eb = "emissive " + em
+        }
+        rec("lightbar_diffuser", "emissive(runtime)", eb ? "FAIL" : "ok", eb || "")
+        return res
+    }
+
+    function audit() {
+        var keep = colourway, out = []
+        for (var n in colourways) { applyColourway(n); out.push(auditOne(n)) }
+        applyColourway(keep)
+        auditDone(JSON.stringify(out))
     }
 
     // ---------------------------------------------------------------------------------- input
@@ -314,6 +607,7 @@ Item {
             lx = e.x; ly = e.y
             lightDrag = (e.modifiers & Qt.AltModifier) !== 0
             flyAnim.stop()
+            if (root.useLook) { root.useLook = false; root.syncRig() }
         }
         onPositionChanged: (e) => {
             var dx = e.x - lx, dy = e.y - ly
