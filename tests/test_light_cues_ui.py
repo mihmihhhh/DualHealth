@@ -105,7 +105,7 @@ def test_the_switch_is_greyed_out_with_a_reason_until_the_lights_are_confirmed(d
     assert not page.cues.on and settings.load()[light_cues.SETTING] is False
     light_cues.confirm(d.hub, True)  # a person answered Yes in Sound & light
     page._update_cues()
-    assert page.cues.isEnabled() and page.cues.toolTip() == ""
+    assert page.cues.isEnabled() and "Blue: do it" in page.cues.toolTip()  # the legend, not a reason
     QTest.mouseClick(page.cues_row, Qt.MouseButton.LeftButton)
     assert page.cues.on and settings.load()[light_cues.SETTING] is True
     light_cues.confirm(d.hub, False)  # the lights failed later: locked again, the choice is kept but shows as off

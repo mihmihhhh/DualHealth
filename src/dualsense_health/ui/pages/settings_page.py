@@ -21,6 +21,7 @@ from ..keys import key_text
 from .common import hint, label, prose_html
 
 ROW_PAD = 8  # px above and below a row: airy, but 12 rows still fit at 1280 × 820 (UX audit N-10)
+CUE_LEGEND = "White: get ready  ·  Blue: do it  ·  Red: stop, hands off  ·  Green: done"
 STATUS_CLEAR_MS = 6000  # a one-off message fades away on its own (brief rule 4)
 
 
@@ -333,9 +334,7 @@ class SettingsPage(QWidget):
         self.sounds = Switch(cfg["sounds"])
         self.music = Switch(cfg["music"])
         self.cues = Switch(False)  # set from the setting and the controller in _update_cues
-        self.cues_row = SettingRow(
-            "Light cues", "Follow a test by the controller's own light: white get ready, blue go, red stop, "
-            "green done. Off unless you turn it on.", self.cues)
+        self.cues_row = SettingRow("Light cues", "Follow a test by the controller's own light.", self.cues)
         self.volume = VolumeControl(cfg.get("sound_volume", 0.5), cfg.get("music_volume", 0.5))
 
         left.addWidget(_heading("Tracking"))
@@ -347,6 +346,7 @@ class SettingsPage(QWidget):
         left.addWidget(SettingRow("Use the controller here", "L1 / R1 change page, Options opens the page list, "
                                   "D-pad moves, Cross selects, Circle goes back. Works only in this window.", self.pad))
         left.addWidget(SettingRow("Reduce motion", "Stops the moving background and idle animations.", self.motion))
+        left.addWidget(self.cues_row)  # an app preference; its columns stay level (a one-line explanation)
         left.addStretch(1)
 
         right.addWidget(_heading("Sound"))
@@ -360,9 +360,6 @@ class SettingsPage(QWidget):
             self.volume.dim_with(key, switch)
         right.addWidget(self.sounds_row)
         right.addWidget(self.music_row)
-        right.addSpacing(20)
-        right.addWidget(_heading("Tests"))
-        right.addWidget(self.cues_row)
         right.addSpacing(20)
         right.addWidget(_heading("You"))
         right.addWidget(self._controller_row())
@@ -408,7 +405,7 @@ class SettingsPage(QWidget):
         wanted = bool(settings.load().get(light_cues.SETTING, False))
         self.cues.setEnabled(ok)
         self.cues.set_on(wanted and ok)
-        tip = "" if ok else why_not
+        tip = CUE_LEGEND if ok else why_not  # usable: the tooltip says what the colours mean; locked: what to do first
         for w in (self.cues_row, self.cues):
             w.setToolTip(tip)
             w.setCursor(Qt.CursorShape.PointingHandCursor if ok else Qt.CursorShape.ArrowCursor)
