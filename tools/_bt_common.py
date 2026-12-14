@@ -19,7 +19,7 @@ from contextlib import contextmanager
 
 import hid
 
-from dualsense_health.device import share_with_games
+from dualsense_health.device import share_with_games, transport_of
 from dualsense_health.diagnostics.lights import DEFAULT_LIGHTBAR, DEFAULT_PLAYER_LEDS
 from dualsense_health.protocol.constants import Transport
 from dualsense_health.protocol.output_report import PATH_HEADPHONES, OutputState, build_output_report
@@ -40,8 +40,10 @@ class BtLink:
     reports (it's struggling, the step before it freezes). A watcher thread reads the controller's reports the whole
     time; either alarm stops all streaming at once, so nothing more piles onto a controller in trouble."""
 
-    def __init__(self, dev) -> None:
+    def __init__(self, dev, transport: Transport = Transport.BLUETOOTH, on_report=None) -> None:
         self.dev = dev
+        self.transport = transport  # USB too (require_bt=False): reports are built for the link in use
+        self.on_report = on_report  # fn(bytes) for every controller report, on the watcher thread
         self.seq = 0
         self.stalled = False
         self.worst_ms = 0.0
@@ -70,6 +72,11 @@ class BtLink:
                 self.longest_silence = max(self.longest_silence, now - self.last_report)
                 self.last_report = now
                 self.reports += 1
+                if self.on_report is not None:
+                    try:
+                        self.on_report(bytes(data))
+                    except Exception:  # noqa: BLE001 - a tool's bug must not stop the watcher (it's the alarm)
+                        pass
 
     def silent_for(self) -> float:
         return time.monotonic() - self.last_report
@@ -91,7 +98,7 @@ class BtLink:
 
     def state(self, s: OutputState, pause: float = 0.05) -> None:
         """A regular state report (lights, speaker routing, rumble), with its own sequence number."""
-        self.write(build_output_report(s, Transport.BLUETOOTH, self.seq))
+        self.write(build_output_report(s, self.transport, self.seq))
         self.seq = (self.seq + 1) & 0x0F
         time.sleep(pause)
 
@@ -115,8 +122,9 @@ def say(t: str) -> None:
 
 
 @contextmanager
-def bt_session(require_bt: bool = True):
-    """Opens the controller (gamepad interface), yields a BtLink, and ALWAYS restores lights + speaker after."""
+def bt_session(require_bt: bool = True, on_report=None):
+    """Opens the controller (gamepad interface), yields a BtLink, and ALWAYS restores lights + speaker after.
+    on_report(bytes) sees every report the watcher reads (it is the only reader)."""
     share_with_games()
     found = [x for x in hid.enumerate(0x054C) if x.get("usage") == 5]
     if not found:
@@ -126,7 +134,7 @@ def bt_session(require_bt: bool = True):
     dev = hid.device()
     dev.open_path(found[0]["path"])
     dev.get_feature_report(0x05, 41)  # switches a Bluetooth controller to the full 0x31 reports
-    link = BtLink(dev)
+    link = BtLink(dev, transport_of(found[0]), on_report)
     link.start_watch()
     try:
         yield link
