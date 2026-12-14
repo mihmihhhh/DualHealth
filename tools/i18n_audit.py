@@ -1,6 +1,6 @@
 """Fit audit for the language pack: does every language fit every screen, and is anything left untranslated?
 
-    uv run python tools/i18n_audit.py --lang de [--size 1280x820] [--json out.json] [--shots DIR] [--views a,b]
+    uv run python tools/i18n_audit.py --lang de [--size 1280x820] [--json out.json] [--shots DIR] [--views a,b] [--mode dark|light] [--seeded]
     uv run python tools/i18n_audit.py --lang pseudo          # untranslated-text finder (see below)
     uv run python tools/i18n_audit.py --list                 # the view names
 
@@ -44,6 +44,7 @@ _ap.add_argument("--json")
 _ap.add_argument("--shots")
 _ap.add_argument("--views")
 _ap.add_argument("--list", action="store_true")
+_ap.add_argument("--mode", default="dark", choices=("dark", "light"))
 _ap.add_argument("--seeded", action="store_true", help="a month of recorded history + known issues (History with data)")
 ARGS = _ap.parse_args()
 os.environ["DSH_LANGUAGE"] = ARGS.lang
@@ -76,7 +77,7 @@ if ARGS.seeded:  # the simulator's controller with 30 days of history and a few 
     _ago = lambda d: time.time() - d * 86400.0  # noqa: E731
     _issues.note(_st, _CID, "button:l1:bounce", "bad", "L1 is bouncing", "13 in 627", "tracking", _ago(12))
     _issues.note(_st, _CID, "button:l1:bounce", "bad", "L1 is bouncing", "", "buttons_test", _ago(2))
-    _issues.note(_st, _CID, "impact", "watch", "10 hard knocks recorded", "", "tracking", _ago(5))
+    _issues.note(_st, _CID, "trigger:l2", "watch", "L2 doesn't travel fully", "", "triggers_test", _ago(5))
     _issues.note(_st, _CID, "stick:left:drift", "watch", "Left stick rests off centre", "", "sticks_test", _ago(20))
     _issues.note(_st, _CID, "stick:right:range", "watch", "Right stick doesn't reach the edge", "", "sticks_test", _ago(30))
     _issues.passed(_st, _CID, "stick:right:range", "calibration", "", _ago(24))
@@ -333,7 +334,7 @@ def audit_root(view: str, root: QWidget, window: QWidget, issues: list, texts: l
 # ------------------------------------------------------------------------------------------------ the views
 class Audit:
     def __init__(self) -> None:
-        self.d = AppDriver("healthy", mode="dark", size=(W, H))
+        self.d = AppDriver("healthy", mode=ARGS.mode, size=(W, H))
         self.w = self.d.window
         self.issues: list[dict] = []
         self.texts: list[tuple[str, str]] = []

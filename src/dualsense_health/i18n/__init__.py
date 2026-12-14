@@ -285,12 +285,14 @@ def _index() -> dict:
                 if val not in rev_exact:
                     rev_exact[val] = key
                 if "{" in val and (rx := _compile(val)):
-                    rev_rx.append((rx, key))
+                    rev_rx.append((len(_SPEC.sub("", val)), rx, key))
         for key in keys:
             if "{" in key and (rx := _compile(key)):
-                key_rx.append((rx, key))
-        for lst in (key_rx, rev_rx):
-            lst.sort(key=lambda t: -len(t[0].pattern))  # the most specific template first
+                key_rx.append((len(_SPEC.sub("", key)), rx, key))
+        # the most specific template first: the one with the most fixed text ("{name} is bouncing" before the generic
+        # "{name} {value}", which would match anything of two words)
+        key_rx = [(rx, k) for _n, rx, k in sorted(key_rx, key=lambda t: -t[0])]
+        rev_rx = [(rx, k) for _n, rx, k in sorted(rev_rx, key=lambda t: -t[0])]
         _INDEX.update(keys=keys, key_rx=key_rx, rev_exact=rev_exact, rev_rx=rev_rx)
     return _INDEX
 

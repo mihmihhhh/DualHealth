@@ -137,8 +137,10 @@ def test_catalogs_are_valid_json_for_known_languages():
 
 
 def test_stored_text_is_shown_in_the_language_now_in_use(monkeypatch, tmp_path):
-    cats = {"de": {"Left stick drifts {pct:.1f} %": "Linker Stick driftet {pct:.1f} %", "Centre kept": "Mitte behalten"},
-            "pl": {"Left stick drifts {pct:.1f} %": "Lewy drążek dryfuje {pct:.1f} %", "Centre kept": "Środek zachowany"}}
+    cats = {
+        "de": {"Left stick drifts {pct:.1f} %": "Linker Stick driftet {pct:.1f} %", "Centre kept": "Mitte behalten"},
+        "pl": {"Left stick drifts {pct:.1f} %": "Lewy drążek dryfuje {pct:.1f} %", "Centre kept": "Środek zachowany"},
+    }
     monkeypatch.setattr(i18n, "_load", lambda code: cats.get(code, {}))
     monkeypatch.setattr(i18n, "LANGUAGES", {"en": 0, "de": 0, "pl": 0})
     i18n._INDEX.clear()

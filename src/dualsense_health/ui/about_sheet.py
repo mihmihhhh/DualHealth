@@ -116,7 +116,7 @@ class AboutSheet(QWidget):
             key.setWordWrap(False)
             keys.append(key)
         kw = max([84] + [key.sizeHint().width() + 2 for key in keys])  # the widest word of the language, not 84 px
-        for r, ((k, v), key) in enumerate(zip(facts, keys)):
+        for r, ((k, v), key) in enumerate(zip(facts, keys, strict=True)):
             key.setFixedWidth(kw)
             if k in ELIDED:
                 val = _Elided(v)
