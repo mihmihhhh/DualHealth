@@ -391,7 +391,7 @@ class Audit:
 
         page = self.page(_mw.XBOX)
         changed = types.SimpleNamespace(connect=lambda fn: None, emit=lambda: None)
-        real_wanted = notice.hide_wanted
+        real_wanted, real_kind = notice.hide_wanted, notice.kind
         real_tr = getattr(self.w, "translator", None)
         try:
             for name, running, status, hide, wanted in (
@@ -400,7 +400,11 @@ class Audit:
                 ("replug", True, ("running", notice.RUNNING + " (player 1)."), ("replug", notice.HIDE_REPLUG), True),
                 ("blocked", True, ("running", notice.RUNNING + " (player 1)."), ("error", notice.HIDE_BLOCKED_US), True),
                 ("nodriver", False, ("no_driver", notice.NO_DRIVER), ("off", notice.HIDE_OFF), False),
+                ("ps4", True, ("running", notice.RUNNING_PS4), ("not_installed", notice.HIDE_NOT_INSTALLED), False),
+                ("ps4-hidden", True, ("running", notice.RUNNING_PS4), ("hidden", notice.HIDE_ON), True),
+                ("ps4-off", False, ("ready", notice.READY), ("off", notice.HIDE_OFF), False),
             ):
+                notice.kind = lambda cfg=None, n=name: notice.PLAYSTATION if n.startswith("ps4") else notice.XBOX
                 notice.hide_wanted = lambda cfg=None, w=wanted: w
                 self.w.translator = types.SimpleNamespace(
                     changed=changed, engine=types.SimpleNamespace(running=running), status=lambda s=status: s,
@@ -408,7 +412,7 @@ class Audit:
                 page.refresh()
                 self.check(f"xbox:{name}", page)
         finally:
-            notice.hide_wanted = real_wanted
+            notice.hide_wanted, notice.kind = real_wanted, real_kind
             self.w.translator = real_tr
             page.refresh()
 
