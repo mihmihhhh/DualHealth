@@ -14,3 +14,7 @@ not shipped; they live in `~/side-projects/dualsense-3d-src/archive/model_backup
 
 Trademarks: the SONY / PlayStation logos and the regulatory back label are reproduced for this personal app only.
 Remove or replace them before any public release (docs/PROJECT_NOTES.md §20.4).
+
+Textures: the shipped `dualsense.glb` has 2K textures (made from the 4K original by `tools/model3d/shrink_textures.py`;
+geometry and materials are identical). The 4K original (`assets/model-hd/dualsense_4k.glb`, not in the app bundle) is the
+optional "High-detail textures" download in Settings and carries the same credit and licence.
