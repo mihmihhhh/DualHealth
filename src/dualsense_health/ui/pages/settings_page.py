@@ -383,8 +383,9 @@ class SettingsPage(QWidget):
         self.intro.toggled.connect(lambda on: settings.save("intro", on))
         self.music.toggled.connect(self._on_music)
         self.cues.toggled.connect(lambda on: settings.save(light_cues.SETTING, on))
-        hub.connected.connect(lambda _i: self._update_cues())
-        hub.disconnected.connect(lambda _r: self._update_cues())
+        for sig in ("connected", "disconnected"):  # a bare test hub may have neither: the switch then stays as built
+            if hasattr(hub, sig):
+                getattr(hub, sig).connect(lambda *_: self._update_cues())
         self.motion.toggled.connect(lambda on: (settings.save("reduced_motion", on), on_motion(on)))
         self.hint = hint("Changes apply straight away.\n" + key_text("Ctrl+M turns all sound off or on."))
         # About lives in the bottom row (Settings has no spare height for it: it must not scroll at 1280 × 820)
