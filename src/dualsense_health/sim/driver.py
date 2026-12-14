@@ -17,6 +17,7 @@ os.environ.setdefault("DSH_REDUCED_MOTION", "1")  # still background: keeps auto
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from .. import i18n  # noqa: E402
 from ..ui import theme  # noqa: E402
 from ..ui.main_window import PAGES, MainWindow  # noqa: E402
 
@@ -24,6 +25,7 @@ from ..ui.main_window import PAGES, MainWindow  # noqa: E402
 class AppDriver:
     def __init__(self, scenario: str = "healthy", mode: str = "dark", size: tuple[int, int] = (1100, 1000)) -> None:
         self.app = QApplication.instance() or QApplication([])
+        i18n.apply_direction(self.app)
         theme.apply(self.app, mode)
         self.window = MainWindow(simulate=scenario)
         self.window.resize(*size)

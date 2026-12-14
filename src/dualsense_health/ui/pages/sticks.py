@@ -98,7 +98,7 @@ class SticksPage(QWidget):
         plots.setSpacing(80)
         plots.addStretch(1)
         self.cards: dict[str, dict] = {}
-        for side in ("left", "right"):
+        for side in i18n.visual(("left", "right")):
             col = QVBoxLayout()
             col.setSpacing(8)
             plot = StickPlot(side_name(side))

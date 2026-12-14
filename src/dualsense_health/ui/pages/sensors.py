@@ -29,6 +29,7 @@ class PadView(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.coverage = TouchCoverage()
         self.fingers: list[tuple[int, int]] = []
 
@@ -70,6 +71,7 @@ class TiltDial(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.tilt = (0.0, 0.0)  # (right-left, front-back) in g
         self._shown = (0.0, 0.0)
         self.setMinimumSize(110, 130)
@@ -100,7 +102,8 @@ class TiltDial(QWidget):
         p.setBrush(QColor(theme.TEXT))
         p.drawEllipse(b, 5, 5)
         f = theme.label_font(10)
-        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2)
+        if theme.tracking_ok():
+            f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2)
         p.setFont(f)
         p.setPen(QColor(theme.MUTED))
         p.drawText(QRectF(0, self.height() - 18, self.width(), 16), Qt.AlignmentFlag.AlignCenter, tr("Tilt").upper())
@@ -114,6 +117,7 @@ class PadWithDial(QWidget):
 
     def __init__(self, pad: PadView, dial: TiltDial) -> None:
         super().__init__()
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.pad, self.dial = pad, dial
         pad.setParent(self)
         dial.setParent(self)

@@ -105,6 +105,7 @@ class ActuatorView(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.level = {"left": 0.0, "right": 0.0}  # 0..1 how hard each side is driven right now
         self._t0 = time.monotonic()
         self._timer = QTimer(self)
@@ -185,7 +186,8 @@ class ActuatorView(QWidget):
             p.drawPath(grip)
             p.restore()
             f = theme.label_font(11)
-            f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2)
+            if theme.tracking_ok():
+                f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2)
             p.setFont(f)
             p.setPen(QColor(theme.MUTED))
             p.drawText(QRectF(cx - 60, name_y, 120, 18), Qt.AlignmentFlag.AlignCenter, tr(SIDES[side]).upper())

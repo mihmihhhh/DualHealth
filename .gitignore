@@ -55,3 +55,4 @@ installer/Output/
 
 # our own PyInstaller spec is source
 !packaging/windows/DualHealth.spec
+tools/_i18n_todo/

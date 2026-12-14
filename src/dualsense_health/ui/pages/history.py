@@ -244,6 +244,7 @@ class _Chart(QWidget):
 
     def __init__(self, title: str, height: int = 150) -> None:
         super().__init__()
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.title = title
         self.legend: list[tuple[str, str]] = []  # (text, colour key: "text" ink | "grey" | "soft" light grey | hex)
         self.empty_text = tr("Not enough data yet")

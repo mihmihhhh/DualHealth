@@ -13,6 +13,7 @@ import time
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
 
+from ... import i18n
 from ...device import DeviceError, bt_range_ok
 from ...diagnostics.sticks import SECTORS, analyse_circularity
 from ...i18n import mark, tr, trn
@@ -109,7 +110,7 @@ class RangeCard(Card):
         prow.addStretch(1)
         self.prog = {}
         self.prog_text = {}
-        for side in ("left", "right"):
+        for side in i18n.visual(("left", "right")):
             col = QVBoxLayout()
             col.setSpacing(6)
             text = QLabel(circles_text(side, 0))

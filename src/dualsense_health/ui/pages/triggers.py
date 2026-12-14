@@ -94,7 +94,7 @@ class TriggersPage(QWidget):
         row.setSpacing(120)
         row.addStretch(1)
         self.ui = {}
-        for side in ("l2", "r2"):
+        for side in i18n.visual(("l2", "r2")):
             col = QVBoxLayout()
             col.setSpacing(4)
             eyebrow = label(side.upper(), "eyebrow")

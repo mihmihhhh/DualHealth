@@ -528,6 +528,7 @@ class ControllerHero(QWidget):
 
     def __init__(self, hub, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.hub = hub
         self.view = None
         self.is_3d = False  # True once the 3D view has drawn and taken over

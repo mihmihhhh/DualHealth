@@ -311,6 +311,7 @@ class Audit:
         self.issues: list[dict] = []
         self.texts: list[tuple[str, str]] = []
         self.scrolls: dict[str, bool] = {}
+        self.scroll_px: dict[str, int] = {}
         self.shots = Path(ARGS.shots).expanduser() if ARGS.shots else None
         self.d.pump(0.6)
 
@@ -325,7 +326,7 @@ class Audit:
     def check(self, view: str, only: QWidget | None = None) -> None:
         self.settle(0.25)
         audit_root(view, self.w, self.w, self.issues, self.texts, only)
-        self.shot(view.replace(" ", "_").replace("/", "-"))
+        self.shot(view.replace(" ", "_").replace("/", "-").replace(":", "-"))
 
     def page(self, name: str) -> QWidget:
         page = self.d.page(name)
@@ -338,6 +339,7 @@ class Audit:
             sa = sa.parentWidget()
         if sa is not None:
             self.scrolls[view] = sa.verticalScrollBar().maximum() > 0
+            self.scroll_px[view] = sa.verticalScrollBar().maximum()
 
     # -------------------------------------------------------------------------------------- one view each
     def v_pages(self):
@@ -482,7 +484,7 @@ class Audit:
             "lang": ARGS.lang,
             "size": ARGS.size,
             "issues": self.issues,
-            "scrolls": self.scrolls,
+            "scrolls": self.scrolls, "scroll_px": self.scroll_px,
             "texts": [] if not PSEUDO else self.texts,
         }
 
@@ -565,7 +567,7 @@ def main() -> None:
         kinds[i["kind"]] = kinds.get(i["kind"], 0) + 1
     print(
         f"{ARGS.lang} {ARGS.size}: {len(result['issues'])} issues {kinds}; scrolling pages: "
-        f"{[k for k, v in result['scrolls'].items() if v]}",
+        f"{[(k, result['scroll_px'][k]) for k, v in result['scrolls'].items() if v]}",
         flush=True,
     )
 

@@ -57,6 +57,7 @@ class AudioLightsView(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.speaker_on = False  # rings travel outwards while the speaker plays
         self.jack = False  # something is plugged into the 3.5 mm jack
         self.lightbar: tuple[int, int, int] | None = None

@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import i18n
 from ..i18n import mark, tr
 from ..storage import registry
 from . import theme
@@ -1023,6 +1024,7 @@ def main() -> None:
     from . import windows_icon
 
     windows_icon.apply(app)  # Windows only: our icon on the window and taskbar, not Python's
+    i18n.apply_direction(app)
     theme.apply(app)
     app.setFont(theme.ui_font(13, QFont.Weight.Normal))
     w = MainWindow(simulate=simulate)

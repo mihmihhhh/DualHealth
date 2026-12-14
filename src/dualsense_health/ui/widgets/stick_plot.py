@@ -19,6 +19,7 @@ TITLES = (mark("Left"), mark("Right"))  # what the Sticks page passes (the side,
 class StickPlot(QWidget):
     def __init__(self, title: str) -> None:
         super().__init__()
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.title = title
         self.pos = (128, 128)
         self._shown = (128.0, 128.0)  # eased dot position (micro-animation)

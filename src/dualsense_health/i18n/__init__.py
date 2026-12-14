@@ -115,6 +115,21 @@ def rtl() -> bool:
     return is_rtl(current())
 
 
+def apply_direction(app) -> None:
+    """Mirror the whole interface for a right-to-left language (Arabic): layouts, alignment of text, menus. Painted
+    widgets that draw their own geometry read `widget.isRightToLeft()`; physical things (the 3D controller, stick
+    plots, the time axis of charts) do not mirror (docs in i18n/README.md)."""
+    from PySide6.QtCore import Qt
+
+    app.setLayoutDirection(Qt.LayoutDirection.RightToLeft if rtl() else Qt.LayoutDirection.LeftToRight)
+
+
+def visual(items):
+    """Items that stand for physical left and right (two sticks, L2 and R2) in the order a layout must add them so
+    they stay where the controller has them: a mirrored (RTL) layout adds right-to-left, so the order is reversed."""
+    return tuple(reversed(items)) if rtl() else tuple(items)
+
+
 def locale_name() -> str:
     return LANGUAGES.get(current(), LANGUAGES[DEFAULT])[1]
 

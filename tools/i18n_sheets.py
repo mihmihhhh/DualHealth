@@ -16,26 +16,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QRect, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter  # noqa: E402
 
-KEY = [
-    "page_Overview",
-    "page_Sticks",
-    "page_Buttons",
-    "page_Triggers",
-    "page_Haptics",
-    "page_Sound_&_light",
-    "page_Touch_&_motion",
-    "page_History",
-    "page_Help",
-    "page_Settings",
-    "history-known-issues",
-    "menu-pages",
-    "sheet-welcome",
-    "sheet-about",
-    "sheet-register",
-    "sheet-translator",
-    "confirm_0",
-    "running-Sticks",
-]
+KEY = ["page-Overview", "page-Sticks", "page-Buttons", "page-Triggers", "page-Haptics", "page-Sound_&_light",
+       "page-Touch_&_motion", "page-History", "page-Help", "page-Settings", "history-known-issues", "menu-pages",
+       "sheet-welcome", "sheet-about", "sheet-register", "sheet-translator", "confirm_0", "running-Sticks"]
 TILE_W = 760
 COLS = 2
 

@@ -9,10 +9,13 @@ Controls: primary = solid ink pill; secondary = hairline outline pill. Informati
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QSettings
 from PySide6.QtGui import QFont, QFontDatabase
+
+from .. import i18n
 
 # One "key" (§38): pitch black / pure white, cool greys, and verdict colours softened to sit at the same gentle
 # intensity (nothing shouts). ACCENT is NEUTRAL (= ink; owner, 2026-12-13: no blue; UX explore #8): the only colours in
@@ -41,6 +44,49 @@ VERDICT_COLOURS: dict[str, str] = {}
 SANS = "Hind"
 MONO = "Hind"  # no monospace voice any more (the PlayStation look has none); kept as a name for older call sites
 FAMILIES = ["SST", "Playstation SST", "SST Pro", "Hind"]  # SST only if the user has it installed
+
+# Languages the primary fonts do not cover. Hind has Latin (with Polish/German/French/Spanish accents) and Devanagari;
+# the bundled IBM Plex Sans adds Cyrillic; CJK, Bengali and Arabic come from the system, named per platform so each
+# language gets its own regional cut (a Japanese line must not render with Chinese Han glyph shapes). Qt falls
+# back one glyph at a time along this list, so a mixed line (Latin product name inside Arabic) still works.
+SYSTEM_FONTS = {
+    "darwin": {"zh_CN": ["PingFang SC", "Hiragino Sans GB"], "ja": ["Hiragino Sans", "Hiragino Kaku Gothic ProN"],
+               "hi": ["Kohinoor Devanagari", "Devanagari Sangam MN"], "bn": ["Kohinoor Bangla", "Bangla Sangam MN"],
+               "ar": ["Geeza Pro", "SF Arabic", "Arial"], "ru": ["Helvetica Neue"]},
+    "win32": {"zh_CN": ["Microsoft YaHei UI", "Microsoft YaHei"], "ja": ["Yu Gothic UI", "Meiryo UI"],
+              "hi": ["Nirmala UI"], "bn": ["Nirmala UI"], "ar": ["Segoe UI", "Tahoma"], "ru": ["Segoe UI"]},
+    "linux": {"zh_CN": ["Noto Sans CJK SC"], "ja": ["Noto Sans CJK JP"], "hi": ["Noto Sans Devanagari"],
+              "bn": ["Noto Sans Bengali"], "ar": ["Noto Sans Arabic"], "ru": ["Noto Sans"]},
+}
+# scripts whose letters join or stack: letter-spacing would pull them apart (Arabic) or break matras (Devanagari,
+# Bengali), so the tracked capitals of the labels are never tracked in these
+JOINED_SCRIPTS = ("ar", "hi", "bn")
+
+
+def families_for(lang: str, platform: str = sys.platform) -> list[str]:
+    """The font list for a language: the app's fonts first, then what the language needs."""
+    base = ["SST", "Playstation SST", "SST Pro", "Hind"]
+    if lang == "ru":
+        base.append("IBM Plex Sans")
+    table = SYSTEM_FONTS["darwin" if platform == "darwin" else "win32" if platform == "win32" else "linux"]
+    return base + table.get(lang, [])
+
+
+# Qt's line box for CJK and Arabic fallback fonts is taller than Hind's at the same pixel size (a 12 px Japanese line
+# measured 32 px against 24 px for Latin at 120 %), so running text scales its line-height percentage down to keep the
+# same rhythm (and Settings inside 1280 x 820)
+LINE_SCALE = {"ja": 0.78, "ar": 0.93}
+
+
+def line_scale() -> float:
+    return LINE_SCALE.get(i18n.current(), 1.0)
+
+
+def tracking_ok() -> bool:
+    return i18n.current() not in JOINED_SCRIPTS
+
+
+FAMILIES = families_for(i18n.current())
 
 MODE = "dark"
 BG = INK = TEXT = MUTED = FAINT = HAIRLINE = OUTLINE = OUTLINE_HOVER = HOVER_FILL = ""
@@ -167,7 +213,7 @@ def ui_font(size: float = 13, weight: QFont.Weight = QFont.Weight.Normal, tracki
         f.setFeature(QFont.Tag("tnum"), 1)
     except (AttributeError, TypeError):
         pass
-    if tracking:
+    if tracking and tracking_ok():
         f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, tracking)
     f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     return f
@@ -181,6 +227,10 @@ def label_font(size: float = 11) -> QFont:
 def stylesheet() -> str:
     chevron = (_ASSETS / f"chevron_{'dark' if MODE == 'dark' else 'light'}.svg").as_posix()
     families = ", ".join(f"'{f}'" for f in FAMILIES)
+
+    def spacing(px: int) -> str:
+        return f"letter-spacing: {px}px;" if tracking_ok() else ""
+
     # a menu row under the pointer: a clear tint, not the near-black HOVER_FILL (owner: hover must be visible)
     menu_hover = "rgba(255, 255, 255, 0.11)" if MODE == "dark" else "rgba(0, 0, 0, 0.07)"
     return f"""
@@ -194,13 +244,13 @@ QScrollBar:vertical {{ width: 4px; background: transparent; margin: 2px; }}
 QScrollBar::handle:vertical {{ background: {FAINT}; border-radius: 2px; min-height: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
 #card {{ background: transparent; border: none; }}
-#title {{ font-size: 13px; font-weight: 500; letter-spacing: 3px; }}
+#title {{ font-size: 13px; font-weight: 500; {spacing(3)} }}
 #subtitle {{ color: {MUTED}; font-size: 12px; }}
 #muted {{ color: {MUTED}; }}
 #faint {{ color: {SUBTLE}; font-size: 12px; }}
 #big {{ font-size: 56px; font-weight: 300; }}
 #value {{ font-size: 15px; }}
-#eyebrow {{ color: {MUTED}; font-size: 12px; font-weight: 500; letter-spacing: 2px; }}
+#eyebrow {{ color: {MUTED}; font-size: 12px; font-weight: 500; {spacing(2)} }}
 #instruction {{ font-size: 22px; font-weight: 300; }}
 QLineEdit {{ background: transparent; border: 1px solid {OUTLINE}; border-radius: 20px; padding: 9px 18px;
     min-height: 20px; selection-background-color: {ACCENT}; selection-color: {PRIMARY_FG}; }}
