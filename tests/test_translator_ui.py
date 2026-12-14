@@ -23,7 +23,7 @@ def drv(monkeypatch, tmp_path):
     settings.save("intro", False)
     from dualsense_health.sim.driver import AppDriver
 
-    # the notice's list as if the driver were installed (a Mac has none): agreeing is possible unless a test says otherwise
+    # the notice's list as if the driver were installed (a Mac has none); a test can say otherwise
     monkeypatch.setattr(notice, "requirements", lambda: _reqs(True, False))
     d = AppDriver("healthy", mode="dark", size=(1280, 820))
     calls = []
@@ -333,3 +333,23 @@ def test_the_welcome_mentions_the_translator_and_comes_back_once():
     text = about.welcome_text()
     assert "optional" in text and "drivers you install yourself" in text and "off until you switch" in text
     assert about.WELCOME_VERSION >= 2  # everyone who saw the first welcome sees this one once
+
+
+def test_the_welcome_with_its_new_line_fits_the_smallest_window(monkeypatch, tmp_path):
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DSH_WELCOME", "1")
+    from dualsense_health.monitor import settings
+
+    settings.save("intro", False)
+    from dualsense_health.sim.driver import AppDriver
+
+    d = AppDriver("healthy", mode="dark", size=(900, 600))
+    try:
+        for _ in range(150):
+            if d.window.welcome.isVisible():
+                break
+            d.pump(0.05)
+        w = d.window.welcome
+        assert w.isVisible() and _fits(w), w.size()
+    finally:
+        d.close()
