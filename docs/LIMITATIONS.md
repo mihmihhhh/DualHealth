@@ -213,8 +213,8 @@ list at the end rather than deleting it.
 - **The Xbox translator works on the owner's controller (USB) but is young**: it needs the ViGEmBus driver already
   installed (retired but still working; DualHealth never installs it), runs only while the app is open, and has no
   screen yet. Games that also read the DualSense may see two controllers (HidHide could hide one: not done). Games
-  with kernel anti-cheat may block a virtual pad or flag an account. Not yet tried in a real game or over
-  Bluetooth. *Not explored / risk* (§85)
+  with kernel anti-cheat may block a virtual pad or flag an account. Stress-tested over Bluetooth (every XInput version, DirectInput, SDL; ~1 ms
+  latency) but not yet tried in a real game. *Not explored / risk* (§85, §86)
 - **"Check a game…" is a prediction from the game's files.** Input code loaded at runtime can't be seen, and it
   hasn't been checked against real games. *Caveat* (§45)
 - **Running tests while a game or Steam drives the controller makes them fight over it.** The tracker only reads,
