@@ -200,3 +200,13 @@ Owner's verdict on r4c: "pretty bad" (thick glowing bundles on a navy gradient, 
 ## Bench (tools/presented_bench.py r6 dark, Overview): idle 7.7 % CPU (r4b settled 8.0), RSS 1239 MB (1243), drag CPU 32.6 % (41.7), drag captures 384/384 changed, 0 dup, event-loop lag p99 1.73 ms (1.7).
 ## Tests: test_apptip (6, new) + test_overview_hero + test_view3d_* + test_waves_light + test_intro + test_page_menu: 178 passed; history/settings/motion/gamepad/explore/fix_history: 105 passed, 1 failed
 (test_explore_flows_help_settings::test_the_usb_bluetooth_answer_fits_a_default_window: fails on the untouched HEAD too); audio_lights/light_cues_ui/fix_sticks/fix_testpages/brand_intro/fix_help_readability pass after the revert above. ruff src tests: clean.
+
+# STABLE FINAL (worker sf, 2026-12-14) - the three.js viewer stays; 2K default, optional HD, player-LED fix
+- 2K by default: assets/model-hd/dualsense_4k.glb = the old 4K original (kept, not in the bundle); tools/model3d/shrink_textures.py writes the shipped
+  src/.../assets/model/dualsense.glb (byte-identical to the owner-approved prototypes/compare/dualsense_shrink.glb): 10.3 MB, decoded 106 MB.
+  Colourways front/back/grip/macro: 2K vs 4K max pixel diff <= 32/255, mean ~0.01 (tools/hd_compare_shots.py).
+- Optional "High-detail textures" (Settings > This app): ui/view3d/hdmodel.py (QNetworkAccessManager, https only, SHA-256 in code, <data dir>/models/, off by default),
+  widget.model_file() picks it in resolve(); reload_model() reloads the page (signal `reloaded`, not `ready`). docs/HD_TEXTURES.md = how the owner publishes the asset.
+- Player LEDs / mute LED (web/js/lights.js): the LED part is an additive-only light (no plastic, no specular), not drawn at all while off, soft-masked while lit; glow mesh with a
+  soft shoulder (LED_GLOW_SOFT) and a light-theme floor (themeFloor 0.75). The mute pill is additive too: nothing but its own recess rim shows while off.
+- Bench: tools/presented_bench.py + tools/startup_bench.py: RSS 1250 -> 955 MB, first frame 1.07 -> 0.97 s, CPU unchanged within noise (<local media folder>/dualsense-stable-final/bench.md).

@@ -26,11 +26,10 @@ VIEW_LABELS = {"front": "Front", "back": "Back", "top": "Top", "left_grip": "Lef
 os.environ.setdefault("QT_QPA_PLATFORM", "cocoa")
 sys.path.insert(0, os.path.join(REPO, "src"))
 
-from PySide6.QtCore import QMetaObject, Qt, QTimer, QUrl, Q_ARG  # noqa: E402
+from PySide6.QtCore import Q_ARG, QMetaObject, Qt, QTimer, QUrl  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QKeySequence, QShortcut  # noqa: E402
 from PySide6.QtQuickWidgets import QQuickWidget  # noqa: E402
-from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,  # noqa: E402
-                               QWidget)
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget  # noqa: E402
 
 from dualsense_health.ui.view3d import widget as view3d  # noqa: E402  (registers the scheme before the app)
 
