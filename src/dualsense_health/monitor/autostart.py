@@ -26,8 +26,9 @@ WIN_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
 def _command() -> list[str]:
-    """The frozen app is a windowed DualHealth.exe (`--tracker`); from source, pythonw.exe so no console appears."""
-    exe = sys.executable
+    """The frozen app is a windowed DualHealth.exe (`--tracker`); from source, pythonw.exe so no console appears.
+    On the Mac the frozen app is DualHealth.app: the login item runs its own executable with `--tracker`."""
+    exe = launch.bundle_executable() if sys.platform == "darwin" else sys.executable
     if sys.platform == "win32" and not launch.frozen():
         w = Path(exe).with_name("pythonw.exe")
         if w.exists():
@@ -57,6 +58,8 @@ def enable() -> bool:
     """Register the login start. Returns False when it could not be registered (never raises)."""
     if _simulated():
         return False
+    if sys.platform == "darwin" and launch.in_transient_location():
+        return False  # run from the disk image: the entry would point at a volume that is gone after eject
     try:
         if sys.platform == "darwin":
             p = _plist_path()
