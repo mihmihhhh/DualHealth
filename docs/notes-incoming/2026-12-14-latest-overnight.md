@@ -65,3 +65,52 @@ FINAL key test: white, midnight black, volcanic red x 4 yaws x 2 pitches x 6 lig
 Code leaks found and fixed: NONE needed code changes in the shaders: the previous fix (floating shells retired, halo drawn on the real surfaces, depth-tested, 0.04 mm lift) is what the audit confirmed. Viewer additions: lbLevel / keyOn / leakControl props, leakPick() (View3D.pick), pickable models.
 audit.py re-run after the viewer additions: 0 problems. Evidence: leak-audit-bar-clean.jpg (12 poses, ON-OFF difference x6: only the strip itself lights up; back, sides, behind/under close-ups of strip ends, PS button and mic LED show 0-1 px), leak-audit-bar-positive-control.jpg, leak-audit-summary-*.json, leak-work/ (raw).
 Limits (honest): the key-light check is a heuristic (a surface facing away from both lights cannot change when they toggle) and the tolerance is 3/255 + 3 px thickness; it does not cover environment-light leaks (the IBL is not movable here) nor shadow-map peter-panning on lit surfaces (a shadow that is too short is not a light leak); STABLE was not run through the same pixel test (no on/off control in the master viewer), so "compared with STABLE" is limited to the earlier visual pairs; the 1-px seam pixel exists in the model itself.
+
+---
+# ROUND 2 (2026-12-14, after the owner's side-by-side screenshots): light-bar dead zone, LED squares, mute, metals, 30th colours
+Evidence: <local media folder>/dualsense-latest-round2/. Work dirs: /tmp/dsr2 (raw), tools: /tmp/dsr2/tools (regions.py, mmetrics.py, sheet30.py).
+
+## 1. Light-bar "burnt-out segment" (FIXED)
+Cause (reproduced with a close-up down the leg, lb_end3): the strip's unlit TAIL (u > 0.94, fade -> 0) kept the JSON diffuse #32333E / roughness 0.47 as a flat pale-grey
+parallelogram, with a hard edge against the (darker, halo-lit) slot around it: it read as a dead segment. STABLE avoids it because its unlit strip IS the slot (SlotLink:
+the core's own texels/roughness/AO), and the strip is not a halo receiver either, but the neighbouring slot is dark-blue-lit, so the tail disappears into it.
+Not the cause: the fade LUT / UV axis (lb_fade.png verified: 0 until u 0.43, full 0.54-0.94, tail 0.94-0.98, same as lights.js lightbarFadeParams), the dim texture, a second slot.
+Fix: (a) the strip's own triangles are now halo receivers (gen_lbhalo.py RECEIVERS += lightbar_left/right: the tail takes the same blue halo as the slot around it);
+(b) lb_dim.png dims the strip's diffuse to 0.55 from u 0.86 to the end (SLOT_END_DIM, the slot's tone), (c) specularAmount 0.3 on the strip material (no pale sheen).
+The strip still fades only at its ends, as in STABLE.
+
+## 2. Player LEDs read as flat squares (FIXED), 3. mute LED (FIXED)
+LATEST had no LED code at all: the GLB's player_led_2 (the only one with an emissive) drew a hard white rectangle, the others stayed off; the mute LED had no on state.
+STABLE (lights.js): emission = onColour x level x LIGHT_STRENGTH.led 1.45 x a soft capsule "pill" shape (PILL.led lo 0.28, from 0.15) + the `player_led_N_glow`
+gaussian shells (sigma x 1.6 / z 0.6 mm, GLOW_GAIN.led 0.42) added in DISPLAY space (colourspace_fragment encodes the linear intensity, then One/One).
+Port: viewer.qml setupLeds/applyLeds (props ledMask, ledLevel, muteLed), led_pill.png as emissiveMap (UV = capsule), gen_ledhalo.py -> halo_patches_led.glb (the slot's core +
+touchpad + LED pills + mute button re-drawn within 4 mm) + shaders/ledhalo.frag + LedHaloMaterial.qml: per-LED gaussian + the mute pill's glow (0.9 over the capsule,
+sigma 1.3 mm, GLOW_GAIN.mute 0.05, MUTE_ON amber 1,0.355,0.012), written as an emulated display-space add (encode(base 0.015) + encode(v)) because they sit on the dark core.
+Defaults: player LED 3 (middle) on, mute off (= what the app shows with a controller attached and the mic live). `prop ledMask 31|0`, `prop muteLed 1|0` in viewer.py.
+compare.py: STABLE showed NO light bar / LEDs at all (no payload pushed), LATEST showed its defaults: it now pushes the same state to STABLE and has Player LED / Mute LED toggles for both.
+bench.py got a `push <json>` command (live state for the app target); fidshots.py: FID_APPK (app camera distance factor), push= variants, more close-up cameras (leds, mute, lb_mid, lb_end3, metal_a/b).
+
+## 4. Metals (IMPROVED)
+Cause of the "glossy lacquer" read: clearcoat x0.4 of the spec's 0.6 (tight, roughness 0.08) = a white mirror coat on top of the coloured metal; its Fresnel gave the thin white bevel streaks.
+Now: no clearcoat on metallic shells (ccBoost 0), ONE broad satin lobe (metalRoughFixed 0.32 replaces the model's roughness map on the shells), multi-scatter comp 3.0 on the colour
+(coloured specular, F0 = base colour) with only 0.4 of it on neutral metals (sterling silver read too bright), metalFill 0.1. Same-pose numbers (right_grip, shell pixels, proto vs STABLE):
+see the final table in the report; silver p50/p95 now within 5-10 % of STABLE; cobalt/volcanic have LOWER peaks than STABLE (p99 0.6 vs 0.8) and a larger saturation (0.8 vs 0.7): the shells are
+deeper and less mirror-like, no white streaks; STABLE keeps the broader, whiter sheen in the lit areas (not matched).
+
+## 5. 30th Anniversary colours (FIXED, both viewers)
+tools/build_colourways.py preset rewritten from the owner's reference photos (cool PS1 grey family): shell/back/Create-Options #A3AAB4, touchpad #9FA6B0 (light, same family),
+core #76808B, sticks #484E52, L1/R1 #4A4F54, face buttons/D-pad #2B2E31 (dark charcoal glossy, smoke caps), D-pad arrows #C9CDD2 (light), mute button #40454A, core wells #2A2E32, lightbar diffuser = core.
+Per-button symbol inks and the four-colour PS logo kept. Rendered tones (STABLE / LATEST) vs the owner's lit-photo samples: wings #858C96 / #8F96A1 (#8E959F), touchpad #8C94A1 / #A2ABBA (#9BA2AA),
+core #4E5863 / #555F6B (#4C5258..#5C646C), sticks #3D4348 / #3A4249 (#3B4043).
+
+## Round 2 results
+Tools kept in prototypes/qtquick3d/r2tools/ (paths point at /tmp/dsr2 work dirs: regions.py = region tones vs the reference photo, mmetrics.py = shell-pixel luminance/saturation/highlight-area, sheet30.py, evidence.py).
+Metals, right_grip, shell pixels (STABLE | LATEST before | LATEST after): cobalt p95 0.288 | 0.203 | 0.160, p99 0.818 | 0.638 | 0.604, sat 0.69 | 0.75 | 0.80, highlight area 0.030 | 0.022 | 0.020;
+volcanic p95 0.333 | 0.230 | 0.217, p99 0.803 | 0.638 | 0.591, sat 0.72 | 0.77 | 0.83; sterling p50 0.233 | 0.245 | 0.212, p95 0.868 | 0.731 | 0.789, p99 1.00 | 0.84 | 0.89, area 0.289 | 0.264 | 0.289.
+Honest reading: the coloured metals are now LESS mirror-like than before (lower peaks, no white bevel streaks, no coat) and, in numbers, also dimmer and more saturated than STABLE, whose lit areas carry a broader,
+whiter sheen; silver is within ~10 % of STABLE. Not matched: the broad bright sheen on the lit side of cobalt/volcanic (Qt's rough-metal lobe stays dim; a soft wide clearcoat was tried (amount 0.3-0.5, roughness 0.35-0.6): no measurable gain).
+Camera caveat: the app's `camera` command and the prototype's `look` frame the same numbers differently by pose (checked at LEDs, strip, tilts); right_grip / left_grip / front presets are identical by design, the close-ups differ in zoom.
+audit.py (10 colourways): 0 FAIL / "No problems: every key of every colourway is applied" (anniversary 139/139, cobalt 141/141, sterling 143/143, volcanic 141/141, white 135/135).
+Leak sweep (leak.py bar, white / midnight_black / volcanic_red x 84 poses = 252 pairs): 0 leaks (summary-bar.json). The LED glow is not part of that on/off test (it does not depend on lbLevel); it lands only on the core / touchpad lip / pills within 4 mm (halo_patches_led.glb).
+STABLE: uv run pytest -q tests/test_view3d_colourways.py tests/test_view3d_studio.py = 43 passed; uv run ruff check src tests = clean.
+Files: src/.../colourways/anniversary_30th.json, tools/build_colourways.py (STABLE side); prototypes/qtquick3d/{viewer.qml, gen_lbhalo.py, gen_ledhalo.py, LedHaloMaterial.qml, shaders/ledhalo.frag, halo_patches.glb, halo_patches_led.glb, led_pill.png, lb_dim.png, bench.py, fidshots.py, r2tools/}, prototypes/compare/compare.py.

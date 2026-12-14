@@ -116,6 +116,8 @@ def child_app() -> None:
         elif c.startswith("run "):  # run <cmd> <json kwargs>  (any page command, e.g. camera / studioLight)
             _, name, kw = (c.split(None, 2) + ["{}"])[:3]
             win.hero.view.run(name, **json.loads(kw))
+        elif c.startswith("push "):  # push <json payload>: live state for the page (player_leds, mute_led, lightbar ...)
+            win.hero.view.push(json.loads(c[5:]))
         elif c.startswith("cw "):
             win.hero.view.set_colourway(c[3:], instant=True)
         elif c.startswith("preseti "):

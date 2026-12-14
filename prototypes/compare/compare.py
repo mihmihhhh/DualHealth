@@ -3,7 +3,7 @@
     uv run python prototypes/compare/compare.py [--colourway white]
 
 Each side: drag = rotate, scroll = zoom (each side has its own camera).
-Bar: colourway and camera-preset buttons drive BOTH sides; "Screenshot" (or the S key) saves what you see,
+Bar: colourway, camera-preset and Player LED / Mute LED buttons drive BOTH sides; "Screenshot" (or the S key) saves what you see,
 the whole window plus each side, to <local media folder>/dualsense-compare/.
 """
 from __future__ import annotations
@@ -119,6 +119,17 @@ class Compare(QWidget):
             b = QPushButton(VIEW_LABELS[v])
             b.clicked.connect(lambda _=False, v=v: self.set_view(v))
             views.addWidget(b)
+        views.addSpacing(14)
+        # live-state toggles drive BOTH sides (STABLE gets the payload the app would push; LATEST its ledMask / muteLed props)
+        self.led_btn = QPushButton("Player LED")
+        self.led_btn.setCheckable(True)
+        self.led_btn.setChecked(True)
+        self.led_btn.clicked.connect(self._push_state)
+        self.mute_btn = QPushButton("Mute LED")
+        self.mute_btn.setCheckable(True)
+        self.mute_btn.clicked.connect(self._push_state)
+        views.addWidget(self.led_btn)
+        views.addWidget(self.mute_btn)
         views.addStretch(1)
         self.status = QLabel("Drag to rotate · scroll to zoom · each side has its own camera")
         self.status.setObjectName("status")
@@ -143,6 +154,17 @@ class Compare(QWidget):
     def _stable_ready(self) -> None:
         self.stable.set_colourway(self.colourway, instant=True)
         self.stable.set_preset("front", animate=False)
+        self._push_state()
+
+    def _push_state(self) -> None:
+        """The same live state on both sides: blue light bar, player 1 LED (middle) on/off, mute LED on/off (STABLE shows no light at all
+        until the app pushes a payload, LATEST shows its defaults: without this the two sides would not light the same)."""
+        led, mute = self.led_btn.isChecked(), self.mute_btn.isChecked()
+        self.stable.push({"live": True, "lightbar": [0, 0, 255], "player_leds": 4 if led else 0, "player_brightness": 2,
+                          "mute_led": 1 if mute else 0})
+        if self.root is not None:
+            self.root.setProperty("ledMask", 4 if led else 0)
+            self.root.setProperty("muteLed", 1 if mute else 0)
 
     def _call(self, name: str, *args) -> None:
         if self.root is not None:

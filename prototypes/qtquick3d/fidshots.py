@@ -24,6 +24,18 @@ CAMS = {  # master-frame close-ups: pos, target (metres), all UPRIGHT
     "lb_bottom": ([-0.06, 0.065, 0.025], [-0.028, 0.022, -0.024]),  # the strip's bottom end (PS-logo end of the side leg)
     "lb_side": ([-0.11, 0.03, -0.035], [-0.03, 0.02, -0.035]),    # low side-on view of the side leg (the glow must not show through the shell)
     "shell": ([0.1, 0.085, 0.02], [0.045, 0.01, -0.03]),            # shell close-up (right grip)
+    # round 2 (owner poses): player LEDs + speaker + PS logo + mute, strip mid-leg, tilted 3/4 for the metals
+    "leds": ([0.0, 0.07, -0.002], [0.0, 0.02, -0.0045]),
+    "mute": ([0.0, 0.075, 0.016], [0.0, 0.02, 0.0075]),
+    "lb_mid": ([-0.075, 0.075, -0.01], [-0.03, 0.015, -0.03]),
+    "lb_owner": ([-0.07, 0.07, -0.06], [-0.035, 0.02, -0.025]),
+    "lb_end": ([-0.048, 0.05, -0.04], [-0.028, 0.0235, -0.0225]),
+    "lb_end2": ([-0.04, 0.035, -0.01], [-0.028, 0.0235, -0.0225]),
+    "lb_end3": ([-0.031, 0.034, -0.040], [-0.028, 0.0235, -0.0235]),
+    "lb_end4": ([-0.036, 0.030, -0.045], [-0.0285, 0.0225, -0.0245]),
+    "lb_end3r": ([0.031, 0.034, -0.040], [0.028, 0.0235, -0.0235]),   # the RIGHT strip (mirror of lb_end3)
+    "metal_a": ([0.08, 0.09, 0.07], [0.0, 0.0, -0.01]),
+    "metal_b": ([-0.09, 0.09, 0.06], [0.0, 0.0, -0.01]),
 }
 
 
@@ -66,12 +78,19 @@ def main() -> None:
         jobs = [(f"{n}{'_v' + str(vi) if len(variants) > 1 else ''}", cw, pose, v) for vi, v in enumerate(variants) for n, cw, pose in jobs]
         for name, cw, pose, var in jobs:
             for kv in var.split():
-                send("prop " + kv.replace("=", " "), 0.3)
+                if kv.startswith("push="):   # STABLE live state (player_leds / mute_led ...): push={json without spaces}
+                    kind == "app" and send("push " + kv[5:], 0.6)
+                elif kind == "app":
+                    pass
+                else:
+                    send("prop " + kv.replace("=", " "), 0.3)
             send(f"cw {cw}", 1.2)
             if pose in CAMS:
                 pos, tgt = CAMS[pose]
                 if kind == "app":
                     import json
+                    k = float(os.environ.get("FID_APPK", "1"))   # the app's camera pose is ~1.35x further than the prototype'"'"'s at the same numbers
+                    pos = [tgt[i] + (pos[i] - tgt[i]) * k for i in range(3)]
                     send("run camera " + json.dumps({"pos": pos, "target": tgt, "up": UPRIGHT}), 1.5)
                 else:
                     send(proto_cam(pos, tgt), 1.0)

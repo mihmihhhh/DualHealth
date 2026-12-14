@@ -25,9 +25,12 @@ Item {
     property real bloomThreshold: 1.0
     property real glassBoost: 2.0
     property real metalRoughMul: 0.45   // roughness scale on the metallic-coat shells (Qt rough-metal lobe vs three.js: tuning)
-    property real ccBoost: 0.4           // clearcoat scale on the metallic-coat shells (Qt's coat reads whiter/dominant: tuned against the master; audited exception)
-    property real metalComp: 2.0         // multi-scatter energy compensation gain on metallic coats (0 = off)
-    property real metalFill: 0.25        // small tinted emissive on NEUTRAL metals only (x (1 - saturation)): satin silver has no colour to compensate and reads dark otherwise; coloured metals get none
+    property real ccBoost: 0.0           // round 2: NO clearcoat on the metallic-coat shells (the spec's 0.6 coat read as a glossy lacquer over paint, with white bevel streaks; the master reads as a satin metal). Audited exception
+    property real metalComp: 3.0         // multi-scatter energy compensation gain on metallic coats (0 = off)
+    property real metalCcRough: 0.0      // >0: clearcoat roughness on metallic shells (broad sheen, no mirror streak)
+    property real metalRoughFixed: 0.32 // >0: coloured/neutral metal shells use this roughness and no roughness map (satin lobe)
+    property real metalCompNeutral: 0.4  // share of metalComp kept on NEUTRAL metals (sterling silver reads too bright with the full comp)
+    property real metalFill: 0.1         // small tinted emissive on NEUTRAL metals only (x (1 - saturation)); coloured metals get none
     property real lightIntensity: 1.0
     property int msaa: 4                 // 0 / 2 / 4 / 8
     property real probeExp: 1.0
@@ -262,6 +265,17 @@ Item {
                 }
             }
         }
+        // the player LEDs' glow: the slot's own surfaces near the LED row, drawn again with a per-LED gaussian (gen_ledhalo.py)
+        Node {
+            id: ledPatchRoot
+            scale: Qt.vector3d(100, 100, 100)
+            eulerRotation: Qt.vector3d(90, 0, 0)
+            RuntimeLoader {
+                id: ledPatchLoader
+                source: Qt.resolvedUrl("halo_patches_led.glb")
+                onStatusChanged: if (status === RuntimeLoader.Success) Qt.callLater(root.finishLedPatches)
+            }
+        }
         // the lightbar halo: the slot's own surfaces near the strip, drawn a second time with the line-light shader (gen_lbhalo.py)
         Node {
             id: patchRoot
@@ -305,6 +319,79 @@ Item {
     property var patchModels: []  // halo_patches.glb models (the surface halo)
     property var lbHaloMat: null
     property real lbLevel: 1.0    // 0 = light bar off (leak audit: on/off diff); scales emissive + halo
+    // ---- player LEDs + mute LED (round 2): lights.js. ledMask bit i = player LED i (bit 0 leftmost), ledLevel the brightness setting (LED_LEVELS 0.18/0.45/1),
+    // muteLed 0 off / 1 on. Defaults = the app's idle-with-controller look (player 1 = the middle LED), mute off.
+    property int ledMask: 4
+    property real ledLevel: 1.0
+    property int muteLed: 0
+    property real ledStrength: 1.45      // LIGHT_STRENGTH.led (emission peak, before the pill shape)
+    property real muteStrength: 0.72     // LIGHT_STRENGTH.mute
+    property real ledGain: 0.42          // GLOW_GAIN.led
+    property vector3d muteOn: Qt.vector3d(1.0, 0.355, 0.012)   // lights.js MUTE_ON (linear)
+    property var ledSlots: []            // [{s: slot, i: led index}] player LEDs (own cloned materials)
+    property var muteSlot: null
+    property var ledPatchModels: []
+    property var ledHaloMat: null
+    Texture { id: ledPillTex; source: "led_pill.png"; generateMipmaps: false; tilingModeHorizontal: Texture.ClampToEdge; tilingModeVertical: Texture.ClampToEdge }
+    property var ledHaloComp: Qt.createComponent("LedHaloMaterial.qml")
+    onLedMaskChanged: applyLeds()
+    onLedLevelChanged: applyLeds()
+    onLedGainChanged: applyLedHalo()
+    onMuteLedChanged: applyLeds()
+    function setupLeds() {
+        var ls = [], ms = null
+        for (var i = 0; i < slots.length; i++) {
+            var s = slots[i]
+            var m = /^player_led_(\d)$/.exec(s.node)
+            if (m) {
+                var c = cloneMaterial(s.orig)
+                c.emissiveMap = ledPillTex
+                setSlotMaterial(s, c)
+                ls.push({s: s, i: parseInt(m[1]), mat: c})
+            } else if (s.node === "mute_led" && s.group === "") {
+                var cm = cloneMaterial(s.orig)
+                setSlotMaterial(s, cm)
+                ms = {s: s, mat: cm}
+            }
+        }
+        ledSlots = ls
+        muteSlot = ms
+        applyLeds()
+    }
+    function ledOn(i) { return (ledMask >> i) & 1 }
+    function applyLeds() {
+        for (var k = 0; k < ledSlots.length; k++) {
+            var e = ledSlots[k], v = ledOn(e.i) * ledLevel * ledStrength
+            e.mat.emissiveFactor = Qt.vector3d(v, v, v)
+        }
+        if (muteSlot) {
+            var mk = muteLed ? muteStrength : 0
+            muteSlot.mat.emissiveFactor = Qt.vector3d(muteOn.x * mk, muteOn.y * mk, muteOn.z * mk)
+        }
+        applyLedHalo()
+    }
+    function finishLedPatches() {
+        var models = []
+        walk(ledPatchLoader, [], models)
+        ledPatchModels = models.map(function (m) { return m.node })
+        applyLedHalo()
+    }
+    function applyLedHalo() {
+        if (ledPatchModels.length === 0) return
+        if (!ledHaloMat) ledHaloMat = ledHaloComp.createObject(root)
+        ledHaloMat.gain = ledGain * ledLevel
+        ledHaloMat.km = muteLed ? 1 : 0
+        ledHaloMat.muteCol = muteOn
+        ledHaloMat.k0 = ledOn(0); ledHaloMat.k1 = ledOn(1); ledHaloMat.k2 = ledOn(2); ledHaloMat.k3 = ledOn(3); ledHaloMat.k4 = ledOn(4)
+        for (var i = 0; i < ledPatchModels.length; i++) {
+            var m = ledPatchModels[i]
+            m.castsShadows = false
+            m.receivesShadows = false
+            m.materials = [ledHaloMat]
+            m.visible = glowOn
+            m.pickable = false
+        }
+    }
     property bool leakControl: false   // leak-audit positive control: deliberately lets the light bar level bleed into the touchpad emissive
     property real keyOn: 1.0      // 0 = key + rim directional lights off (leak audit)
     property real haloK: 0.4      // GLOW_GAIN.lightbar
@@ -323,7 +410,7 @@ Item {
     // neutral metals (sterling silver) keep theirs (a lower one turns satin silver into chrome)
     function satOf(l) { var mx = Math.max(l.x, l.y, l.z), mn = Math.min(l.x, l.y, l.z); return mx > 0 ? (mx - mn) / mx : 0 }
     function metalRoughOf(r, l) { return Math.min(1, r * (1 - (1 - metalRoughMul) * satOf(l))) }
-    function msBoost(c, m) { return Math.min(1, c * (1 + metalComp * (0.04 + (c - 0.04) * m))) }
+    function msBoost(c, m, sat) { return Math.min(1, c * (1 + metalComp * (metalCompNeutral + (1 - metalCompNeutral) * sat) * (0.04 + (c - 0.04) * m))) }
     function srgbOf(v) {
         function f(x) { return x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055 }
         return Qt.rgba(f(v.x), f(v.y), f(v.z), 1)
@@ -341,6 +428,7 @@ Item {
         indexModel(loader)
         applyColourway(colourway)
         applyLightbar()
+        setupLeds()
         loadDone = true
         loaded(Date.now())
     }
@@ -446,6 +534,7 @@ Item {
                 // baked as a LUT along u; the diffuse dims where the strip is lit (STRIP_DIM) so it reads as light, not grey plastic
                 mat.emissiveMap = lbFadeTex
                 mat.baseColorMap = lbDimTex
+                mat.specularAmount = 0.3   // round 2 (SlotLink): the unlit tail must not out-shine the slot around it (a pale hard-edged wedge)
                 lightbarMats.indexOf(mat) < 0 && lightbarMats.push(mat)
             }
             else if (mat.metalness > 0.3 && mat.metalness < 0.99) {   // metallic coat colourways (cobalt 0.7, volcanic 0.7, sterling 0.6)
@@ -454,7 +543,9 @@ Item {
                 // shadows (the old flat emissive fill did, which washed the colours into "glossy plastic"): kms = 1 + comp * F0, F0 = mix(0.04, c, metalness)
                 var l = lin(mat.baseColor), m = mat.metalness
                 mat.roughness = metalRoughOf(mat.roughness, l)
-                mat.baseColor = srgbOf(Qt.vector3d(msBoost(l.x, m), msBoost(l.y, m), msBoost(l.z, m)))
+                if (metalRoughFixed > 0) { mat.roughnessMap = null; mat.roughness = metalRoughFixed }
+                if (metalCcRough > 0) mat.clearcoatRoughnessAmount = metalCcRough   // a soft, wide coat (satin sheen) instead of the spec's tight 0.08 mirror coat   // round 2: one broad, soft (satin) lobe instead of the model's roughness map
+                mat.baseColor = srgbOf(Qt.vector3d(msBoost(l.x, m, satOf(l)), msBoost(l.y, m, satOf(l)), msBoost(l.z, m, satOf(l))))
                 if (metalFill > 0) { var k = metalFill * m * (1 - satOf(l)); mat.emissiveFactor = Qt.vector3d(l.x * k, l.y * k, l.z * k) }
             }
         }
@@ -577,7 +668,7 @@ Item {
         case "color":
             if (kind === "pbr") {
                 var wantC = v
-                if (isMetalCoat(m, s)) { var lv = lin(v); wantC = srgbOf(Qt.vector3d(msBoost(lv.x, m.metalness), msBoost(lv.y, m.metalness), msBoost(lv.z, m.metalness))) }   // energy compensation
+                if (isMetalCoat(m, s)) { var lv = lin(v); wantC = srgbOf(Qt.vector3d(msBoost(lv.x, m.metalness, satOf(lv)), msBoost(lv.y, m.metalness, satOf(lv)), msBoost(lv.z, m.metalness, satOf(lv)))) }   // energy compensation
                 return colEq(m.baseColor, wantC) ? null : "baseColor " + m.baseColor + " != " + wantC
             }
             var cv = kind === "glass" ? m.capColor : m.bodyColor
@@ -591,7 +682,7 @@ Item {
             if (kind === "glass") return v === "none" ? null : "glass cap cannot take a map"
             return v === "model" ? null : "custom material cannot drop/replace the atlas"
         case "roughness":
-            if (kind === "pbr") return near(m.roughness, present(v) ? (isMetalCoat(m, s) ? metalRoughOf(Math.min(1, v), lin(spec.color || "#FFFFFF")) : Math.min(1, v)) : o.roughness) ? null : "roughness " + m.roughness
+            if (kind === "pbr") return near(m.roughness, present(v) ? (isMetalCoat(m, s) ? (metalRoughFixed > 0 ? metalRoughFixed : metalRoughOf(Math.min(1, v), lin(spec.color || "#FFFFFF"))) : Math.min(1, v)) : o.roughness) ? null : "roughness " + m.roughness
             if (kind === "logo") return !present(v) ? null : "logo roughness is fixed"
             return near(m.rough, present(v) ? v : o.roughness !== undefined ? o.roughness : m.rough) ? null : "rough " + m.rough
         case "metalness":
@@ -602,7 +693,7 @@ Item {
             if (kind === "ink") return (!present(v) || v === 0) ? null : "ink material has no coat"
             return near(m.ccAmt, present(v) ? v : m.ccAmt) ? null : "ccAmt " + m.ccAmt
         case "clearcoat_roughness":
-            if (kind === "pbr") return (near(m.clearcoatAmount, 0, 1e-4) || near(m.clearcoatRoughnessAmount, present(v) ? v : o.clearcoatRoughnessAmount)) ? null : "ccRough " + m.clearcoatRoughnessAmount
+            if (kind === "pbr") return (near(m.clearcoatAmount, 0, 1e-4) || near(m.clearcoatRoughnessAmount, (isMetalCoat(m, s) && metalCcRough > 0) ? metalCcRough : (present(v) ? v : o.clearcoatRoughnessAmount))) ? null : "ccRough " + m.clearcoatRoughnessAmount
             if (kind === "ink") return (!present(spec.clearcoat) || spec.clearcoat === 0) ? null : "ink material has no coat"
             return near(m.ccRough, present(v) ? v : m.ccRough) ? null : "ccRough " + m.ccRough
         case "opacity":

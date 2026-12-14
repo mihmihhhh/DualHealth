@@ -23,7 +23,9 @@ GLB = HERE.parent.parent / "src/dualsense_health/ui/assets/model/dualsense.glb"
 LIGHTBAR_FADE = dict(gamma=1.6, tailFrom=0.9, tailEnd=0.98, topDarkMm=9.0, topFullMm=1.5)
 LB_HALO = dict(points=33, halfWidthMm=0.9, sigmaMm=1.0, alongSigmaMm=1.6, reachMm=4.0, awayFloor=0.2)
 STRIP_DIM = 0.85
-RECEIVERS = {"body_core_black", "body_shell_white", "back_shell", "touchpad"}
+# round 2: the strip itself is a receiver too (its unlit tail must take the halo like the slot around it)
+SLOT_END_DIM = 0.55  # strip base colour x this at the end of the leg (matches the slot around it)
+RECEIVERS = {"body_core_black", "body_shell_white", "back_shell", "touchpad", "lightbar_left", "lightbar_right"}
 
 raw = GLB.read_bytes()
 jl = struct.unpack("<I", raw[12:16])[0]
@@ -256,7 +258,10 @@ void POST_PROCESS() {{
         x = np.clip(x, 0, 1)
         return np.where(x <= 0.0031308, x * 12.92, 1.055 * np.power(x, 1 / 2.4) - 0.055)
 
-    for name, val in (("lb_fade.png", f), ("lb_dim.png", 1 - STRIP_DIM * f)):
+    # round 2 "SlotLink": the master's unlit strip IS the slot (lights.js SlotLink); Qt keeps the JSON tone, which read as a hard-edged GREY patch
+    # at the strip's bottom end next to the (darker, halo-lit) slot. The base colour follows the slot's tone from the end of the leg on.
+    slot = 1 - (1 - SLOT_END_DIM) * ss(0.86, 0.98, us)
+    for name, val in (("lb_fade.png", f), ("lb_dim.png", (1 - STRIP_DIM * f) * slot)):
         q = QImage(Wd, 4, QImage.Format.Format_RGB888)
         e = np.round(srgb(val) * 255).astype(int)
         for y in range(4):
