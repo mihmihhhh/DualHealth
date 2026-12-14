@@ -7,7 +7,8 @@
 # On push: lint + the fast tests (protocol, storage, tracker, diagnostics; about a minute) on both Windows versions
 # and macOS.
 # By hand (Actions ▸ CI ▸ Run workflow): the full suite (25–55 min) on Windows and macOS, and/or "build": the Windows
-# app and its installer (DualHealth-<version>-setup.exe) as a downloadable artefact. A version tag (v0.2.0) builds too.
+# app and its installer (DualHealth-<version>-setup.exe) as a downloadable artefact. A version tag (v0.2.0) builds too,
+# and publishes a GitHub Release with the installer (also as DualHealth-setup.exe: the README's download button).
 name: CI
 
 on:
@@ -87,6 +88,8 @@ jobs:
   build:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build)
     runs-on: windows-2022
+    permissions:
+      contents: write  # only to publish the release on a version tag
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -108,11 +111,26 @@ jobs:
           $v = (Select-String -Path src/dualsense_health/__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
           & "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe" "/DAppVersion=$v" packaging/windows/DualHealth.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-FileHash dist/DualHealth-*-setup.exe -Algorithm SHA256 | Format-List | Out-File dist/SHA256.txt
+          $setup = Get-Item dist/DualHealth-*-setup.exe
+          Copy-Item $setup.FullName dist/DualHealth-setup.exe  # fixed name: releases/latest/download/DualHealth-setup.exe
+          Get-FileHash $setup.FullName, dist/DualHealth-setup.exe -Algorithm SHA256 | Format-List | Out-File dist/SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
           name: DualHealth-windows-setup
           path: |
-            dist/DualHealth-*-setup.exe
+            dist/DualHealth-*setup.exe
             dist/SHA256.txt
           retention-days: 30
+      - name: Publish the release (version tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $v = (Select-String -Path src/dualsense_health/__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          if ($tag -ne "v$v") { throw "Tag $tag doesn't match the app's version $v (src/dualsense_health/__init__.py)" }
+          $files = @((Get-Item dist/DualHealth-$v-setup.exe).FullName, (Get-Item dist/DualHealth-setup.exe).FullName,
+                     (Get-Item dist/SHA256.txt).FullName)
+          gh release create $tag @files --title "DualHealth $v" --notes-file packaging/release-notes.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

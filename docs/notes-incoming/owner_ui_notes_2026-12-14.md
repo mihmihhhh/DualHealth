@@ -122,3 +122,15 @@ Keep the 30 ms delay so the click starts first.
 **15. History needs 6 px of scrolling at 1280 wide** (`tests/test_fix_history_settings_ui.py::
 test_history_fits_without_scrolling_at_1280`). It already failed on commit 2bd5bbf, before the PS4 work, probably
 after the latest History or Known issues layout changes.
+
+**16. A Mac download (new README, 2026-12-14).**
+- The README now has a one-click Windows download: the latest GitHub Release's `DualHealth-setup.exe`, published by
+  CI on a version tag.
+- For the Mac it says "a Mac download is on its way" and points to docs/DEVELOPMENT.md (run from source) until then.
+- Yours when you get to packaging:
+  - a `DualHealth.app` in a `.dmg`, built from the Mac, ideally signed and notarised;
+  - a matching "Download for Mac" button. `docs/assets/download-windows-*.svg` is the pattern: one for each GitHub
+    theme.
+- `tools/readme_shots.py` re-takes the README pictures after your UI pass (it needs a real screen, and supports the
+  Mac too).
+- DualHealth Lite (no 3D view) will want its own download button next to these, later.
