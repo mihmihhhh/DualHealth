@@ -649,6 +649,14 @@ class FadeStack(QStackedWidget):
 
 
 def fade_in(widget: QWidget, duration: int = theme.DURATION) -> None:
+    from .activity import AWAY, activity
+
+    if activity().level == AWAY:
+        # Nobody looking (minimised, covered): show it as it ends up. Every animation runs Qt's precise clock, which
+        # makes Windows hold a 1 ms system timer and keeps the CPU out of deep sleep (powercfg /energy, notes §94);
+        # the Overview's signal chip re-fades every few seconds, so this mattered while gaming.
+        widget.setGraphicsEffect(None)
+        return
     eff = QGraphicsOpacityEffect(widget)
     eff.setOpacity(0.0)  # never one full-opacity frame before the animation's first tick
     widget.setGraphicsEffect(eff)

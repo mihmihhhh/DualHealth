@@ -4286,3 +4286,81 @@ An independent read of all ~1,600 lines found real bugs; each is fixed with a tr
   - Not Windows 7, 8 or 8.1: Python 3.12 and Qt 6 don't run there.
   - Not 32-bit, and not ARM: the vendored ViGEmClient.dll is x64.
   - Windows 11 isn't tested yet.
+
+## 93. Light while someone plays: the background sweep (2026-12-14, the owner playing eFootball)
+
+All measured at low priority, with no controller tests while the owner played.
+- **Background tracker** (app closed): a separate process, no UI, reading in 100 ms batches. 15–17 MB and 1.7 %
+  of one core during a match. It steps aside while the app is open (checked once a second). Closing the window
+  quits the app completely; there's no tray icon. The translator then switches off and HidHide shows the DualSense
+  again.
+- **The open app, by state** (Overview):
+
+| State | Before | After |
+|---|---|---|
+| in front | 19 % | 15 % |
+| another app in front | **17 %** | **6 %** |
+| minimised | 1 % | 1 % |
+
+- **Why "another app in front" was heavy:** the Overview's OrbitView ring kept repainting at 60 fps (it only
+  stopped when minimised). It now runs at 15 fps when another app is in front.
+- **Windows never tells an app its window is covered** (macOS does: "not exposed"). So a full-screen game over the
+  open app counted as "visible, behind". `activity.covered_by_fullscreen()` now treats an app in front that fills
+  the same screen as AWAY. It's rechecked every 2 s while another app is active, on Windows only, and only while
+  DualHealth's window is visible and not in front.
+  - Checked live: eFootball full screen → covered = True.
+  - Tests in `tests/test_background_weight.py` (4, all fail on the old code).
+- **For the Mac agent:** the 3D view (view3d/widget.py on mac-overview-3d) pauses only when minimised or hidden. It
+  should also follow `activity()`:
+  - pause on AWAY (this now includes a full-screen game on Windows);
+  - throttle on BEHIND.
+  - It's also a Chromium (QtWebEngine) renderer, so measure its memory and CPU; on weak PCs OrbitView may be the
+    better default.
+
+## 94. Stress test and research: what else keeps the app light (2026-12-14)
+
+**Leak stress test (3 min, 43 rounds of every page, every background state, the translator notice):** memory
+108 → 118 MB and flat, threads and handles flat. A first run showed 109 → 825 MB. That was an artefact: the tool
+pumped events by hand, and Qt only runs its deferred deletes (`deleteLater`) from a real event loop. So every
+page-switch snapshot (design.FadeStack) piled up. With the app's real event loop: no leak. Use a QEventLoop in any
+future leak test.
+
+**The translator never slows in the background.** It's a hub listener and runs on the reader thread for every
+report. The background levels (§44, §93) only change the UI timer.
+
+**Research, and what came of it:**
+- **High-resolution timers cost power** ([timeBeginPeriod, Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/timeapi/nf-timeapi-timebeginperiod):
+  a higher resolution "can prevent the CPU power saving modes from being entered"). Qt runs PreciseTimer on that
+  path and coarse timers on ordinary, coalescable ones ([QTBUG-98316](https://bugreports.qt.io/browse/QTBUG-98316)).
+  - The hub's UI timer was precise even at 4 Hz while minimised. Now it's CoarseTimer below 30 Hz, and precise
+    again in front or while recording.
+  - CPU % is unchanged (1 %); the gain is deeper CPU sleep. **Measured with `powercfg /energy` (admin, 30 s, the
+    app minimised and run as the normal user):**
+    - Old code: python.exe asked for a **1.0 ms** system clock (stack: winmm ← Qt6Core).
+    - With only the coarse UI timer: still 1.0 ms.
+  - A probe with tiny Qt programs showed Qt asks for it only while a precise timer is *running*. No timers, coarse
+    timers only, a precise timer that was stopped, or a finished animation: no request.
+  - A trace of everything started while AWAY found the culprit: the Overview's "Signal 250 Hz" chip re-runs
+    `fade_in` whenever the number changes (every 2–3 s), and every QPropertyAnimation runs Qt's precise animation
+    clock.
+    - Fix: `design.fade_in` shows the widget as it ends up, without animating, while AWAY.
+    - **After: no timer request at all; Windows keeps its default 15.6 ms.**
+  - The background tracker makes no request either (checked in the same report).
+  - Note: Qt makes any `QTimer.singleShot` under 2 s precise. One-shots are harmless, but a repeating chain of them
+    would bring the 1 ms clock back.
+  - The other precise timers (button glow, trigger fill, haptics, ambient, OrbitView) run only while animating,
+    and are stopped or never started while AWAY.
+- **EcoQoS / Efficiency mode** ([Microsoft devblog](https://devblogs.microsoft.com/performance-diagnostics/introducing-ecoqos/)):
+  deliberately not used.
+  - The app process hosts the reader thread, which records health and feeds the translator. Throttling it would
+    add input lag in games and drop reports.
+  - The tracker already opts out of throttling (§71) for the same reason; on the Mac, throttling dropped up to
+    13 % of reports (§31).
+- **Repaint advice** ([pythonguis](https://pythonguis.com/faq/creating-a-new-widget-very-heavy-paintevent)): never
+  call update() from paintEvent, and stop idle timers. Checked: no paintEvent calls update(), and animation timers
+  stop when settled.
+- **Startup imports** (`-X importtime`):
+  - App: 1.17 s, of which ~0.3 s is numpy plus sounddevice for the sound engine (needed at start for the opening
+    bloom).
+  - Tracker: 0.25 s, with no Qt, numpy or sound.
+  - Python 3.15's `lazy import` (PEP 810) could trim this later; not worth a hand-rolled change now.

@@ -120,7 +120,8 @@ def status_slot(status: QLabel, idle_text: str = "") -> tuple[QWidget, QLabel]:
     lay.setContentsMargins(0, 0, 0, 0)
     idle = label(idle_text, "muted")
     idle.setWordWrap(False)
-    idle.setVisible(bool(idle_text) and not status.text())
+    if not idle_text or status.text():  # hide only: on Windows a shown, unplaced label flashes up as its own window
+        idle.hide()
     status.setMinimumHeight(0)
     lay.addWidget(idle)
     lay.addWidget(status)
