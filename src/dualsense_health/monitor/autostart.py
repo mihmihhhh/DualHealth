@@ -7,6 +7,8 @@ Created and removed by the same Settings switch as the tracker itself (control.s
 - Linux: an XDG autostart .desktop file.
 
 The tracker is single-instance (tracker.claim_single_instance), so a login start and an app start never both run.
+DualHealth and DualHealth Lite share this ONE entry (same label / value name) and the same data folder: with both
+installed there is still one tracker, and `repair` leaves an entry that points at the other edition alone.
 Never registered for the simulator: a login item pointing at simulated data would track the real controller there.
 """
 
@@ -18,7 +20,7 @@ import shlex
 import sys
 from pathlib import Path
 
-from .. import launch
+from .. import edition, launch
 
 LABEL = "com.dualsensehealth.tracker"
 WIN_VALUE = "DualSenseHealthTracker"
@@ -147,6 +149,8 @@ def repair() -> bool:
     want = _command() if sys.platform == "darwin" else _win_command()
     if now == want:
         return False
+    if launch.entry_belongs_to_other_edition(now, edition.name()):
+        return False  # DualHealth and DualHealth Lite share ONE login entry; whichever turned tracking on owns it
     return enable()
 
 

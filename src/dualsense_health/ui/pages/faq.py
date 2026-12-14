@@ -9,6 +9,7 @@ from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
+from ... import edition
 from ...i18n import tr
 from .. import theme
 from ..design import eased, fade_in, focus_ring, note_focus, run
@@ -138,6 +139,31 @@ QA = (
      + "\n\n"
      + key_text(tr("Ctrl+M turns all sound off or on."))),
 )
+
+def lite_qa(qa: tuple) -> tuple:
+    """DualHealth Lite has no Overview and no 3D controller: the first answer says what the Checkup page shows, and the
+    shortcut answer names the pages (and the lights) as they are there. The other answers are the same."""
+    out = []
+    for question, answer in qa:
+        if question == tr("What is the Overview showing?"):
+            question = tr("What does the Checkup page show?")
+            answer = tr("Three things at a glance: whether the sticks rest at the centre, whether a calibration is "
+                        "saved, and how well the connection is doing.\n\n"
+                        "Checkup runs the full one-minute test. Internals only is the quick 4-second health check.\n\n"
+                        "The light bar, player lights and mute light are under Lights on the Sound & light page.")
+        elif question == tr("Are there keyboard shortcuts?"):
+            answer = tr("Yes.\n\n"
+                        "1. Ctrl+1 to Ctrl+9 open the pages, Sticks to Help (Cmd instead of Ctrl on a Mac).\n"
+                        "2. Ctrl+, opens Settings.\n"
+                        "3. Ctrl+M turns all sound off or on.\n"
+                        "4. Esc closes the page list or a note, and cancels a running calibration.")
+        out.append((question, answer))
+    return tuple(out)
+
+
+if edition.lite():
+    QA = lite_qa(QA)
+
 
 GLYPH_W = 24  # the ＋/－ column; answers start at the same x as the question text (one left edge)
 MEASURE = 560  # px: questions and answers share the same right edge too

@@ -12,7 +12,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
-from ... import about, applog, i18n
+from ... import about, applog, edition, i18n
 from ...diagnostics import light_cues
 from ...i18n import mark, tr
 from ...monitor import control, settings
@@ -387,6 +387,9 @@ class SettingsPage(QWidget):
         self.hd = Switch(hdmodel.hd_wanted())  # the optional 4K model, fetched only when this is switched on
         self.hd_row = SettingRow(tr("High-detail textures"), hdmodel.ROW_TEXT, self.hd)
         self.hd_row.setToolTip(hdmodel.ROW_TIP)
+        if edition.lite():  # kept so the page's attributes stay the same, but never shown
+            self.hd_row.setParent(self)
+            self.hd_row.hide()
         self.volume = VolumeControl(cfg.get("sound_volume", 0.5), cfg.get("music_volume", 0.5))
 
         left.addWidget(_heading(tr("Tracking")))
@@ -402,7 +405,8 @@ class SettingsPage(QWidget):
         left.addWidget(SettingRow(tr("Reduce motion"), tr("Stops the moving background and idle animations."),
                                   self.motion))
         left.addWidget(self.cues_row)  # an app preference; its columns stay level (a one-line explanation)
-        left.addWidget(self.hd_row)
+        if not edition.lite():  # the 4K model is for the 3D controller: Lite has none, so no row
+            left.addWidget(self.hd_row)
         left.addStretch(1)
 
         right.addWidget(_heading(tr("Sound")))
@@ -435,8 +439,9 @@ class SettingsPage(QWidget):
         self.intro.toggled.connect(lambda on: settings.save("intro", on))
         self.music.toggled.connect(self._on_music)
         self.cues.toggled.connect(lambda on: settings.save(light_cues.SETTING, on))
-        self.hd.toggled.connect(self._on_hd)
-        hdmodel.HdTextures.instance().stateChanged.connect(self._sync_hd)
+        if not edition.lite():
+            self.hd.toggled.connect(self._on_hd)
+            hdmodel.HdTextures.instance().stateChanged.connect(self._sync_hd)
         for sig in ("connected", "disconnected"):  # a bare test hub may have neither: the switch then stays as built
             if hasattr(hub, sig):
                 getattr(hub, sig).connect(lambda *_: self._update_cues())
@@ -520,6 +525,8 @@ class SettingsPage(QWidget):
         self._sync_hd()
 
     def _sync_hd(self) -> None:
+        if edition.lite():
+            return
         hd = hdmodel.HdTextures.instance()
         state = hd.state()
         want = state in ("downloading", "on")
@@ -685,7 +692,8 @@ class SettingsPage(QWidget):
         player().set_volume(cfg["sound_volume"], cfg["music_volume"])
         self._update_cues()
         self._update_controller_row()
-        hdmodel.HdTextures.instance().refresh()  # the wipe took the downloaded file with it
+        if not edition.lite():
+            hdmodel.HdTextures.instance().refresh()  # the wipe took the downloaded file with it
         self._sync_hd()
 
     def _note(self, text: str) -> None:

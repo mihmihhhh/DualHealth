@@ -1,7 +1,9 @@
 """`DualHealth --smoke-test`: a self-check a packaged build runs on itself, with no controller and no clicking.
 
 It opens the real window on the simulator, waits for the 3D controller on the Overview, switches pages, switches the
-language, then closes the window and exits (0 = every step passed, 1 = one failed; one JSON line on stdout says which).
+language, then closes the window and exits. DualHealth Lite (edition.py) has no Overview and no 3D controller: it checks
+instead that there is none (no Overview page, no web engine loaded), then does the same pages, language and quit
+(0 = every step passed, 1 = one failed; one JSON line on stdout says which).
 It exists because a packaged app can lose a file (the model, a catalog, a Qt library) and still open: this is how the
 build script and CI prove it did not. It refuses to run without DSH_DATA_DIR, so it can never touch a real history.
 """
@@ -23,14 +25,16 @@ def main(argv: list[str]) -> int:
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
 
-    from .. import applog, i18n
+    from .. import applog, edition, i18n
     from . import theme
 
     applog.setup("app")
-    try:  # registers the dsh3d:// scheme the 3D view is served from: Qt wants it before the QApplication
-        from .view3d import widget as _view3d  # noqa: F401
-    except Exception:  # noqa: BLE001 - reported below as "3d: false"
-        pass
+    lite = edition.lite()
+    if not lite:
+        try:  # registers the dsh3d:// scheme the 3D view is served from: Qt wants it before the QApplication
+            from .view3d import widget as _view3d  # noqa: F401
+        except Exception:  # noqa: BLE001 - reported below as "3d: false"
+            pass
     app = QApplication(["DualHealth"])
     theme.apply(app)
     from .main_window import PAGES, MainWindow
@@ -38,7 +42,8 @@ def main(argv: list[str]) -> int:
     steps: dict[str, object] = {}
     w = MainWindow(simulate=argv[0] if argv else "offset")
     w.show()
-    state = {"phase": "3d", "ticks": 0}
+    state = {"phase": "lite" if lite else "3d", "ticks": 0}
+    first = "Checkup" if lite else "Overview"  # the dashboard page of this edition
 
     def finish(code: int) -> None:
         print(json.dumps({"ok": code == 0, **steps}), flush=True)
@@ -49,7 +54,15 @@ def main(argv: list[str]) -> int:
         if state["ticks"] * 0.25 > TIMEOUT_S:
             steps["timeout"] = state["phase"]
             finish(1)
-        if state["phase"] == "3d":
+        if state["phase"] == "lite":
+            steps["edition"] = edition.name()
+            steps["no_overview"] = "Overview" not in PAGES and "Overview" not in w.nav.all_items
+            steps["no_web_engine"] = not any(m.startswith(("PySide6.QtWebEngine", "dualsense_health.ui.view3d.widget"))
+                                             for m in sys.modules)
+            if not (steps["no_overview"] and steps["no_web_engine"]):
+                finish(1)
+            state["phase"] = "pages"
+        elif state["phase"] == "3d":
             view = getattr(w.hero, "view", None)
             if view is not None and getattr(view, "is_ready", False):
                 steps["3d"] = True
@@ -60,11 +73,12 @@ def main(argv: list[str]) -> int:
         elif state["phase"] == "pages":
             steps["start_page"] = PAGES[w.stack.currentIndex()]
             seen = []
-            for name in ("Sticks", "Settings", "Overview"):
+            order = ["Sticks", "Settings", first]
+            for name in order:
                 w.show_page(PAGES.index(name))
                 seen.append(PAGES[w.stack.currentIndex()])
             steps["pages"] = seen
-            if seen != ["Sticks", "Settings", "Overview"]:
+            if seen != order:
                 finish(1)
             state["phase"] = "language"
         elif state["phase"] == "language":

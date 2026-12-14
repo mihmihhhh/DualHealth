@@ -37,9 +37,7 @@ from .glyphs import OrbitView
 from .lightbar_row import LightBarRow
 from .lightbar_row import bus as lightbar_bus
 
-# the five player lights as the PlayStation shows them per player (bit 0 = the leftmost light)
-PLAYER_PATTERNS = ((mark("Off"), 0b00000), (mark("Player 1"), 0b00100), (mark("Player 2"), 0b01010),
-                   (mark("Player 3"), 0b10101), (mark("Player 4"), 0b11011), (mark("All five"), 0b11111))
+PLAYER_PATTERNS = palette.PLAYER_PATTERNS  # one list for every light picker (lights/palette.py)
 
 COLOURWAY_DIR = Path(__file__).resolve().parents[1] / "view3d" / "web" / "colourways"
 DEFAULT_COLOURWAY = "white"

@@ -11,9 +11,10 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QWidget
 
+from .. import edition
 from . import theme
 
-APP_NAME = "DualHealth"
+APP_NAME = edition.app_name()  # "DualHealth Lite" in the Lite edition (edition.py)
 _SVG = Path(__file__).parent / "assets" / "brand" / "dualsense.svg"
 VIEW = QRectF(6, 25.5, 116, 77)  # the controller inside the icon's 128 × 128 box, without the empty margin
 ASPECT = VIEW.width() / VIEW.height()
@@ -38,6 +39,11 @@ def paint_icon(p: QPainter, rect: QRectF, colour: str | QColor, opacity: float =
     p.restore()
 
 
+def lite_font(size: float) -> QFont:
+    """The small "LITE" after the wordmark (Lite edition only): quiet capitals, not a second logo."""
+    return theme.ui_font(max(8.0, size * 0.58), QFont.Weight.Medium, tracking=size * 0.12)
+
+
 def wordmark_font(size: float, light: bool = False) -> QFont:
     return theme.ui_font(size, QFont.Weight.Light if light else QFont.Weight.Medium, tracking=size * 0.02)
 
@@ -59,7 +65,13 @@ class BrandMark(QWidget):
         icon_w = round(self.size_ * 1.9)
         text_w = (QFontMetrics(wordmark_font(self.size_)).horizontalAdvance("Dual")
                   + QFontMetrics(wordmark_font(self.size_, True)).horizontalAdvance("Health"))
-        return QSize(icon_w + 10 + text_w + 4, round(self.size_ * 1.6))
+        return QSize(icon_w + 10 + text_w + 4 + self._lite_width(), round(self.size_ * 1.6))
+
+    def _lite_width(self) -> int:
+        """Room for the "LITE" tag (0 in the full edition)."""
+        if not edition.lite():
+            return 0
+        return 7 + QFontMetrics(lite_font(self.size_)).horizontalAdvance("LITE")
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
@@ -73,8 +85,9 @@ class BrandMark(QWidget):
         f1, f2 = wordmark_font(self.size_), wordmark_font(self.size_, True)
         w1 = QFontMetrics(f1).horizontalAdvance("Dual")
         w2 = QFontMetrics(f2).horizontalAdvance("Health")
+        tag_w = self._lite_width()
         icon_x = self.width() - icon_w if rtl else 0
-        x = (self.width() - icon_w - 10 - (w1 + w2)) if rtl else icon_w + 10
+        x = (self.width() - icon_w - 10 - (w1 + w2 + tag_w)) if rtl else icon_w + 10
         paint_icon(p, QRectF(icon_x, 0, icon_w, h), theme.TEXT)
         p.setPen(QColor(theme.TEXT))
         flags = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignAbsolute
@@ -82,3 +95,9 @@ class BrandMark(QWidget):
         p.drawText(QRectF(x, 0, w1 + 4, h), flags, "Dual")
         p.setFont(f2)
         p.drawText(QRectF(x + w1, 0, w2 + 4, h), flags, "Health")
+        if tag_w:
+            tag = QColor(theme.TEXT)
+            tag.setAlphaF(0.55)
+            p.setPen(tag)
+            p.setFont(lite_font(self.size_))
+            p.drawText(QRectF(x + w1 + w2 + 7, 0, tag_w, h), flags, "LITE")
