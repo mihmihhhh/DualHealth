@@ -4705,8 +4705,9 @@ lock doesn't block; a Mac tracker is unchanged (no file, no engine); sign-in sta
 one per report). On Windows the driver calls add to that: the owner measures it with
 `tools/background_bench.py --tracker` (test plan step 9).
 
-**Words changed** (`NOTICE_VERSION` 4→5, so everyone reads it again): the notice has a new point *After you close the
-window* and "Stays on this computer" no longer says "runs only while DualHealth is open"; the PS to Xbox page sub-lines
+**Words changed** (`NOTICE_VERSION` 4→5, so everyone reads it again): the notice's fourth point is now *After you close the
+window* (it keeps working until you turn it off; a background helper holds the pad; nothing is sent anywhere), replacing
+"Stays on this computer … runs only while DualHealth is open" (a fifth point no longer fits the 900×600 notice); the PS to Xbox page sub-lines
 (`XBOX_SUB`, `PS4_SUB`) and the FAQ entry say it keeps working after the window closes, until you turn it off; README
 and `docs/LIMITATIONS.md` say the same; the close dialog says what happens to the controller at the moment it matters.
 The new strings are not in the catalogs yet (one translation pass later): `tests/test_i18n_catalogs.py` fails until then.

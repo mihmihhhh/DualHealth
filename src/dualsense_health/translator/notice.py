@@ -35,11 +35,9 @@ POINTS = (
     (tr("If a game shows two controllers"),
      tr("Most games see only the translated one. If one shows both, install HidHide, then turn on \"Hide the "
         "DualSense from games\" on the PS to Xbox page.")),
-    (tr("Stays on this computer"),
-     tr("Nothing is sent anywhere.")),
     (tr("After you close the window"),
-     tr("It keeps working, until you turn it off here. A small background helper (the tracker) holds the virtual "
-        "controller, and starts with Windows while the translator is on.")),
+     tr("It keeps working, until you turn it off here. A small background helper holds the virtual controller and "
+        "starts with Windows while this is on. Nothing is sent anywhere.")),
 )
 AGREE = tr("Turn it on")
 CANCEL = tr("Not now")

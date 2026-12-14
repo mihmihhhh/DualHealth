@@ -59,8 +59,7 @@ FACTS = (
     (tr("If a game shows two controllers"),
      tr("Most games see only the translated one. If one shows both, install HidHide, then turn on \"Hide the "
         "DualSense from games\" above.")),
-    notice.POINTS[3],  # stays on this computer
-    notice.POINTS[4],  # keeps working after the window closes
+    notice.POINTS[3],  # keeps working after the window closes; stays on this computer
 )
 PAD_HINT_OFF = tr("A preview: once the translator is on, games see exactly this.")
 PAD_HINT_ON = tr("Live: exactly what games see right now.")
