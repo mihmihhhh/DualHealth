@@ -24,7 +24,16 @@ import re
 
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QStackedLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QAbstractScrollArea,
+    QApplication,
+    QHBoxLayout,
+    QSizePolicy,
+    QSpacerItem,
+    QStackedLayout,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ...i18n import tr
 from ...translator import ds4, notice, xusb
@@ -78,6 +87,12 @@ WRAP_MAX = 1120  # wider than Settings (1040): this page has more to say, and wi
 GAP = 56  # between the two columns
 PAD_H = 240  # px: the drawing's height; both pads share it
 PAD_AIR = 26  # px between the drawing and the words under it (the test pages' gap)
+# Snug: the same page with a lower drawing and shorter gaps, used only when the roomy one would scroll (a language
+# whose text runs long, such as Japanese, on a short window). Chosen by the room the window gives, never by language.
+PAD_H_SNUG = 196
+PAD_AIR_SNUG = 14
+GAP_SNUG = 8
+MARGIN_SNUG = 3
 
 
 def facts_html() -> str:
@@ -115,6 +130,9 @@ class XboxPage(QWidget):
         outer.addWidget(wrap, 0, Qt.AlignmentFlag.AlignVCenter)
         outer.addStretch(1)
         cols = QHBoxLayout(wrap)
+        self.cols = cols
+        self.spacers: list[tuple[QSpacerItem, int, int, QVBoxLayout]] = []  # (spacer, roomy, snug, its column)
+        self.snug = False
         cols.setContentsMargins(0, _margin(), 0, _margin())
         cols.setSpacing(GAP)
         left, right = QVBoxLayout(), QVBoxLayout()
@@ -156,11 +174,11 @@ class XboxPage(QWidget):
         left.addWidget(_heading(tr("Translator")))
         left.addWidget(self.xbox_row)
         left.addWidget(self.kind_row)
-        left.addSpacing(_gap())
+        self._space(left, _gap(), GAP_SNUG)
         left.addWidget(_heading(tr("Optional")))
         left.addWidget(self.hide_row)
         left.addWidget(self.get_row)
-        left.addSpacing(_gap())
+        self._space(left, _gap(), GAP_SNUG)
         left.addWidget(_heading(tr("Will my game need it?")))
         self.games = GamesCheck(hub)
         left.addWidget(self.games)
@@ -180,7 +198,7 @@ class XboxPage(QWidget):
             pad.setMinimumHeight(PAD_H)
             self.pad_stack.addWidget(pad)
         right.addWidget(self.pads)
-        right.addSpacing(PAD_AIR)  # real air between the drawing and the words under it, as on the test pages
+        self._space(right, PAD_AIR, PAD_AIR_SNUG)  # real air between the drawing and the words under it (test pages)
         self.count_row = PlainRow(count_text(0), PAD_HINT_OFF)
         self.count = self.count_row.text.itemAt(0).widget()  # the row's title: the count
         self.pad_hint = self.count_row.sub
@@ -190,7 +208,7 @@ class XboxPage(QWidget):
         self.count_row.top.addWidget(self.again, 0, Qt.AlignmentFlag.AlignVCenter)
         self.count_row.beside = 120 + 16
         right.addWidget(self.count_row)
-        right.addSpacing(_gap())
+        self._space(right, _gap(), GAP_SNUG)
         right.addWidget(_heading(tr("Good to know")))
         self.facts = WrapLabel("")
         self.facts.setTextFormat(Qt.TextFormat.RichText)
@@ -349,6 +367,48 @@ class XboxPage(QWidget):
         probe.fit(width)
         return probe.height()
 
+    def _space(self, col: QVBoxLayout, roomy: int, snug: int) -> None:
+        item = QSpacerItem(0, roomy, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        col.addItem(item)
+        self.spacers.append((item, roomy, snug, col))
+
+    def _set_snug(self, snug: bool) -> None:
+        if snug == self.snug:
+            return
+        self.snug = snug
+        for item, roomy, tight, _col in self.spacers:
+            item.changeSize(0, tight if snug else roomy, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        m = MARGIN_SNUG if snug else _margin()
+        self.cols.setContentsMargins(0, m, 0, m)
+        for pad in (self.pad, self.ps4_pad):
+            pad.setMinimumHeight(PAD_H_SNUG if snug else PAD_H)
+        self.cols.invalidate()
+
+    def _roomy_height(self) -> int:
+        """How tall the page is with the roomy spacing, whichever spacing it has now (worked out, not tried: switching
+        the spacing back and forth to measure leaves the scroll area with a stale height)."""
+        for row in self.rows:
+            row.updateGeometry()
+            if row.layout() is not None:
+                row.layout().invalidate()  # the sizes were just set: don't read the hints from before
+        self.cols.invalidate()
+        tallest = 0
+        for col in (self.cols.itemAt(0).layout(), self.cols.itemAt(1).layout()):
+            h = col.sizeHint().height()
+            if self.snug:
+                h += sum(roomy - tight for _i, roomy, tight, c in self.spacers if c is col)
+                if col is self.cols.itemAt(1).layout():
+                    h += PAD_H - PAD_H_SNUG
+            tallest = max(tallest, h)
+        return tallest + 2 * _margin()
+
+    def _room(self) -> int:
+        """The height the window gives the page: its scroll area's viewport (the page itself grows to what it needs).
+        0 when the page is not in a scroll area (then it stays roomy: its own height says nothing about the room)."""
+        parent = self.parentWidget()
+        grand = parent.parentWidget() if parent is not None else None
+        return parent.height() if isinstance(grand, QAbstractScrollArea) and grand.viewport() is parent else 0
+
     def _fit(self) -> None:
         col = (self.wrap.maximumWidth() - GAP) // 2  # the width just set: the widget follows later
         # The two modes hold the same room, so the page is as tall in one as in the other and the scroll bar never
@@ -357,14 +417,25 @@ class XboxPage(QWidget):
         self.xbox_sub._min_h = max(self._height(t, col - self.xbox_row.beside) for t in (XBOX_SUB, PS4_SUB))
         for row in self.rows:
             row.fit(col)
+        room = self._room()
+        if room > 0:
+            self._set_snug(self._roomy_height() > room)
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
         self.wrap.setFixedWidth(max(560, min(WRAP_MAX, self.width() - 80)))
         self._fit()
 
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        if e.type() == QEvent.Type.Resize and obj is self.parentWidget():
+            QTimer.singleShot(0, self._fit)  # the room changed while the page kept its size: choose the spacing again
+        return super().eventFilter(obj, e)
+
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
+        if self.parentWidget() is not None and not getattr(self, "_room_hooked", False):
+            self.parentWidget().installEventFilter(self)
+            self._room_hooked = True
         trans = self._translator()
         if trans is not None and not self._hooked:
             trans.changed.connect(self.refresh)  # the window wasn't there yet when the page was built

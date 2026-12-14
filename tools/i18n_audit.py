@@ -580,8 +580,10 @@ class Audit:
             menu.aboutToShow.emit()
             width = menu.sizeHint().width()
             if width > 340 or width > self.w.width() * 0.45:
+                fm = menu.fontMetrics()  # name the widest row: it is not always the cue row that sets the width
+                widest = max((a for a in menu.actions() if not a.isSeparator()), key=lambda a: fm.horizontalAdvance(a.text()))
                 self.issues.append(dict(view=f"cue:{name}", kind="menuwide", path="", text=menu.actions()[-1].text()[:60],
-                                        detail=f"{width} px"))
+                                        detail=f"{width} px; widest row: {widest.text()[:50]}"))
             self.texts.append((f"cue:{name}", menu.actions()[-1].text()))
             self.texts.append((f"cue:{name}", menu.actions()[-1].toolTip()))
 
