@@ -243,8 +243,9 @@ def test_history_is_a_centred_page_with_a_max_width(tmp_path, monkeypatch):
         left_x = page.findings_box.parentWidget().mapTo(page, page.findings_box.parentWidget().rect().topLeft()).x()
         right_gap = page.width() - (page.drift.mapTo(page, page.drift.rect().topRight()).x())
         assert abs(left_x - right_gap) < 40
-        # Export is part of the page flow, not a floating pill in a corner
-        assert page.content.widget().isAncestorOf(page.export_btn)
+        # Export is in the page's own header, pinned above the scrolling charts (owner, 2026-12-14: always on the
+        # right, reachable without scrolling): not a floating pill over a chart, not in the action row
+        assert page.head.isAncestorOf(page.export_btn) and not page.content.isAncestorOf(page.export_btn)
         assert page.actions.findChildren(type(page.export_btn)) == []
     finally:
         d.close()

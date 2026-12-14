@@ -254,8 +254,8 @@ def test_every_fix_item_says_when_to_use_it(sim):
     d = sim("offset")
     page = d.page("Sticks")
     for act in page.fix_btn.menu_.actions():
-        if act.isSeparator() or act.menu() is not None:
-            continue
+        if act.isSeparator() or act.menu() is not None or act is page.cue_menu.action:
+            continue  # (the last row, the light-cue choice, is a setting, not a fix: ui/cue_menu.py)
         assert " · " in act.text(), act.text()
 
 
