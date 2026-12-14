@@ -8,11 +8,14 @@ Silent, offscreen, scratch data folder. Numbers are % of one core for the whole 
 from __future__ import annotations
 
 import os
-import resource
 import subprocess
 import sys
 import tempfile
 import time
+
+import psutil
+
+import dualsense_health  # noqa: F401  (UTF-8 output on Windows, §70)
 
 os.environ.setdefault("DSH_DATA_DIR", tempfile.mkdtemp(prefix="dsh-bench-"))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -23,14 +26,17 @@ SIM = "--sim" in sys.argv
 SECS = float(next((a for a in sys.argv[1:] if a[0].isdigit()), 8))
 
 
+ME = psutil.Process()  # psutil, not `resource`: the same numbers on Windows (§70)
+
+
 def cpu() -> float:
-    r = resource.getrusage(resource.RUSAGE_SELF)
-    return r.ru_utime + r.ru_stime
+    c = ME.cpu_times()
+    return c.user + c.system
 
 
 def wakeups() -> int:
-    r = resource.getrusage(resource.RUSAGE_SELF)
-    return r.ru_nvcsw + r.ru_nivcsw
+    s = ME.num_ctx_switches()
+    return s.voluntary + s.involuntary
 
 
 def measure(app, seconds: float) -> tuple[float, float]:

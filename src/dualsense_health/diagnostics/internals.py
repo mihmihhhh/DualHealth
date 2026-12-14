@@ -122,8 +122,9 @@ def link_check(samples: list[RestSample], usb: bool = True) -> Check:
     for a, b in zip(samples, samples[1:], strict=False):
         g = (b.seq - a.seq) % mod
         if not usb and med > 0:  # 16+ lost in a row wraps the 4-bit counter: the controller's clock tells
-            est = ((b.ts - a.ts) & 0xFFFFFFFF) * 1e6 / TS_HZ / med
-            if 15.5 < est < 1e6 / med:
+            jump_us = ((b.ts - a.ts) & 0xFFFFFFFF) * 1e6 / TS_HZ
+            est = jump_us / max(med, 500.0)  # never a spacing under 0.5 ms
+            if 15.5 < est < 1e6 / med and jump_us >= 100_000:  # short jumps are pauses at a fast link rate (§81)
                 g += 16 * round((est - g) / 16)
         gaps += max(0, g - 1)
     total = len(samples) + gaps

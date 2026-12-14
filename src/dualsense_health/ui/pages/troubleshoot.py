@@ -18,6 +18,7 @@ from ...troubleshoot.connection import LiveInfo, diagnose, pairing_steps, reset_
 from .. import theme
 from ..design import Pill, ask, fade_in, focus_ring, mix, note_focus
 from ..hub import ControllerHub
+from ..keys import key_text
 from .common import hint, label, verdict_badge
 from .faq import Faq, reveal_in_scroll
 from .games_check import FLASH_MS, GamesCheck, StateRow, flash, help_prose, set_help_prose, stop_flash
@@ -229,7 +230,8 @@ class TroubleshootPage(QWidget):
         # QWidget has a method of that name, so an empty widget has to stand in for "none".
         self.actions = QWidget()
         # the shortcut reference lives here, where people look for help (UX audit P2-16, N-14)
-        self.hint = hint("Ctrl+1–9 pages · Ctrl+, Settings · Esc cancels\nController: L1/R1 pages · ✕ select · ○ back")
+        self.hint = hint(key_text("Ctrl+1–9 pages · Ctrl+, Settings · Esc cancels") +
+                         "\nController: L1/R1 pages · Cross selects · Circle goes back")
 
         self.conn_btn.clicked.connect(self.run_connection_check)
         self.reset_out.clicked.connect(self.reset_outputs)

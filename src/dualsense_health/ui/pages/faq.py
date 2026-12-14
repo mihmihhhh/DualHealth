@@ -3,13 +3,22 @@
 
 from __future__ import annotations
 
+import sys
+
 from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from .. import theme
 from ..design import eased, fade_in, focus_ring, note_focus, run
+from ..keys import key_text
 from .games_check import help_prose
+
+
+def by_system(mac: str, windows: str) -> str:
+    """The answer for the computer it's read on: the Mac's wording stays on the Mac (§71)."""
+    return mac if sys.platform == "darwin" else windows
+
 
 QA = (
     ("What is the Overview showing?",
@@ -55,14 +64,19 @@ QA = (
     ("Vibration or haptics: what's the difference?",
      "The DualSense has two precise vibration units instead of old rumble motors, so it can play textures as well "
      "as buzz. The Haptics page tests both sides.\n\n"
-     "HD haptics work over USB and Bluetooth. Over Bluetooth on a Mac they are a little less smooth."),
+     + by_system("HD haptics work over USB and Bluetooth. Over Bluetooth on a Mac they are a little less smooth.",
+                 "HD haptics work over USB and Bluetooth. On a Mac, Bluetooth makes them a little less smooth; on "
+                 "Windows they come through in full (measured on the owner's PC).")),
     ("USB or Bluetooth, Mac or Windows: what works where?", None),  # the live comparison table
     ("Will my games work with it?",
      "Help ▸ Will games see it? checks this computer the way games do.\n\n"
      "Check a game… reads a game's files and tells you whether it supports the DualSense as it is, or needs "
      "Steam Input."),
-    ("Does DualHealth replace Steam Input, DSX or DS4Windows?",
-     "No. It works alongside them and never takes the controller away from your games."),
+    ("Does it work with Steam Input, DSX or DS4Windows?",
+     "Yes. They translate the controller for your games; DualHealth checks its health. They run side by side, and "
+     "DualHealth never takes the controller away from your games.\n\n"
+     "If a test looks wrong while one of them runs (Steam Input can take over rumble, triggers or the light), close "
+     "it and test again."),
     ("What does the History and the health notes do?",
      "While DualHealth is open, or with background tracking on, it quietly records drift, stuck or phantom "
      "buttons, knocks and battery health.\n\n"
@@ -84,10 +98,12 @@ QA = (
      "Over USB, fully.\n\n"
      "Over Bluetooth the controller can play sound sent in its own format. On a Mac it came through clearly "
      "(tested once) after a fault in the app's sound encoder was fixed.\n\n"
-     "The app's speaker, headphone and microphone tests still use the cable. Windows is tested next."),
+     + by_system("The app's speaker, headphone and microphone tests still use the cable. Windows is tested next.",
+                 "The app's speaker, headphone and microphone tests still use the cable. On Windows the Bluetooth "
+                 "speaker came through clearly too (tested once).")),
     ("The sounds are too loud or too quiet.",
      "Settings ▸ Volume has separate sliders for sounds and music (50 % is the designed level).\n\n"
-     "Ctrl+M turns all sound off or on."),
+     + key_text("Ctrl+M turns all sound off or on.")),
 )
 
 GLYPH_W = 24  # the ＋/－ column; answers start at the same x as the question text (one left edge)

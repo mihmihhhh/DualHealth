@@ -4,7 +4,8 @@ column for this computer and connection highlighted, plus a live line for the co
 Mac values measured on the owner's controller (2026-12-12): USB 250 reports/s, ~11 ms command response; Bluetooth
 ~65 reports/s, ~30 ms; Bluetooth output link ~5 KB/s, so HD haptics play slightly patchy;
 speaker audio in report 0x39 plays clearly since the encoder fix (§54).
-Windows hasn't been tested yet ("to test"); the Windows phase fills these in (PROJECT_NOTES, Windows to-do list).
+Windows columns hold only what has been measured on Windows (PROJECT_NOTES §70 onwards); the rest says "to be
+measured". Windows 10, owner's PC (2026-12-13): USB 262 reports/s (tools/platform_check.py).
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from ...protocol.constants import Transport
 from .common import label
 from .games_check import help_prose, set_help_prose
 
-YES, NO, TODO = "✓", "—", "to test"
+YES, NO, TODO = "✓", "—", "to be measured"
 COLUMNS = ("Mac · USB", "Mac · Bluetooth", "Windows · USB", "Windows · Bluetooth")
 ROWS = (  # what, then one value per column
     ("Buttons, sticks, motion", YES, YES, TODO, TODO),
@@ -30,9 +31,24 @@ ROWS = (  # what, then one value per column
     ("HD haptics", YES, "✓ patchy", TODO, TODO),
     ("Speaker and mic", YES, "speaker: tested once", TODO, TODO),
     ("Charges while you play", YES, NO, YES, NO),
-    ("Updates a second", "250", "~65", TODO, TODO),
+    ("Updates a second", "250", "~65", "250", "~690"),  # measured (§78, §81): Windows BT link is faster
 )
 QUIET = (NO, TODO, "cable", "experimental", "✓ patchy")
+
+
+def notes_text(platform: str = sys.platform) -> str:
+    """The notes under the table, true for the computer it's read on (the Mac's wording stays on the Mac)."""
+    usb = ("USB is the best connection: more updates a second, faster answers, full HD haptics and sound. It is also "
+           "the one to use for keeping a calibration. Bluetooth is fine for everything else.\n\n")
+    if platform == "darwin":
+        return usb + ("Over Bluetooth this Mac sends the controller only a little data a second, so HD haptics are "
+                      "slightly patchy. The speaker plays, but the app's sound tests use the cable.\n\n"
+                      "Windows is tested next.")
+    if platform == "win32":
+        return usb + ("On Windows, a column fills in as each part is measured; \"to be measured\" means not yet. "
+                      "On a Mac, Bluetooth carries only a little data a second, so HD haptics are slightly patchy "
+                      "there.")
+    return usb + "This table covers Mac and Windows; other systems haven't been measured."
 
 
 class ConnectionCompare(QWidget):
@@ -67,9 +83,7 @@ class ConnectionCompare(QWidget):
             self.cells.append(line)
         grid.setColumnStretch(0, 1)
         lay.addLayout(grid)
-        lay.addWidget(help_prose(
-            "USB is the most complete link, and the one to keep a calibration on. Bluetooth does the rest; "
-            "HD haptics are a little patchy on it.\n\nWindows is tested next.", "faint", 560))
+        lay.addWidget(help_prose(notes_text(), "faint", 560))
         self._rate = 0.0
         hub.stats.connect(self._on_stats)
         hub.connected.connect(lambda _i: self._reset_rate())

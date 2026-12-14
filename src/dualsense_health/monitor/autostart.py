@@ -18,18 +18,21 @@ import shlex
 import sys
 from pathlib import Path
 
+from .. import launch
+
 LABEL = "com.dualsensehealth.tracker"
 WIN_VALUE = "DualSenseHealthTracker"
 WIN_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
 def _command() -> list[str]:
+    """The frozen app is a windowed DualHealth.exe (`--tracker`); from source, pythonw.exe so no console appears."""
     exe = sys.executable
-    if sys.platform == "win32":
+    if sys.platform == "win32" and not launch.frozen():
         w = Path(exe).with_name("pythonw.exe")
         if w.exists():
             exe = str(w)
-    return [exe, "-m", "dualsense_health.monitor"]
+    return launch.child_command(launch.TRACKER, executable=exe)
 
 
 def _env() -> dict[str, str]:
@@ -74,7 +77,7 @@ def enable() -> bool:
             cmd = " ".join(f'"{a}"' if " " in a else a for a in _command())
             if env := _env():  # Run entries have no env; the tracker accepts the folder as an argument instead
                 cmd += f' --data-dir "{env["DSH_DATA_DIR"]}"'
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
                 winreg.SetValueEx(k, WIN_VALUE, 0, winreg.REG_SZ, cmd)
         else:
             p = _desktop_path()

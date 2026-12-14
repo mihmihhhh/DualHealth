@@ -3425,6 +3425,103 @@ sits 0.11 mm behind the paddle, 23 deg at r 18 mm = 7.2 mm of arc): 7.5 mm arc a
 over the trigger top (paddle -266 px, 0.063 mm apart, no crossing) and widens the dark slot (+188 px); the inward axis
 uncovers the trigger top instead (+975 px). Not installed in s31 (cap); build 1/3 running, see PROGRESS s31.
 
+## 70. Windows phase, day 1: setup, platform check, first Windows bugs (owner's PC, Windows 10, 2026-12-13)
+PC: Windows 10 Pro 22H2 (build 19045), AMD64, 32 GB; two 1920×1080 screens at 100 % (144 Hz G2411P, 60 Hz Dell
+P2219H); Python 3.12.16, PySide6/Qt 6.12.1, Qt WebEngine importable. Portuguese Windows (device names below).
+Agent work on branch `windows-phase` (identity M). The agent's terminal ran **as Administrator**; from here every
+hardware test and the app run as the owner's normal user, never elevated (owner).
+
+**Platform check** (`tools/platform_check.py`, no ✗):
+- Controller (owner's white CFI-ZCT1W) on USB: opens, firmware, MAC, calibration read; **262 reports/s**.
+- Controller audio on USB: "Altifalantes (DualSense Wireless Controller)" 4 out and "Auscultadores com Microfone
+  (DualSense…)" 2 in, under MME (44.1 kHz, names cut to 31 characters), DirectSound, **WASAPI (48 kHz)**, WDM-KS.
+- XInput 1.4 present. libopus missing (expected, §71). Default output: the Realtek speakers.
+- Also on this PC: Steam (running), **DSX starts at login** (Run key; kept closed until checklist F).
+
+**Windows bugs found and fixed** (each with a test, `tests/test_windows_traps.py` unless named):
+| # | Bug | Fix |
+|---|---|---|
+| 1 | SDL2 never found: `PYSDL2_DLL_PATH=""` stopped pysdl2-dll from pointing at its own copy; the Mac had used Homebrew's | bundled copy first, system copy as fallback, on both systems (owner, §71) |
+| 2 | Every tool crashed when its output went to a pipe or file (cp1252 can't print ✓); CI hid it with PYTHONUTF8=1 | UTF-8 streams on import (Windows only) |
+| 3 | Reduce motion always "off" on Windows | SPI_GETCLIENTAREAANIMATION ("Show animations", Windows 10 and 11) |
+| 4 | Stopping tracking killed the tracker on the spot (TerminateProcess), losing its minute | waits ≤ 4 s for it to save and exit (Windows only; from the open app it ends at once, nothing to save) |
+| 5 | `background_bench.py` imported the Unix-only `resource` | psutil; a trap keeps Unix-only imports out |
+| 6 | Mic message named macOS settings | Windows 10 / 11 paths (Mac text word for word as before) |
+| 7 | **Speaker → mic test would fail**: speaker taken from MME, mic from DirectSound (MME's cut name had lost "DualSense"); one duplex stream can't span host APIs | host APIs ranked WASAPI → DirectSound → MME → WDM-KS, mic on the output's host API, first that opens at 48 kHz. Now both WASAPI 48 kHz. Mac: first match, as before |
+| 8 | libopus lookup could never find a DLL (Python 3.8+ doesn't search PATH for a bare name) | `dualsense_health/native/` first, then beside a frozen exe, then the system |
+| 9 | Nothing kept tests from writing the real `HKCU\…\Run` (on the Mac HOME is scratch) | conftest points autostart at a scratch key; the Windows registry round trip now runs (it was skipped) |
+| 10 | "Will games see it?" cable line skipped on Windows | SetupAPI (present USB devices): sees 054C:0CE6 |
+| 11 | 4K auto-scale restart used os.execv, which on Windows returns to the shell and splits paths with spaces | child process on Windows, execv elsewhere |
+| 12 | `test_symlink_loops_and_deep_trees_never_hang` built a ~260-character path: failed whenever pytest's temp folder number grew a digit | one-letter folder names, still 40 deep |
+
+Checked and fine: Windows display scaling never doubles the app's 4K scale (Qt reports logical pixels); Steam is
+detected as a possible conflict (process names right); the XInput line says "not visible (normal)" with no
+translator.
+
+**Full test suite on Windows 10** (first run, on main's code before the fixes above, 14:19–15:50, **1 h 30 min**,
+while the agent also built and tested on the same PC): **706 passed, 5 failed, 10 skipped** (721).
+- `test_games_check::test_huge_folder_is_capped_and_fast`: 65 s against a 30 s limit under load; **passes alone**
+  (the known timing-sensitive one).
+- 4 × `test_view3d_release` / `test_view3d_state`: **real Windows failures in the 3D session's tests**: they read
+  the viewer's files with `read_text()` (cp1252 on Windows) and a JS file holds a UTF-8 character. All 71 pass with
+  PYTHONUTF8=1 (CI sets it, which hid this). Fix for the 3D session: `read_text(encoding="utf-8")` in
+  test_view3d_colourways / _release / _state / _studio (35 calls) and `ui/view3d/demo.py:1280`. Not edited here
+  (their files). The viewer itself reads through Qt and is fine.
+- Same class of bug in the app's own JSON reads (settings, controllers, notices): harmless for our files (json.dumps
+  writes ASCII) but a hand edit in Notepad was taken for damage; now read as UTF-8, BOM tolerated (§71).
+- The test process grew to ~4 GB over the run (many app windows in one process); fine on 32 GB, worth a look.
+
+## 71. Windows phase, day 1 continued: packaging, background review, wording, data safety (2026-12-13)
+**Packaging (no installer yet).** `packaging/windows/DualHealth.spec` + `tools/windows/build.ps1` (PyInstaller in its
+own `packaging` dependency group). One windowed `DualHealth.exe` with three roles (`dualsense_health/launch.py`):
+the app, `--tracker`, `--games-check`; control.start, the login item (the exe, not pythonw, when frozen), the Games
+page and `running_pid()` use it. Ships only the two models the viewer loads (a test keeps the lists in step).
+First build: **632 MB** (Qt WebEngine ~300 MB; translations 54 MB and QML/Quick3D are trim candidates, owner: later).
+Smoke test: the exe runs on the simulator (97 MB); `--games-check` printed all four layers through a pipe on the
+real controller; `--tracker` with tracking off exits in ~1 s.
+**opus.dll (owner):** no vcpkg/VS build tools. At 7C take a prebuilt 64-bit libopus from conda-forge (`libopus`
+win-64) or MSYS2 (`mingw-w64-x86_64-opus`), check version and hash, BSD-3 text into CREDITS.md, ask before adding.
+
+**Tracker:** opts out of Windows power throttling (SetProcessInformation ProcessPowerThrottling, execution speed;
+Windows 10 accepts it; `DSH_ALLOW_THROTTLING=1` for the 7D comparison). **Watchdog** (all systems): open but no
+usable report for 5 s → close like an unplug and reopen (re-reads 0x05 on Bluetooth). **Log off / shut down**
+(Windows): a hidden top-level window saves the minute and closes the battery run with handover on WM_ENDSESSION,
+before Windows ends the process; the app runs its normal close from a native event filter (Qt calls exit() and the
+process dies, so closeEvent never ran), and on aboutToQuit. To confirm with a real log off in 7D.
+
+**Background on Windows, expected differences (code review, to measure in 7D):**
+1. A covered window (or one behind a fullscreen game) stays BEHIND, not AWAY: Qt on Windows marks only minimised
+   windows "not exposed". If BEHIND costs > ~2 % of one core while a fullscreen game covers it → Windows-only
+   "fullscreen window covers ours → AWAY".
+2. Log off lost the last minute (fixed above).
+3. From source, the tracker is two processes: uv's `python.exe`/`pythonw.exe` are 46 KB launchers. Add both for
+   memory. The packaged exe is one.
+4. Run-key programs start late after log on: measure; > ~15 s → Task Scheduler "at log on".
+5. **Writes on the reader thread:** the minute write, battery writes, events and the **daily backup** all run on the
+   reader thread (the tracker's only thread); SQLite may wait up to 5 s on a lock. Windows' HID buffer holds 32
+   reports (128 ms at 250/s). Measured here (SSD, suite running): minute write median 0.4 ms / max 0.9 ms; daily
+   backup of a 9 MB history (3 months × 4 h/day) 23 ms, ~2.5 ms per MB, so ~50 MB would pass 128 ms. Not changed
+   yet; in 7D check whether drops line up with minute boundaries. The clean fix, if needed: a small writer thread.
+6. Sleep/resume: History and battery use wall time, so a long sleep ends a run honestly; the watchdog covers a handle
+   that goes quiet.
+
+**Wording.** Help, FAQ and the USB/Bluetooth table read true on Windows; the Windows columns hold only measured facts
+(USB ~260/s), the rest "to be measured". PlayStation buttons are words everywhere (Cross, Circle, Square, Triangle).
+Hind has no ✕ ○ □ △ (nor ▸ ✓ → ● ＋): in a real Windows window Segoe UI Symbol fills them in, but **off-screen Qt on
+Windows draws empty boxes**, so screenshots from tools/screens.py show boxes that the real app doesn't. Shortcut
+hints: "⌘M / ⌘1–8 / ⌘," on the Mac, "Ctrl+…" elsewhere (`ui/keys.key_text`).
+
+**7E data safety (scratch folder, `tools/data_safety_check.py`, also a test):** settings.json cut off mid-write,
+controllers.json zeroed, history.sqlite header overwritten → all three came back with their content (theme, music,
+volume; the nickname; history from the daily backup plus the new session), damaged copies kept as `.corrupt-<time>`;
+`backups/2026-12-13/` made with history + JSON. 6/6.
+
+**The Mac, change by change:** Windows only: reduce motion, the cable check, throttling, session end, the registry
+guard, UTF-8 output, the graceful stop wait, the 48 kHz audio check. Provably unchanged on the Mac (tests pin it):
+audio device order, the 4K restart (execv), the Mac's mic / game-folder / table texts. Changed on the Mac on purpose
+(owner): SDL bundled first (verify on the Mac), shortcut text ⌘, Cross/Circle words, the watchdog, the Windows
+columns' "to be measured".
+
 ## 72. Hands-on tests say when you're doing it wrong (owner, 2026-12-13, from the Windows PC)
 "Human error cannot precisely send to the same corner, and the test doesn't say if a stick went the wrong way."
 Audit of every hands-on test. Already fine:
@@ -3617,3 +3714,288 @@ State of the app on `main` at this point:
   - Audio device re-read after a controller restart: verify on the Mac (Windows already re-reads).
   - Windows: Bluetooth speaker, range calibration over Bluetooth, background measurements (7D), games (F),
     packaging.
+
+## 78. Windows 10, USB parity (checklist 7B, owner's controller, 2026-12-13)
+(§72 is the Mac session's hands-on feedback fixes.) Owner's white CFI-ZCT1W on the cable, Steam and DSX fully
+closed, everything run **as the owner's normal user** (checked: not elevated; started through Explorer from the
+agent's elevated terminal). The hands-off checks were run by the agent: the real app driven from a script, or the
+headless tools; the owner did the hands-on parts in the app.
+
+| | Windows 10 | Mac (§28.3, §31, §47, §64, §27) |
+|---|---|---|
+| Input reports (History minutes) | **15 009–15 036 / min = 250/s, 0 dropped** in every minute (~12 min) | 15 010 / min, 0 dropped |
+| Report timing (internal check) | every 4.05 ms ± 0.11, 0 % lost | 4.05 ms ± 0.11 |
+| Command response | **9.3–9.5 ms** (3 runs) | 11.3–11.8 ms |
+| Internal check | all healthy, 3/3; motion 1.04 g, gyro offset 0.04 °/s | all healthy |
+| Checkup, hands-off | **grade A**, 6.4 s, outputs restored (2/2) | A, ~6.5 s |
+| Sticks at rest / drift | L 129·129, R 128·127; drift 1.6 % / 1.8 % "good", jitter 0 | L 128·129 |
+| Range / full travel | 0–255 on all four axes; Range · good both | same |
+| Buttons | **all 19**, PS too (Game Bar didn't take it) | all 19 |
+| Triggers | 255 both; motors 9/9 positions each | 9/9 |
+| Touch | covered 100 %, two fingers, click | — |
+| Motion / steadiness | good / good (hand-held: needed a second try) | — |
+| Quick fine-tune | 1.6 → 0.0 %, 1.8 → 0.0 %, "Temporary" | same flow |
+| Undo / Esc mid-wizard (controller restart) | off USB in 0.05 s, **back in 2.2 s**, saved calibration back (drift re-measured 1.6/1.8 %) | ~2 s |
+| Esc while measuring | "Cancelled. Nothing was changed.", no restart | same |
+| Centre from flicks → **Keep permanently** (owner's choice) | L 1.6 → 0.0 %, R 1.2 → 0.1 %, **"Saved + verified"** after the restart | verified (§46) |
+| Rumble (IMU) | L 182–197, R 182–227 mg, rest 3–8 mg | 118–159 mg per side, rest ≈ 4 |
+| **HD haptics, WASAPI 48 kHz (#15)** | **L 19–28 / R 55–60 mg**, "HD haptics respond" | ≈ 14 / 58–62 mg |
+| Lights, mute LED, mute switch | all steps accepted and restored; status bit follows mic mute | same |
+| Speaker | chime heard by the owner | heard |
+| **Speaker → mic loopback** | **1000 Hz exact, SNR 67 / 56 / 59 dB** (first real numbers on any system) | never measured (mic permission) |
+| Headphones | **untested: no wired headphones** | — |
+
+Not done yet: the 4-corner wizard → Keep and range calibration → Keep (waiting for §72's wizard fixes), and
+headphones. Covered by measurement instead of by hand (owner): trigger effects (same output report as the motor
+test), the bounce test (app logic on reports that arrive with 0 drops).
+
+**Bug found and fixed: the speaker → mic check failed on Windows** ("Unanticipated host error", with a stale
+"WDM-KS" message). The loopback plays and records on a worker thread; a WASAPI *callback* stream (sd.play, playrec)
+only starts on a thread with COM initialised, and PortAudio does that only for its own threads. Reproduced silently
+(volume 0): fails on a worker, starts after CoInitializeEx; a blocking-write stream did not fail, nor MME. Fix:
+`haptics.audio.audio_thread()` around the worker's audio (COM set up and balanced; no-op elsewhere). The app's own
+sounds (MME, PC speakers) and HD haptics (main thread) were not affected. **Rule for new code:** any thread of ours
+that starts audio runs inside `audio_thread()`.
+
+**Also found:**
+- A hand-held "hands-off" check can come out wrong: one haptics run gave "HD haptics weak" because the resting
+  measurement read 17 mg (the controller wasn't still). Part of the gaps list behind §72.
+- `sounddevice`'s callback sets the shape of a NumPy array, which NumPy 2.5 deprecates: harmless warnings in tests
+  today; a future NumPy could break it (watch sounddevice updates).
+- Status chips (`ui/design.py` Chip) become top-level windows for a moment when created without a parent; Windows
+  logs "Unable to set geometry … ChipClassWindow" four times at start-up. Not yet fixed (owner told).
+- The platform check's 262/s counts the reports already waiting in the buffer; the real rate is 250/s.
+- Windows-only fixes from this session: §70, §71 and above. Mac suite on the branch: 778 passed; the one real
+  failure (ULONG is 8 bytes on macOS) fixed with fixed-size fields.
+
+## 79. libopus on Windows (owner's OK, 2026-12-13)
+For the speaker over Bluetooth (§50) Windows needs its own libopus. Owner's rules: no vcpkg or VS build tools; a
+prebuilt 64-bit build from a reputable packager of the official source; check version and hash; licence in CREDITS.
+- Both candidates ship the latest upstream, **Opus 1.6.1** (Xiph, released 2026-01-14): conda-forge `libopus`
+  1.6.1 (no hash or file list on its page) and **MSYS2 `mingw-w64-x86_64-opus` 1.6.1-2 (chosen)**: published
+  package SHA256 `fae981c5…2154fd8c04`, matched by the download.
+- `native/libopus-0.dll`, 500 KB, x64, imports only KERNEL32.dll and msvcrt.dll (both part of Windows: nothing else
+  to ship), reports "libopus 1.6.1"; DLL SHA256 `e602e0f7…42acc4`, pinned by a test. BSD-3-Clause text in
+  `native/LICENSE-opus.txt`, source and hashes in CREDITS.md and `native/README.md`.
+- No code change: `bt_audio` already looks in `native/` for `libopus-0.dll`; the PyInstaller spec ships `native/`
+  (a test runs its `package_files()`). Platform check: "✓ libopus (Bluetooth speaker): found".
+
+## 80. Windows audit and stress, before Bluetooth (2026-12-13)
+Owner: "audit everything, stress test it to see if Windows fails on things the Mac didn't, create traps; if all is
+okay and the calibration is stable, move on to Bluetooth." Everything run as the owner's normal user, controller on
+USB, flat and hands off.
+
+**Restore an earlier calibration (7B):** restored the pre-Keep values temporarily (read back identical; 0.8 / 1.1 %
+off), Undo → restart → today's saved values back, value for value.
+
+**Stress on the real controller** (`scratchpad stress_hw.py`, checkups, internals, games):
+| | Result |
+|---|---|
+| open / read / close ×50 | 0 failures, ~110 ms each, no handle leak |
+| reading during 200 feature reads + 1500 output reports | 250/s, **0 dropped** |
+| calibration: 20 reads; 10 temporary nudge + restore | identical; 10/10 exact |
+| controller restart ×8 (Undo's path) | back in **1.81–1.83 s**, saved calibration intact, no handle leak |
+| internal check ×20 (+×10 after the fixes) | all healthy; response 9.07–9.37 ms (Mac 11.25–11.69) |
+| hands-off Checkup ×10 (+×5) | grade A every time, outputs restored, both sticks "centred" |
+| games checker ×10 beside the app's reader | all layers good; our reading 250/s, longest gap 16 ms |
+| controller sound after restarts | **failed 40/40 before the fix; 40/40 after** |
+Calibration stable: rest L 127.0/128.0, R 128.7/129.0 (±0, 10 s), "centred" in every Checkup since the Keep.
+
+**Found and fixed (each with traps that fail without the fix):**
+1. **Controller sound dead after any restart or replug until the app restarted** (Windows). Windows brings the
+   controller's sound devices back **8–12 s after the controller** (HID 1.8 s) and **renumbers** them (#5 → #6,
+   #15 → #20 seen); PortAudio's list, read once, then opens nothing. Fix: a real USB connect marks the list stale;
+   the next pick checks the best device and, if it no longer opens, re-reads PortAudio (the app's music stream is
+   closed and reopened around it); meanwhile the tests say "still starting… try again in a few seconds". Verified
+   in the real app: right after Undo the message, 15 s later HD haptics respond on the new device number. Windows
+   only: **Mac to check whether a replug has the same problem.**
+2. **A JSON file saved by Notepad as "ANSI" crashed the app and the tracker at start** (the §71 UTF-8 read raised
+   UnicodeDecodeError). Now UTF-8, then cp1252 (the edit is kept; next save writes UTF-8), else kept aside and the
+   backup used. Traps: ANSI / BOM / UTF-8 open as written; invalid bytes, UTF-16, torn, zeros → backup.
+3. **From source, a tracker started by the app quit at once** (Windows): the venv's python.exe is a launcher that
+   runs the real Python as a child; the pidfile held the launcher's pid. The tracker accepts its parent's pid.
+   (Packaged exe and login start unaffected; the bug predates this branch.)
+4. A test ran platform_check, which opened the real controller and read the real Run key: `--no-hardware`.
+5. The logoff window's `stop()` could raise in the tracker's cleanup (untyped PostMessageW): typed, never raises.
+6. Build script and messages still asked for `opus.dll`: one list `bt_audio.WINDOWS_OPUS`, shipped name first.
+7. Two tracker tests waited with a fixed 50 ms sleep: they join the thread (32/32 ×3 at 100 % CPU).
+8. The aboutToQuit tidy close also ran on the Mac though decided for Windows: Windows only now.
+Also: `tools/games_stress.py` crashed on Windows in its macOS-only last part (gated).
+
+Audit (independent review of every change on the branch) found nothing wrong in: session end (hidden window,
+handshake, Qt filter), power throttling, SetupAPI, reduce motion, audio_thread COM balance, host-API picking,
+libopus loading, the PyInstaller spec, autostart quoting, launch roles, the 4K restart, encodings.
+Right-hand rumble read 62–70 mg in the later runs (182–227 mg earlier today; left ~160–190 throughout). Checked:
+not the code. This morning's code (93f07ff, before every fix) reads the same 67 mg on the same table now; the
+vibration mode is fixed by the firmware. The IMU sits nearer the left motor and the reading depends on how the
+controller lies (§28.3). Verdict "good" (13–16× resting) on a hard flat table, twice. The old-code run said
+"worth a look" only because the rest was noisy (11 mg vs 4–5): the §72 rest-quality gap.
+
+## 81. Windows 10, Bluetooth (checklist 7C, owner's controller, 2026-12-13)
+Paired with the in-app Windows 10 steps (`troubleshoot.connection.pairing_steps`, verbatim). App and tools run as
+the normal user; Steam and DSX closed. The full test suite ran in the background during these checks, so timing
+numbers here are provisional (re-measured on a quiet PC in 7D).
+
+| | Windows 10, Bluetooth | Windows USB (§78) | Mac Bluetooth |
+|---|---|---|---|
+| Report | 0x31, 78 bytes, all distinct (no repeats, sequence steps all 1) | 0x01 | 0x31 |
+| Reports / s | **~690**, 0 lost (app's LinkStats: 697/s) | 250 | ~66 |
+| Gap between reports | median 1.25 ms, p99 ~4 ms, max 25–28 ms | 4.0 ms | ~15 ms |
+| Command response (internal check ×3) | **5.4–5.9 ms**, slowest 28 ms | 9.1–9.2 ms | — |
+| Checkup hands-off ×2 | grade A, outputs restored | grade A | |
+| Internal check ×3 | all healthy (temporary calibration write/restore works over BT) | all healthy | |
+| Motors (Haptics check) | 214–228 / 133–147 mg, good | ~160–190 / 62–70 | |
+| HD haptics (Haptics check) | **72 / 143 mg**, 0 of 92 packets skipped (after the fix below) | 15–28 / 44–60 | works |
+| HD patterns (Sweep, Rain) | 470 / 42 mg; 0 of 432 skipped, worst 2.3 ms late | | |
+The Mac session explains the Mac's ~66/s as a macOS Bluetooth link-mode limit; Windows on this PC runs the link
+about ten times faster, so the cross-platform numbers differ by design, not by fault.
+
+**Found and fixed:** the Haptics page's check played its HD step through the USB audio device only. Over Bluetooth
+there is none, so nothing moved and it said "HD haptics weak" (4 / 6 mg = resting). Shared code since the first
+snapshot, so the Mac had it too. Now `_check_hd()` uses the pattern buttons' `BtHapticsPlayer` (report 0x32) on
+Bluetooth, USB audio otherwise. The Checkup uses classic rumble only: unaffected.
+
+**Speaker over Bluetooth** (`tools/bt_speaker_demo.py`, standard format, libopus 1.6.1 from `native/`): three soft
+notes heard by the owner; 89 audio reports, 0 late, slowest write 0.7 ms; light and speaker restored, reporting
+normally after (longest gap 32 ms).
+
+**Hands-on inputs over Bluetooth** (owner pressing, raw reports logged): all 15 buttons incl. PS, mute, touchpad
+click, L3/R3; D-pad N/E/S/W; L2 and R2 to 255; sticks 0–255 on every axis (right X peaked at 251); touch across
+x 20–1900, y 23–982 with two fingers. Same as USB.
+
+**Quick fine-tune → Undo over Bluetooth:** fine-tune worked (left 1.7 % → 0.0 %, temporary). Undo's restart then
+took the controller off the PC: it reconnected to **the Mac it was also paired with** (owner). Re-paired to the PC
+(remove + add in Bluetooth settings); calibration read back == saved, value for value: the temporary change was
+dropped as Undo should. The Mac will likely need to pair it again. **Fixed:** the card waited on "Restarting the
+controller…" forever. Over Bluetooth, after 8 s it now says: press PS; if it's paired with another computer it may
+have connected there, pair it again here. It still finishes normally if the controller comes back. USB unchanged.
+Trap: both transports, with and without the controller returning (fails without the fix).
+
+**Classic rumble latch:** a normal close stops the motors at once (3.4 mg after). A crash (no cleanup) leaves them
+buzzing, and the controller stops them by itself **~5 s** after the last report (380 mg until 4.2 s, 4 mg from
+6.2 s). Nothing stays latched.
+
+**Noted:**
+- At ~690/s the Bluetooth sequence counter (4 bits) wraps every ~23 ms: a dropout of 16+ reports in a row is
+  invisible to the "lost" count (at 250/s on USB its 8-bit counter covers ~1 s). The sensor timestamp could catch
+  it; to look at with the timing tests (7D).
+- The left stick rests at 127/126 over Bluetooth (drift "1.8 % off centre", good) against 127/128 over USB
+  ("centred"). To compare directly on the cable.
+
+### §72 retests on Windows (USB, owner's hands, 2026-12-13)
+- **Corner wizard:** a stick pushed the wrong way on purpose → the warning appeared (§72 fix confirmed). Results
+  twice: left 0.8 %, right 1.6 % (the right didn't improve; "7.5 % off" before once = a thumb still on it). Worse
+  than the saved calibration (Checkups "centred" both), so **Undo**; calibration == saved after. Keep → save →
+  verify was already proven with Centre from flicks (§78), same save code. Once the wizard card vanished without a
+  Keep (calibration == saved); not reproduced with a 2 s screen capture running.
+- **Range calibration → bug found and fixed.** Still moving the sticks when the circling ended, the automatic
+  re-centre averaged the moving thumbs in (only its last 0.4 s had to be still), wrote centres off by up to 700
+  (RX 2004 → 1317, RY 2085 → 2538; sticks at rest 148/164 and 170/93), then waited on "Re-centring… thumbs off"
+  forever (its 25-count limit never met again, no cancel). Temporary only: permanent memory LOCKED; a replug restored
+  the saved values exactly. Fix (`ui/pages/fine_centre.py`, also Quick fine-tune): the whole window must be still; a
+  rest >12 counts off is a thumb, never corrected; after 15 s it puts back its starting values and says so; the range
+  card then says the centre wasn't re-tuned. `tests/test_recentre_guard.py` (6, all fail without the fix).
+- **Retest with the fix**, moving the sticks on purpose after the circling: re-centred to 128·128 on both, no hang;
+  range 101 % both. **Kept** (owner): saved, restarted, values read back (LX 1996 LY 2076 RX 1993 RY 2074; edges
+  LL 557 LT 673 RL 542 RT 723 LR 3492 LB 3473 RR 3458 RB 3473), range check good, hands-off Checkup ×3 grade A,
+  both sticks "centred".
+
+### Windows picks the controller as a sound device (owner, 2026-12-13)
+"Windows assumed it's a sound output right after connecting." The Kernel-PnP log shows why: plugged into a USB port
+Windows hadn't seen it on, the controller gets **new** sound devices (10 s after the plug), and Windows then made it
+the default **microphone** and **calls speaker** (Core Audio read: speaker Realtek, microphone / calls speaker / calls
+microphone = DualSense). Two changes, never touching Windows' settings:
+- **The app's own sounds can't end up on the controller.** `sound.mixer.pick_output` already skipped the controller,
+  but its fallback took the first output, "Microsoft Sound Mapper", which plays on Windows' default, i.e. the
+  controller when Windows picked it. Aliases (Sound Mapper, Primary Sound Driver) are now skipped.
+- **The app says so**, once, 15 s after a USB connect (`diagnostics/windows_audio.py`, read-only Core Audio via
+  ctypes): "Windows made the controller your PC's microphone. If you didn't mean that, change it in Windows' Sound
+  settings." Again only if Windows' choice changes. Seen in the real app.
+
+### Bluetooth reconnect: one stored computer, saved only by a normal power-off (owner, 2026-12-13)
+Owner: "Windows shows it as paired but PS only blinks; the only fix is remove device and pair again." Feature 0x09
+holds the controller's MAC (bytes 1–6), its class (7–9, 0x002508 gamepad) and **the one computer it reconnects to**
+(bytes 10–15, little-endian). Read after the problem: `1C:F6:4C:49:1A:65`, not this PC (`8C:88:2B:44:E2:86`), i.e.
+the Mac. Re-paired → 0x09 = this PC; held PS 10 s (normal off) + PS → reconnected by itself; then Undo's restart
+over Bluetooth → dropped (HidBth "went out of range", 20:20:09) and came back by itself, streaming ~650/s.
+**Cause:** a fresh pairing is only stored at a normal power-off; our restart before that loses it and the controller
+falls back to the previous computer (twice today). Windows lists it as "paired" (Windows remembers it; only "Remove
+device" is offered because the controller starts the connection). Undo stays a restart (works with a stored
+pairing). Wording: pairing steps gain "4. Turn it off once (hold PS 10 seconds), then press PS" and "reconnects only
+to the last computer it was paired with"; the Undo hint covers the blinking case.
+
+**Will games see it? (Windows, Bluetooth, Steam closed):** input device good; SDL "recognised as a PS5 controller"
+with touchpad and motion (SDL 2.32.10); XInput "not visible (normal)" with the translator tip. Live button test and
+the Steam-open pass: checklist F.
+**Translator:** not built. Researched in §45/§46 (ViGEmBus is retired but still installs; `vgamepad` drives it);
+deferred by the owner until after the checklist. The FAQ now asks "Does it work with Steam Input, DSX or DS4Windows?
+Yes…" (side by side, not a replacement).
+
+### Background tracker on Windows: the black window (owner, 2026-12-13)
+After "Background tracking" was switched on, the tracker was gone twice with no log and no crash record. Cause: the
+switch started it DETACHED; from source, `.venv\Scripts\python.exe` is a launcher, and the real Python it starts got a
+NEW, visible console window ("…\.venv\Scripts\python.exe"). Closing that window kills the process outright (old
+flags: 1 visible window; repro below). Fix: `control.windows_flags()` = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP; the
+login start already used pythonw. Also new: `tracker.log` (every start / skip / stop / error, last 200 lines). Checked:
+started by the switch's code it survives the starting script and an app open + close, takes the controller over when
+the app closes (CPU 1–3 % of one core, 23 MB), and `control.stop()` with no app open lets it save and log "stopped
+normally". Not caused by the test suite (tests only stop their own children).
+Bluetooth rate: macOS keeps the link in a ~15 ms slot (~66/s); Windows with this adapter gives ~1.25 ms (~690/s);
+same full report, nothing lost; the app window costs ~1.4 % of the PC at that rate.
+
+### Bluetooth lost count and checklist D (2026-12-13)
+History logged ~150,000 lost a minute out of ~37,000 received for one fresh Bluetooth link (20:18–20:19). The 4-bit
+counter is unwrapped with the controller's clock; at Windows' ~690/s, 16 reports are only 23 ms, and a controller
+clock that leaps ahead was read as hundreds of losses. Now (recorder._bt_step/_bt_unwrap, internals.link_check) a jump is only
+unwrapped when it is 100 ms+ AND, over the session, the controller's clock hasn't run more than 0.1 s ahead of the
+computer's (a running, slowly decaying total; a single step's computer time can't be used: a reader that fell behind
+reads a backlog in one burst, the Mac's throttled-tracker case, and a per-step check missed real losses there, caught
+by test_losing_16_bluetooth_reports_in_a_row_is_still_counted after the merge). The learnt spacing can't go under
+0.5 ms. The Mac (16 reports ≈ 240 ms) keeps its 16-lost unwrap. The two bad minutes in the owner's History were
+set to 0 lost (backup: history-backup-before-bt-fix-2026-12-13.sqlite beside it).
+Checklist D done: hand-overs 0–1 s with no gap and one battery run; login start proven by running the Run-key command
+as the normal user (the owner preferred not to sign out); tracker over Bluetooth 3 min: 116,200 reports, 2 lost.
+Gotcha for tools: `control.stop()` is the Settings switch turned OFF (it clears the setting and the login item); to
+restart a tracker, call `control.start()` afterwards.
+UI note from the merge (for the UI pass, 7G): on Windows the menu pills' "⌃" (Audio ⌃, Lights ⌃) draws as an empty
+box, though the same font draws it in a plain painter; pre-existing. Main reintroduced ✕ ○ in the Settings row and the
+Help hint; the Windows branch keeps the words (Cross, Circle) from 684ffd2 (the app's fonts lack those symbols).
+
+### Range calibration over Bluetooth works (owner's controller, Windows, 2026-12-13)
+Never tried on any system before (the Mac gated it as untested). The range commands (report 0x82) were the one
+calibration path still sent without the Bluetooth CRC; with it (`_set_feature`), over Bluetooth, permanent memory
+LOCKED throughout: range begin acknowledged (83 01 02 01), 20 s of circling (6,184 reports, 0–255 every axis), range
+end acknowledged (83 01 02 02). It took effect, temporarily: left end-points moved by 1–8, right by up to 128 (RR
+3458 → 3586, RT 723 → 696); centres untouched; reach afterwards 0–255 on all four axes. Undo = restart over Bluetooth:
+back by itself, all 12 values equal to the saved calibration. (The right stick rests at RY ~131 with the saved
+calibration too: the stick, not the test.)
+App: `device.BT_RANGE_ON = {"win32"}` / `bt_range_ok()`: range calibration over Bluetooth on Windows (temporary, with
+Undo); Keep says to plug in the cable first (`range_card.KEEP_NEEDS_CABLE`) instead of asking and then refusing. The
+centre wizard (0x82 centre steps) stays on the cable: not tried over Bluetooth. Mac: unchanged; the Mac session adds
+"darwin" after trying it on its slower link. Traps in test_bt_polish_traps.py. Open: does a temporary range survive
+plugging the cable in (so Keep can follow without redoing it)? Not tested.
+
+
+## 82. A gaming evening over Bluetooth, L1, and the known-issues record (Windows, 2026-12-13)
+
+**eFootball, 3 matches, tracker over Bluetooth (session 27).** Everything was recorded: triggers reached 255, the left
+stick reached the edge, no spikes, battery went from 60 to 40 % (History estimates ~6.5 h a charge). Match 1 lost up
+to 4 %/min (~3,000 reports): the PC's Bluetooth was busy (Discord voice). Matches 2 and 3 lost 96 and 192.
+History's 30-day verdict: **L1 bad** (13 bounces in 627 presses, 13 impossibly short), R2 and Cross watch, and 10
+hard knocks (watch).
+
+**Is L1 really worn?** A light-guided stress test (white ready, blue tap, red hands off, green next) took 89 L1 taps
+and found 1 re-press at 1.2 ms plus one 5.0 ms blip, with 0 reports lost. R1 as a control: 112 taps, 0 bounces.
+Mild early wear, confirmed. Not a false alarm. Remember that at ~690 reports/s, Windows Bluetooth sees sub-5 ms blips
+that the Mac's ~66/s cannot (§81). "Impossibly short" counts depend on the report rate.
+
+**The owner's two ideas, built as shared logic (no UI yet: the Mac UI session's; hand-over in
+docs/notes-incoming/known_issues_and_light_cues.md):**
+- *Known issues* (`health/issues.py`, tables `issues` and `issue_log`, additive). It is a per-controller, dated
+  record fed by tracking (hourly, off the reading thread), Checkup, the internal check and every page test. One key
+  per problem across sources: play notices, the bounce test confirms, a clean test or a kept calibration resolves.
+  Once resolved, an issue reopens only on evidence after the fix. Retests are never recorded. 22 core tests and 8
+  real-page tests in the simulated app.
+- *Light-bar cues* (`diagnostics/light_cues.py`). They are optional (off by default) and offered only on a
+  controller whose light bar a person confirmed in Sound & light (a later No locks them again). They are never used
+  in the internal check. The light is always put back afterwards.

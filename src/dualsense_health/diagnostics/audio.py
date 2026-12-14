@@ -14,6 +14,7 @@ How it works (PROJECT_NOTES §33)
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -21,6 +22,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..haptics import audio as hd_audio
 from ..haptics.waveforms import SR
 from ..protocol.constants import Transport
 from ..protocol.output_report import (
@@ -52,8 +54,39 @@ DISCONNECTED = "Disconnected during the test, so there's no result. Reconnect an
 BT_MESSAGE = ("Audio tests need the USB cable for now. Over Bluetooth the controller's audio travels in output "
               "report 0x32/0x34, which this app doesn't send yet.")
 SIM_MESSAGE = "Not available on a simulated controller."
-MIC_BLOCKED = ("No signal at all. macOS may be blocking the microphone (System Settings › Privacy & Security › "
-               "Microphone), or the controller's microphone is switched off.")
+
+
+def mic_settings_path(platform: str = sys.platform, windows_build: int | None = None) -> str:
+    """Where this system keeps its microphone switch for apps (Windows 11 is build 22000 and later). "" if unknown."""
+    if platform == "win32":
+        if windows_build is None:
+            windows_build = sys.getwindowsversion().build
+        return ("Settings › Privacy › Microphone › \"Allow desktop apps to access your microphone\""
+                if windows_build < 22000 else
+                "Settings › Privacy & security › Microphone › \"Let desktop apps access your microphone\"")
+    if platform == "darwin":
+        return "System Settings › Privacy & Security › Microphone"
+    return ""
+
+
+def mic_blocked_text(platform: str = sys.platform, windows_build: int | None = None) -> str:
+    where = mic_settings_path(platform, windows_build)
+    system = {"win32": "Windows", "darwin": "macOS"}.get(platform, "The system")
+    if not where:
+        return ("No signal at all. The system may be blocking the microphone, or the controller's microphone is "
+                "switched off.")
+    return f"No signal at all. {system} may be blocking the microphone ({where}), or the controller's microphone is " \
+           "switched off."
+
+
+def mic_settings_hint(platform: str = sys.platform) -> str:
+    if platform == "darwin":  # the Mac's wording, unchanged
+        return "On macOS check System Settings › Privacy & Security › Microphone."
+    where = mic_settings_path(platform)
+    return f"Check {where}." if where else ""
+
+
+MIC_BLOCKED = mic_blocked_text()
 
 
 class AudioError(RuntimeError):
@@ -261,8 +294,9 @@ class MuteButton:
 
 
 # ------------------------------------------------------------------------------------------------ backend
-def _is_dualsense(name: str) -> bool:
-    return "DualSense" in name or "Wireless Controller" in name
+# After a replug or a controller restart Windows brings the controller's sound back 8–12 s after the controller (§80)
+SOUND_STARTING = ("The controller's sound is still starting after it reconnected (Windows takes up to ~15 s). "
+                  "Try again in a few seconds.")
 
 
 class SoundDeviceBackend:
@@ -272,22 +306,12 @@ class SoundDeviceBackend:
         return sd is not None
 
     def output_device(self) -> int | None:
-        return self._find("max_output_channels", 4)
+        return hd_audio.pick_device("max_output_channels", 4, 4)
 
     def input_device(self) -> int | None:
-        return self._find("max_input_channels", 1)
-
-    @staticmethod
-    def _find(key: str, minimum: int) -> int | None:
-        if sd is None:
-            return None
-        try:
-            for i, d in enumerate(sd.query_devices()):
-                if _is_dualsense(d["name"]) and d[key] >= minimum:
-                    return i
-        except Exception:  # noqa: BLE001 - audio backends raise many kinds of errors
-            return None
-        return None
+        """The microphone on the same host API as the output: the speaker → mic test is one duplex stream, which
+        PortAudio refuses across host APIs (on Windows the output was MME and the mic DirectSound, §70)."""
+        return hd_audio.pick_device("max_input_channels", 1, 2, same_api_as_device=self.output_device())
 
     def play(self, buf: np.ndarray, device: int) -> None:
         try:
@@ -311,7 +335,7 @@ class SoundDeviceBackend:
             stream.start()
         except Exception as exc:  # noqa: BLE001
             raise AudioError(f"Couldn't open the microphone ({exc}). "
-                             "On macOS check System Settings › Privacy & Security › Microphone.") from exc
+                             + mic_settings_hint()) from exc
         return stream
 
     def play_and_record(self, buf: np.ndarray, out_dev: int, in_dev: int, seconds: float) -> np.ndarray:
@@ -330,7 +354,7 @@ class SoundDeviceBackend:
             sd.stop()
         except Exception as exc:  # noqa: BLE001
             raise AudioError(f"Couldn't record from the microphone ({exc}). "
-                             "On macOS check System Settings › Privacy & Security › Microphone.") from exc
+                             + mic_settings_hint()) from exc
         return np.asarray(rec)
 
 
@@ -375,6 +399,8 @@ class AudioTester:
         if self.hub.ds.transport is not Transport.USB:
             return BT_MESSAGE
         if not self.backend.available() or self.backend.output_device() is None:
+            if hd_audio.starting():
+                return SOUND_STARTING
             return "The controller's USB audio device wasn't found. Unplug it, plug it in again and retry."
         return None
 
@@ -496,7 +522,8 @@ class AudioTester:
 
         def work() -> None:
             try:
-                rec = self.backend.play_and_record(buf, out_dev, in_dev, len(buf) / SR)
+                with hd_audio.audio_thread():  # Windows: WASAPI streams need COM on this thread (§78)
+                    rec = self.backend.play_and_record(buf, out_dev, in_dev, len(buf) / SR)
                 if not job.cancelled:
                     window = loudest_window(rec, SR, 0.5) if rec.ndim == 1 else _best_window(rec)
                     job.result = analyse_tone(window, SR, freq)

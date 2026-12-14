@@ -16,6 +16,7 @@ from ...haptics import audio, waveforms
 from ...protocol.constants import Transport
 from ...protocol.output_report import OutputState
 from .. import theme
+from ..cue_flow import CueFlow
 from ..design import Chip, Pill, StepDots, glow
 from ..hub import ControllerHub
 from .common import actions_bar, menu_pill, prose, set_prose, status_slot, verdict_badge, why
@@ -267,6 +268,7 @@ class HapticsPage(QWidget):
         self._steps: list = []
         self._total = 0
         self._done = 0
+        self._cue = CueFlow(hub, "haptics_check")  # optional light-bar guidance (Settings ▸ Light cues)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._next_step)
@@ -339,6 +341,10 @@ class HapticsPage(QWidget):
             return "" if self._bt_streaming() else ("The Bluetooth link isn't carrying data. Restart the controller "
                                                     "(hold PS for 10 s, then press PS).")
         if not audio.available():
+            if audio.starting():
+                from ...diagnostics.audio import SOUND_STARTING
+
+                return SOUND_STARTING
             return "The controller's audio device isn't showing up. Unplug and replug the cable."
         return ""
 
@@ -427,8 +433,13 @@ class HapticsPage(QWidget):
             self.view.set_level("left", 0)
             self.view.set_level("right", 0)
 
+    def hideEvent(self, e) -> None:  # noqa: N802
+        self._cue.end()  # the check goes on, but the light goes back when you leave the page
+        super().hideEvent(e)
+
     def _on_disconnected(self, _reason: str) -> None:
         busy = self._timer.isActive() or bool(self._steps)
+        self._cue.end()
         self._timer.stop()
         self._stop_timer.stop()
         self._rec_timer.stop()
@@ -472,6 +483,7 @@ class HapticsPage(QWidget):
         self._done = 0
         self.dots.set(0, self._total)
         self.dots.setVisible(True)
+        self._cue.begin("ready", then="stop")  # white a moment, then red: it must lie still, hands off
         self._next_step()
 
     def _next_step(self) -> None:
@@ -502,12 +514,24 @@ class HapticsPage(QWidget):
             self.view.set_level("right", 0.6 if name == "hd_right" else 0)
         if name in ("hd_left", "hd_right"):
             wave = waveforms.tone(150, STEP_S)
-            audio.play(wave if name == "hd_left" else None, wave if name == "hd_right" else None)
+            self._check_hd(wave if name == "hd_left" else None, wave if name == "hd_right" else None)
         if ramp_up:
             self._rec_timer.start(RAMP_UP_MS)  # measure the steady buzz, not the ramp
         elif name != "gap":
             self.hub.begin_recording()
         self._timer.start(int((0.3 if name == "gap" else STEP_S + (RAMP_UP_MS / 1000 if ramp_up else 0)) * 1000))
+
+    def _check_hd(self, left, right) -> None:
+        """The check's HD step: report 0x32 over Bluetooth (the pattern buttons' player), the USB audio device
+        otherwise. It played USB audio only, so over Bluetooth nothing moved and the check said "weak" (§80)."""
+        if self.hub.ds is not None and self.hub.ds.transport is Transport.BLUETOOTH:
+            from ...haptics import bt
+
+            if self._bt_player is None or self._bt_player_ds is not self.hub.ds:
+                self._bt_player, self._bt_player_ds = bt.BtHapticsPlayer(self.hub.ds.write), self.hub.ds
+            self._bt_player.play(bt.to_blocks(left, right, src_rate=waveforms.SR))
+        else:
+            audio.play(left, right)
 
     def _finish(self) -> None:
         self._ramp = None
@@ -519,6 +543,7 @@ class HapticsPage(QWidget):
         self.dots.setVisible(False)
         rest = self._data.get("rest", [])
         if vibration_mg(rest) > REST_MAX_MG:  # held or moving: the motors can't be told apart from the hand
+            self._cue.end()  # held or moving: a retest, not a result
             for side in ("left", "right"):
                 self._set_result(side, "watch", f"{side.capitalize()} · retest", "")
             set_prose(self.detail, "")
@@ -535,6 +560,12 @@ class HapticsPage(QWidget):
             diags.append(cz.for_actuator(r))  # hardware or not (§53)
             self._set_result(side, r.verdict.value, f"{side.capitalize()} · " + RESULT_WORDS[r.verdict.value],
                              r.summary())
+            from ...health import issues
+
+            issues.report_result(self.hub, f"haptics:{side}", r.verdict.value,
+                                 f"{side.capitalize()} motor is weak" if r.verdict.value == "watch" else
+                                 f"{side.capitalize()} motor didn't buzz" if r.verdict.value == "bad" else
+                                 f"{side.capitalize()} motor buzzes clearly", r.summary(), "haptics_test")
             if r.verdict.value != "good":
                 reasons.append(_plain_actuator(r))
                 worst = "bad" if r.verdict.value == "bad" else worst if worst == "bad" else "watch"
@@ -546,6 +577,11 @@ class HapticsPage(QWidget):
             hd_ok = all(v > rest_mg * 2.2 for v in hd.values())
             numbers.append(f"HD {hd['left']:.0f} / {hd['right']:.0f} mg")
             self.hd_chip.set("HD haptics respond" if hd_ok else "HD haptics weak", "good" if hd_ok else "watch")
+            from ...health import issues
+
+            issues.report_result(self.hub, "haptics:hd", "good" if hd_ok else "watch",
+                                 "HD haptics respond" if hd_ok else "HD haptics weak",
+                                 f"HD {hd['left']:.0f} / {hd['right']:.0f} mg", "haptics_test")
         numbers.append(f"resting {vibration_mg(rest):.0f} mg")
         hw = any(d.cause is cz.Cause.HARDWARE for d in diags)
         plain = {"good": "Both sides buzz clearly.", "watch": "At least one side is weaker than it should be.",
@@ -553,6 +589,7 @@ class HapticsPage(QWidget):
         if hw:  # a measured hardware fault: say what to do about it, in one line
             plain = "It may be faulty or unplugged inside. It needs a repair or a replacement part."
         set_prose(self.detail, plain)
+        self._cue.done()
         self.detail.setToolTip("   ·   ".join(numbers))  # the raw readings, for those who want them (P2-13)
         self._say(why(reasons))  # why it isn't good, on the page (was tooltip only)
 

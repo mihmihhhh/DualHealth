@@ -195,6 +195,9 @@ class InternalCheckRunner(QObject):
                 store.close()
         except Exception:  # noqa: BLE001 - the check result still shows even if it can't be saved
             pass
+        from ..health import issues
+
+        issues.report_found(self.hub, issues.from_internal(report.to_dict()), "internal")  # known issues
 
     def _leftover(self) -> str:
         """If the run ended between the test nudge and its restore, say so: a dropped Bluetooth link leaves the

@@ -10,6 +10,7 @@ background tracking is switched off in Settings.
 from __future__ import annotations
 
 import signal
+import threading
 import time
 
 import hid
@@ -28,10 +29,15 @@ from ..protocol.constants import (
 )
 from ..protocol.feature import parse_mac
 from ..storage.history import HistoryStore
-from . import lease, settings
+from . import lease, power, session_end, settings
 
 IDLE_POLL_S = 3.0
 CHECK_S = 1.0  # how often to re-read the on/off setting and the app lease
+# Open but no usable report for this long = the half-working link (answers, sends nothing: §47, the app's NO_DATA),
+# a short-report-only Bluetooth link, or a handle that went quiet over sleep/resume. A DualSense streams without
+# pause while connected, so silence is never normal: close and reopen (§71). Reopening re-reads feature 0x05,
+# which is what switches a Bluetooth controller to the full report. No report = no recorder = nothing written.
+NO_DATA_S = 5.0
 
 
 class Tracker:
@@ -42,9 +48,23 @@ class Tracker:
         self.cid = "unknown"
         self.product_id = 0
         self._running = True
+        self._last_report = 0.0  # monotonic time of the last usable report (or of the open)
+        self.watchdog_reopens = 0
+        self._wake = threading.Event()  # cuts an idle sleep short when asked to stop
+        self._finished = threading.Event()  # set once the last minute is saved and the history closed
+        self._exit_handover = False
 
     def stop(self, *_a) -> None:
         self._running = False
+        self._wake.set()
+
+    def end_session(self, wait_s: float = 4.0) -> bool:
+        """Windows is logging off or shutting down (session_end.watch, another thread): stop, save the minute in
+        memory and close the battery run with handover semantics (whoever holds the controller next continues it),
+        and return only once that's written: Windows ends the process right after. True if saved in time."""
+        self._exit_handover = True
+        self.stop()
+        return self._finished.wait(wait_s)
 
     # ---------------------------------------------------------------------------------------- device
     def _open(self) -> bool:
@@ -57,6 +77,7 @@ class Tracker:
                 except OSError:
                     return False
                 self.dev = d
+                self._last_report = time.monotonic()  # the watchdog counts silence from the open
                 self.product_id = info["product_id"]
                 cid = self._identify(d, info)
                 if cid is None:  # never file history under a made-up id: it would split from the owner's record
@@ -115,11 +136,14 @@ class Tracker:
             except (OSError, ValueError):
                 self._close()  # unplugged / switched off: ends the battery run unless it comes back soon
                 return
-            if not r:
-                continue
-            off = 1 if r[0] == INPUT_USB else 2 if r[0] == INPUT_BT_FULL else None
+            off = (1 if r[0] == INPUT_USB else 2 if r[0] == INPUT_BT_FULL else None) if r else None
             if off is None or len(r) < off + 54:
+                if time.monotonic() - self._last_report > NO_DATA_S:
+                    self.watchdog_reopens += 1
+                    self._close()  # like an unplug: the battery run carries on if reports return within RESUME_S
+                    return
                 continue
+            self._last_report = time.monotonic()
             self._feed(r, off)
 
     def _feed(self, r, off: int, now: float | None = None) -> None:
@@ -141,14 +165,37 @@ class Tracker:
                 if lease.app_is_open():
                     self._close(handover=True)  # the app window has the controller and continues the record
                     check_at = 0.0
-                    time.sleep(IDLE_POLL_S)
+                    self._wake.wait(IDLE_POLL_S)
                     continue
             if self.dev is None and not self._open():
-                time.sleep(IDLE_POLL_S)  # no controller: sleep, poll rarely
+                self._wake.wait(IDLE_POLL_S)  # no controller: sleep, poll rarely (a stop wakes it)
                 continue
             self._drain(time.monotonic() + CHECK_S)
-        self._close()
-        self.store.close()
+        try:
+            self._close(handover=self._exit_handover)
+            self.store.close()
+        finally:
+            self._finished.set()
+
+
+LOG_KEEP = 200  # lines
+
+
+def note(text: str) -> None:
+    """One line in tracker.log beside the pidfile: why a tracker started, skipped or ended. It runs with no window,
+    so without this a tracker that quietly ended left no trace (owner's PC, §81). Never raises."""
+    import os
+    import time as _t
+
+    from . import control
+
+    try:
+        log = control.pidfile().with_name("tracker.log")
+        lines = log.read_text(encoding="utf-8").splitlines()[-(LOG_KEEP - 1):] if log.exists() else []
+        lines.append(f"{_t.strftime('%Y-%m-%d %H:%M:%S')} pid {os.getpid()}: {text}")
+        log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except Exception:  # noqa: BLE001 - a log must never stop the tracker
+        pass
 
 
 def claim_single_instance() -> bool:
@@ -158,7 +205,10 @@ def claim_single_instance() -> bool:
     from . import control
 
     pid = control.running_pid()
-    if pid and pid != os.getpid():
+    # From source on Windows, .venv\Scripts\python(w).exe is a small launcher that runs the real Python as a child
+    # with the same arguments: control.start() wrote the LAUNCHER's pid, which is this process's parent (§80)
+    if pid and pid not in (os.getpid(), os.getppid()):
+        note(f"not started: another tracker is running (pid {pid})")
         return False
     control.pidfile().write_text(str(os.getpid()))
     return True
@@ -171,6 +221,24 @@ def main(argv: list[str] | None = None) -> None:
     args = sys.argv[1:] if argv is None else argv
     if "--data-dir" in args:  # Windows Run entries can't carry environment variables
         os.environ["DSH_DATA_DIR"] = args[args.index("--data-dir") + 1]
-    if not settings.load()["background_tracking"] or not claim_single_instance():
+    if not settings.load()["background_tracking"]:
+        note("not started: background tracking is off")
         return
-    Tracker().run()
+    if not claim_single_instance():
+        return
+    note(f"started (parent {os.getppid()})")
+    try:
+        power.opt_out_of_throttling()  # Windows: no efficiency-mode throttling of the reads (no-op elsewhere)
+        tracker = Tracker()
+        watcher = session_end.watch(tracker.end_session)  # Windows log off / shut down: save first (no-op elsewhere)
+        try:
+            tracker.run()
+        finally:
+            if watcher is not None:
+                watcher.stop()
+    except BaseException as exc:
+        import traceback
+
+        note("stopped by an error: " + " | ".join(traceback.format_exception_only(exc)).strip())
+        raise
+    note("stopped normally")

@@ -36,7 +36,9 @@ def app_releases() -> None:
         pass
 
 
-def app_is_open() -> bool:
+def app_is_open(include_self: bool = False) -> bool:
+    """A live app window holds the controller. The tracker asks this; `include_self` is for the app asking about
+    itself (its own lock counts)."""
     try:
         parts = _lock().read_text().split()
         pid = int(parts[0])
@@ -44,7 +46,7 @@ def app_is_open() -> bool:
     except (OSError, ValueError, IndexError):
         return False
     if pid == os.getpid():
-        return False
+        return include_self
     started = _started(pid)
     if started is None:
         return False

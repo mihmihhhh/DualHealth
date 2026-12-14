@@ -174,6 +174,9 @@ def fit(page: QWidget) -> QScrollArea:
     return area
 
 
+SOUND_DEFAULTS_DELAY_MS = 15000  # Windows sets the controller's sound up 8–12 s after it connects (§80)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, simulate: str | None = None) -> None:
         super().__init__()
@@ -300,6 +303,8 @@ class MainWindow(QMainWindow):
             lambda on: None if on else self.notice.dismiss(acknowledge=False))
         self.hub.connected.connect(lambda _info: QTimer.singleShot(3000, self.notices.check))
 
+        history = self.pages[PAGES.index("History")]
+        history.issues_open.connect(lambda n: self.nav.set_badge("History", n))  # a small number, no badge shape
         self.hub.connected.connect(self._on_connected)
         self.hub.disconnected.connect(lambda r: (self.subtitle.setText("Not connected"), self._colour_status(False)))
         self.offline = OfflineVeil(stage, lambda: self.go("Help"), lambda: self.hub.other_pad)
@@ -345,6 +350,25 @@ class MainWindow(QMainWindow):
         self.gamepad.enabled = cfg.get("controller_nav", True)
         self.pages[PAGES.index("Settings")].pad.toggled.connect(lambda on: setattr(self.gamepad, "enabled", on))
         activity().changed.connect(self._on_activity)
+        from . import session_end
+
+        app = QApplication.instance()
+        self._session_filter = session_end.install(app, self.shutdown_once)  # Windows log off: close tidily first
+        self._quit_hooked = self.hook_quit(app)
+
+    def hook_quit(self, app, platform: str = sys.platform) -> bool:
+        """Windows: app.quit() skips closeEvent, so aboutToQuit runs the same tidy close (§71). Windows only, as the
+        owner decided: the Mac's quit path stays exactly as it was (§80)."""
+        if app is None or platform != "win32":
+            return False
+        app.aboutToQuit.connect(self._quitting)
+        return True
+
+    def _quitting(self) -> None:
+        try:
+            self.shutdown_once()
+        except RuntimeError:  # the window is already gone (shiboken)
+            pass
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
@@ -587,6 +611,22 @@ class MainWindow(QMainWindow):
         self._controller_name = registry.display_name(info.mac, "")
         if registry.needs_asking(info.mac) and (self.hub.simulate is None or os.environ.get("DSH_REGISTER") == "1"):
             QTimer.singleShot(400, self.ask_registration)
+        if sys.platform == "win32" and self.hub.simulate is None and info.transport_name == "USB":
+            QTimer.singleShot(SOUND_DEFAULTS_DELAY_MS, self.check_sound_defaults)
+
+    def check_sound_defaults(self, read=None) -> str:
+        """Windows: say once if Windows made the controller the PC's speaker or microphone (it does after a plug-in
+        on a new port, §81). Only read, never changed; said again only if what Windows chose changes."""
+        from ..diagnostics import windows_audio
+
+        roles = windows_audio.switched_to_controller(*(() if read is None else (read,)))
+        if tuple(roles) == getattr(self, "_sound_defaults_told", ()):
+            return ""
+        self._sound_defaults_told = tuple(roles)
+        text = windows_audio.switched_text(roles)
+        if text:
+            self.toast(text, 9.0)
+        return text
 
     def ask_registration(self, force: bool = False) -> None:
         """Show the sheet once the intro is over; never on top of another flow."""
@@ -704,8 +744,29 @@ class MainWindow(QMainWindow):
         theme.save_mode(mode)  # the settings write (fsync) after the visible change, not before it
 
     def closeEvent(self, event) -> None:  # noqa: N802
-        self.fader.enabled = False
-        self.fader.reset()  # no opacity effects left on the chrome while the window comes down (it crashed Qt)
+        self.shutdown_once()
+        super().closeEvent(event)
+
+    def shutdown_once(self) -> None:
+        """The app's tidy close, run once by whichever comes first: the window closing, app.quit() (aboutToQuit) or
+        Windows logging off (ui/session_end.py, before Windows ends the process)."""
+        if getattr(self, "_shut_down", False):
+            return
+        self._shut_down = True
+        fader = getattr(self, "fader", None)
+        if fader is not None:
+            fader.enabled = False
+            fader.reset()  # no opacity effects left on the chrome while the window comes down (it crashed Qt)
+        app = QApplication.instance()
+        if app is not None:
+            if getattr(self, "_session_filter", None) is not None:
+                app.removeNativeEventFilter(self._session_filter)
+            if getattr(self, "_quit_hooked", False):
+                self._quit_hooked = False
+                try:
+                    app.aboutToQuit.disconnect(self._quitting)
+                except (RuntimeError, TypeError):
+                    pass
         self.sound.shutdown()
         for page in self.pages:  # a test still running (tone, lights) puts the controller back first
             stop = getattr(page, "shutdown", None)
@@ -719,7 +780,6 @@ class MainWindow(QMainWindow):
             from ..monitor import lease
 
             lease.app_releases()  # background tracking (if on) takes over again
-        super().closeEvent(event)
 
 
 def parse_simulate(argv: list[str]) -> str | None:
@@ -760,6 +820,21 @@ def auto_scale_factor(app: QApplication) -> float:
     return 1.0 if ratio < 1.25 else 1.25 if ratio < 1.6 else 1.5 if ratio < 2.4 else 2.0
 
 
+def restart_with_scale(factor: float) -> None:
+    """Start this app again with QT_SCALE_FACTOR set, then leave. On Windows os.execv doesn't replace the process (it
+    starts a new one and returns to the shell at once) and splits arguments with spaces, such as C:\\Program Files:
+    there the new process is a child and this one waits and passes its exit code on (§70)."""
+    import os
+
+    os.environ["QT_SCALE_FACTOR"] = f"{factor:g}"
+    argv = [sys.executable, *sys.orig_argv[1:]]
+    if sys.platform == "win32":
+        import subprocess
+
+        sys.exit(subprocess.call(argv))
+    os.execv(sys.executable, argv)
+
+
 def main() -> None:
     import os
 
@@ -772,9 +847,11 @@ def main() -> None:
     if "QT_SCALE_FACTOR" not in os.environ and os.environ.get("DSH_NO_AUTOSCALE") != "1":
         factor = auto_scale_factor(app)
         if factor > 1.0:  # Qt reads the factor once at start: restart ourselves with it (no window shown yet)
-            os.environ["QT_SCALE_FACTOR"] = f"{factor:g}"
-            os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
+            restart_with_scale(factor)
     app.setApplicationName(APP_NAME)
+    from . import windows_icon
+
+    windows_icon.apply(app)  # Windows only: our icon on the window and taskbar, not Python's
     theme.apply(app)
     app.setFont(theme.ui_font(13, QFont.Weight.Normal))
     w = MainWindow(simulate=parse_simulate(sys.argv))

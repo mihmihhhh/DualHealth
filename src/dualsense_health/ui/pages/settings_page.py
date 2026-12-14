@@ -12,13 +12,16 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
+from ...diagnostics import light_cues
 from ...monitor import control, settings
 from ...storage.paths import data_dir
 from .. import theme
 from ..design import Pill, ask, eased, focus_ring, mix, note_focus, run
+from ..keys import key_text
 from .common import hint, label, prose_html
 
 ROW_PAD = 8  # px above and below a row: airy, but 12 rows still fit at 1280 × 820 (UX audit N-10)
+CUE_LEGEND = "White: get ready  ·  Blue: do it  ·  Red: stop, hands off  ·  Green: done"
 STATUS_CLEAR_MS = 6000  # a one-off message fades away on its own (brief rule 4)
 
 
@@ -123,6 +126,8 @@ class Switch(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if not self.isEnabled():
+            p.setOpacity(0.35)  # greyed out: it can't be used now (its tooltip says why)
         r = QRectF(0, (self.height() - 26) / 2, self.width(), 26).adjusted(1, 1, -1, -1)
         p.setPen(QPen(mix(theme.OUTLINE, theme.INK, self._pos), 1))
         fill = QColor(theme.INK)
@@ -170,6 +175,8 @@ class SettingRow(QWidget):
             lab.fit(col - self.beside)
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
+        if not self.switch.isEnabled():
+            return  # a greyed-out switch is not flipped by clicking its row either
         below = getattr(self, "_below", None)
         if below is not None and below.geometry().contains(e.position().toPoint()):
             return  # a slider click must not flip the switch
@@ -326,6 +333,8 @@ class SettingsPage(QWidget):
         self.motion = Switch(cfg["reduced_motion"])
         self.sounds = Switch(cfg["sounds"])
         self.music = Switch(cfg["music"])
+        self.cues = Switch(False)  # set from the setting and the controller in _update_cues
+        self.cues_row = SettingRow("Light cues", "Follow a test by the controller's own light.", self.cues)
         self.volume = VolumeControl(cfg.get("sound_volume", 0.5), cfg.get("music_volume", 0.5))
 
         left.addWidget(_heading("Tracking"))
@@ -335,8 +344,9 @@ class SettingsPage(QWidget):
         left.addWidget(_heading("This app"))
         left.addWidget(SettingRow("Intro", "The short opening titles and music when the app starts.", self.intro))
         left.addWidget(SettingRow("Use the controller here", "L1 / R1 change page, Options opens the page list, "
-                                  "D-pad moves, ✕ selects, ○ goes back. Works only in this window.", self.pad))
+                                  "D-pad moves, Cross selects, Circle goes back. Works only in this window.", self.pad))
         left.addWidget(SettingRow("Reduce motion", "Stops the moving background and idle animations.", self.motion))
+        left.addWidget(self.cues_row)  # an app preference; its columns stay level (a one-line explanation)
         left.addStretch(1)
 
         right.addWidget(_heading("Sound"))
@@ -365,12 +375,16 @@ class SettingsPage(QWidget):
         self.sounds.toggled.connect(self._on_sounds)
         self.intro.toggled.connect(lambda on: settings.save("intro", on))
         self.music.toggled.connect(self._on_music)
+        self.cues.toggled.connect(lambda on: settings.save(light_cues.SETTING, on))
+        hub.connected.connect(lambda _i: self._update_cues())
+        hub.disconnected.connect(lambda _r: self._update_cues())
         self.motion.toggled.connect(lambda on: (settings.save("reduced_motion", on), on_motion(on)))
-        self.hint = hint("Changes apply straight away.\nCtrl+M turns all sound off or on.")
+        self.hint = hint("Changes apply straight away.\n" + key_text("Ctrl+M turns all sound off or on."))
         self.actions = None
         self._note_gen = 0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._refresh)  # the tracker's CPU/memory line: only while this page is shown
+        self._update_cues()
         self._refresh()
 
     def resizeEvent(self, e) -> None:  # noqa: N802
@@ -381,6 +395,20 @@ class SettingsPage(QWidget):
     def _fit_rows(self, col: int) -> None:
         for row in self.rows:
             row.fit(col)
+
+    def _update_cues(self) -> None:
+        """The light-cues switch is usable only when the connected controller's lights were confirmed in Sound & light
+        (diagnostics/light_cues.available); otherwise it is greyed out and its tooltip says what to do first. The
+        saved choice is kept either way: it shows as off while locked and comes back when the lights are confirmed.
+        """
+        ok, why_not = light_cues.available(self.hub, "")  # "" = no particular test: the global switch
+        wanted = bool(settings.load().get(light_cues.SETTING, False))
+        self.cues.setEnabled(ok)
+        self.cues.set_on(wanted and ok)
+        tip = CUE_LEGEND if ok else why_not  # usable: the tooltip says what the colours mean; locked: what to do first
+        for w in (self.cues_row, self.cues):
+            w.setToolTip(tip)
+            w.setCursor(Qt.CursorShape.PointingHandCursor if ok else Qt.CursorShape.ArrowCursor)
 
     @staticmethod
     def _on_sounds(on: bool) -> None:
@@ -481,6 +509,7 @@ class SettingsPage(QWidget):
         super().showEvent(e)
         self._clear_note()
         self._update_controller_row()
+        self._update_cues()
         self._refresh()
         self._timer.start(2000)
 

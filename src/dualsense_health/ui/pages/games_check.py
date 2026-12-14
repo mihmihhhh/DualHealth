@@ -15,6 +15,7 @@ import threading
 from PySide6.QtCore import QObject, QProcess, QPropertyAnimation, Qt, QTimer, Signal
 from PySide6.QtWidgets import QFileDialog, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from ... import launch
 from ..design import EASE, Pill, fade_in
 from .common import VerdictDot, prose, prose_html
 
@@ -169,8 +170,9 @@ class GamesCheck(QWidget):
         set_help_prose(self.status, "Checking…")
         self.check_btn.setEnabled(False)
         p = QProcess(self)
-        p.setProgram(sys.executable)
-        p.setArguments(["-m", "dualsense_health.diagnostics.system_detect", "--live", str(LIVE_S)])
+        cmd = launch.child_command(launch.GAMES_CHECK, "--live", str(LIVE_S))  # `-m …` from source, a switch frozen
+        p.setProgram(cmd[0])
+        p.setArguments(cmd[1:])
         p.readyReadStandardOutput.connect(self._read)
         p.finished.connect(self._finished)
         self._proc = p

@@ -183,6 +183,10 @@ class ControllerHub(QObject):
         self.reader.start()
         self._last_new, self._no_data_said = time.monotonic(), False
         self._last_error = ""
+        if ds.transport is Transport.USB and self.simulate is None:
+            from ..haptics import audio as hd_audio
+
+            hd_audio.devices_changed()  # Windows renumbers the controller's sound devices on every connect (§80)
         self.connected.emit(self.info)
 
     def _say_other_pads(self) -> None:

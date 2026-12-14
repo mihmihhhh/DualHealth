@@ -11,6 +11,7 @@ from ...diagnostics.touchpad import COLS, ROWS, TouchCoverage, jitter_px
 from ...protocol.constants import TOUCHPAD_HEIGHT, TOUCHPAD_WIDTH
 from ...protocol.input_report import ControllerState
 from .. import theme
+from ..cue_flow import CueFlow
 from ..design import Chip, Pill, glow
 from ..hub import ControllerHub
 from .common import actions_bar, label, prose, set_prose, status_slot, verdict_badge
@@ -195,6 +196,7 @@ class SensorsPage(QWidget):
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self._finish)
         self._mode: str | None = None
+        self._cue = CueFlow(hub, "touch_motion")  # optional light-bar guidance (Settings ▸ Light cues)
         self.clear()
 
     def clear(self) -> None:
@@ -250,6 +252,10 @@ class SensorsPage(QWidget):
         super().showEvent(e)
         self.flash.clear_flash()
 
+    def hideEvent(self, e) -> None:  # noqa: N802
+        self._cue.end()  # leaving the page puts the light back
+        super().hideEvent(e)
+
     def _say(self, text: str, flash: bool = False) -> None:
         self.flash.say(text, flash)
 
@@ -264,6 +270,7 @@ class SensorsPage(QWidget):
 
     def _on_disconnected(self, _reason: str) -> None:
         """A disconnect mid-test must not turn into a result (or a "no finger" error)."""
+        self._cue.end()
         if self._mode is None:
             return
         self.timer.stop()
@@ -284,6 +291,8 @@ class SensorsPage(QWidget):
             self.motion_detail.setText("")
             self.motion_detail.setToolTip("")
         self._say("Hold one finger still on the pad." if mode == "jitter" else "Controller flat. Hands off.")
+        # steadiness: white, then blue while a finger is held; motion: white, then red (hands off)
+        self._cue.begin("ready", then="go" if mode == "jitter" else "stop")
         self.timer.start(seconds * 1000)
 
     def _finish(self) -> None:
@@ -293,15 +302,23 @@ class SensorsPage(QWidget):
         if mode == "jitter":
             pts = [(t.x, t.y) for s in samples for t in s.touch[:1] if t.active]
             if len(pts) < 50:
+                self._cue.end()
                 self._say("No finger found. Hold one finger still and try again.", flash=True)
                 return
             j = jitter_px(pts)
             verdict = "good" if j < 4 else "watch" if j < 10 else "bad"
             self._result(self.jitter_result, verdict, "Steadiness · " + RESULT_WORDS[verdict],
                          f"The finger wandered {j:.1f} px while held still.")  # the unit lives in the tooltip (P2-13)
+            self._cue.done()
+            from ...health import issues
+
+            issues.report_result(self.hub, "touch:steadiness", verdict,
+                                 "Touchpad reads a still finger steadily" if verdict == "good"
+                                 else "Touchpad reading wanders", f"{j:.1f} px while held still", "touch_motion_test")
             return
         cal = self.hub.info.calibration if self.hub.info else None
         if not cal or not samples:
+            self._cue.end()
             self._say("The controller didn't send motion data.", flash=True)
             return
         r = analyse_motion([cal.gyro_dps(s.gyro_raw) for s in samples], [cal.accel_g(s.accel_raw) for s in samples])
@@ -314,4 +331,14 @@ class SensorsPage(QWidget):
         else:
             plain = "The motion sensors drift while the controller is still. Gyro aiming may wander."
         set_prose(self.motion_detail, plain)
+        if r.moved:
+            self._cue.end()  # a moved controller is a retest: no green
+        else:
+            self._cue.done()
+        if not r.moved:  # a moved controller is a retest, not a finding
+            from ...health import issues
+
+            issues.report_result(self.hub, "motion:sensors", r.verdict.value,
+                                 "Motion sensors steady" if r.verdict.value == "good" else "Motion sensors drift",
+                                 r.summary(), "touch_motion_test")
         self.motion_detail.setToolTip(r.summary())  # gyro drift, noise and gravity in numbers, for those who ask

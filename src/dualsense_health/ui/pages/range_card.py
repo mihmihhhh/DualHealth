@@ -13,12 +13,13 @@ import time
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
 
-from ...device import DeviceError
+from ...device import DeviceError, bt_range_ok
 from ...diagnostics.sticks import SECTORS, analyse_circularity
 from ...protocol.constants import Transport
 from ...protocol.input_report import ControllerState
 from ...storage import calibration_log
 from .. import theme
+from ..cue_flow import CueFlow
 from ..design import Pill, ask, fade_out
 from ..hub import ControllerHub
 from .common import Card, clear_badge, verdict_badge
@@ -54,6 +55,11 @@ def worst_direction(sector_radius: tuple[float, ...]) -> str:
     names = ["right", "up-right", "up", "up-left", "left", "down-left", "down", "down-right"]
     i = min(range(len(sector_radius)), key=lambda k: sector_radius[k] or 9)
     return names[int(((i + 0.5) * 360 / SECTORS + 22.5) // 45) % 8]
+
+
+KEEP_NEEDS_CABLE = ("Keeping it permanently needs the USB cable (safer than saving over the air). This range stays "
+                    "until the controller restarts or turns off.")
+RECENTRE_SKIPPED = "The sticks didn't rest, so the centre wasn't re-tuned (Quick fine-tune can do it later)."
 
 
 class RangeCard(Card):
@@ -140,6 +146,11 @@ class RangeCard(Card):
         self._cancel_check = QTimer(self, interval=200)  # Cancel shows exactly while something can be cancelled
         self._cancel_check.timeout.connect(lambda: self.cancel_btn.setVisible(self.cancellable()))
         self._cancel_check.start()
+        # optional light-bar guidance (Settings ▸ Light cues): follows the stage on the same 200 ms beat
+        self._cue = CueFlow(hub, "calibration")
+        self._cue_timer = QTimer(self, interval=200)
+        self._cue_timer.timeout.connect(self._sync_cue)
+        self._cue_timer.start()
         # the controller's range calibration also moves the centre (seen on the owner's right stick, 2026-12-12),
         # so we re-centre automatically right after it
         self._fine = FineCentreRunner(hub)
@@ -175,7 +186,7 @@ class RangeCard(Card):
         if ds is None:
             self.step.setText("Connect the controller first.")
             return
-        if ds.transport is not Transport.USB:
+        if ds.transport is not Transport.USB and not bt_range_ok():
             self.step.setText("Range calibration needs the USB cable for now.")
             return
         try:
@@ -208,7 +219,11 @@ class RangeCard(Card):
                                f"{after.get('LX', 128):.0f}/{after.get('LY', 128):.0f}." if before else "")
         self._stage = "measure_after"
         self._reset_tracking()
-        self.step.setText("Now circle both sticks once more, to compare.")
+        if before:
+            self.step.setText("Now circle both sticks once more, to compare.")
+        else:  # the re-centre gave up and put its starting values back (§81): say so, then carry on
+            self._recentre_note = " " + RECENTRE_SKIPPED
+            self.step.setText(RECENTRE_SKIPPED + " Now circle both sticks once more, to compare.")
         self.timer.start(100)
 
     def busy(self) -> bool:
@@ -246,8 +261,23 @@ class RangeCard(Card):
         if self.isVisible() and not self.busy() and self.keep.isHidden() and not self._undoing:
             fade_out(self)
 
+    def _cue_phase(self) -> str | None:
+        """Blue while circling (before, during, after), hands off while it re-centres."""
+        if getattr(self, "_paused", False) or self._persisting or self._undoing or not self.isVisible():
+            return None
+        if self._stage == "recentre":
+            return "stop"
+        if self._stage in ("measure_before", "rotating", "measure_after"):
+            return "go"
+        return None
+
+    def _sync_cue(self) -> None:
+        phase = self._cue_phase()
+        self._cue.follow(phase, finished=self.isVisible() and (self._stage == "done" or not self.keep.isHidden()))
+
     def hideEvent(self, e) -> None:  # noqa: N802
         """Leaving the page pauses the flow (UX audit P1-1): circles made elsewhere don't count."""
+        self._cue.end()
         super().hideEvent(e)
         if not self.busy() or getattr(self, "_paused", False) or self._persisting:
             return
@@ -402,6 +432,9 @@ class RangeCard(Card):
         ds = self.hub.ds
         if ds is None:
             return
+        if ds.transport is not Transport.USB:  # said before the question, not after a "Keep permanently" click
+            self.step.setText(KEEP_NEEDS_CABLE)
+            return
         if not ask(self, "Keep this calibration permanently?",
                    "The centre and range are written into the controller's memory, so PS5, PC and Steam all use "
                    "them.\nLeave the USB cable in for a few seconds. The app then restarts the controller to check "
@@ -440,6 +473,12 @@ class RangeCard(Card):
                 calibration_log.update_last(self.hub.info.mac, verified_after_restart=ok, rest_after=data)
             except OSError:
                 pass
+        if ok:  # a kept, verified calibration resolves the range issues; new evidence after it reopens them
+            from ...health import issues
+
+            for side in ("left", "right"):
+                issues.report_pass(self.hub, f"stick:{side}:range", "calibration",
+                                   "Range recalibrated and kept (verified after a restart)")
 
     def _back_after_undo(self, _info) -> None:
         if not self._undoing:

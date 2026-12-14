@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import sqlite3
 import statistics
+import threading
 import time
 from collections import deque
 
@@ -33,6 +34,19 @@ FLUSH_S = 60.0
 MOTION_S = 0.02 - 1e-4  # motion checks: 50 a second (a hair early, so float rounding never skips a USB slot)
 SLOW_S = 0.1 - 1e-4  # sticks/triggers/battery: 10 a second
 TS_HZ = 3_000_000
+# Bluetooth's counter wraps at 16. A jump in the controller's clock worth 16+ reports is read as 16+ lost, but only
+# if it is long: at Windows' ~690 reports/s (vs the Mac's ~66) 16 reports are 23 ms, and the controller pausing for
+# that long without losing anything is common, so short jumps can't be told apart. On the owner's PC a fresh
+# Bluetooth link logged ~150,000 "lost" a minute out of ~37,000 received (§81). The Mac's 16 reports are ~240 ms:
+# unchanged there.
+UNWRAP_MIN_TS = TS_HZ // 10  # 100 ms of controller time
+TICK_MIN_TS = TS_HZ // 2000  # 0.5 ms: no real spacing is shorter; a smaller learnt spacing would inflate every jump
+# Reports can't go missing faster than time passes: over the session the controller's clock may not run ahead of the
+# computer's by more than this. A running total, not per step: a reader that fell behind gets a backlog in one burst
+# (the Mac's throttled tracker, §31), so ONE step's computer time says nothing; the totals still agree.
+AHEAD_SLACK_S = 0.1
+AHEAD_CREDIT_S = 1.0  # a long quiet spell on the computer's side can excuse at most this much controller time
+AHEAD_DECAY = 0.999  # per report: two clocks' tiny rate difference never piles up over hours
 CHATTER_S = 0.015
 IMPOSSIBLE_S = 0.005
 STILL_RANGE = 12  # gyro counts of change within 0.2 s; resting ≤ 4, holding ≥ 95 (measured)
@@ -43,6 +57,8 @@ STICK_OUT = 40  # displacement from 128 that counts as "the stick was pushed"
 REST_BAND = 20
 SPIKE_JUMP = 100
 SPIKE_RETURN = 10
+ISSUES_FIRST_S = 300  # the known-issues record is brought up to date 5 min after recording starts…
+ISSUES_EVERY_S = 3600  # …then hourly (health/issues.sync_history), on its own thread: reading never pauses
 MAX_TRIES = 5  # a write that fails this often (e.g. a bad row) is dropped so it can't block the rest
 ACC_PER_G = 8192
 IMPACT_HI = (0x70, 0x8F)  # accel high byte for |raw| ≥ 28672 ≈ 3.5 g: a cheap per-report test
@@ -103,6 +119,8 @@ class HealthRecorder:
                  now: float | None = None) -> None:
         now = now or time.time()
         self.store, self.cid, self.transport = store, cid, transport
+        self._issues_at = (now or time.time()) + ISSUES_FIRST_S
+        self._issues_thread: threading.Thread | None = None
         store.touch_controller(cid, product_id, now)
         self.session = store.begin_session(cid, source, transport, now)
         self.battery = BatteryTracker(store, cid, transport, now)
@@ -132,6 +150,8 @@ class HealthRecorder:
         self._fell_at = -1e9
         self._next_motion = self._next_slow = 0.0
         self._bt_tick = 0.0  # usual controller-clock spacing between Bluetooth reports (learnt)
+        self._wall = 0.0  # the computer's time at the previous report
+        self._ahead = 0.0  # how far the controller's clock has run ahead of the computer's, in seconds (decaying)
         self._motion_n = self._slow_n = 0
         self._backlog: list[tuple] = []  # writes that failed (database busy/locked, disk full): retried later
         self.write_errors = 0
@@ -146,13 +166,15 @@ class HealthRecorder:
             seq, mask = r[off + 6], 0xFF
         ts = r[off + 27] | r[off + 28] << 8 | r[off + 29] << 16 | r[off + 30] << 24
         dt = (ts - self._ts) & 0xFFFFFFFF if self._ts is not None else 0
+        wall = now if now is not None else time.monotonic()
         if self._seq is not None:
             gap = (seq - self._seq) & mask
             if mask == 0x0F:
-                gap = self._bt_unwrap(gap, dt)
+                gap = self._bt_step(gap, dt, wall - self._wall)
             if gap > 1:
                 m.dropped += gap - 1
         self._seq = seq
+        self._wall = wall
         if self._ts is not None:
             self.t += dt / TS_HZ if dt < 5 * TS_HZ else 0.004  # a huge jump = reconnect; don't invent time
         self._ts = ts
@@ -193,15 +215,32 @@ class HealthRecorder:
             self._slow_n = n
             self._slow(r, off, t, now if now is not None else time.time())
 
-    def _bt_unwrap(self, gap: int, dt: int) -> int:
+    def _bt_step(self, gap: int, dt: int, wall_s: float) -> int:
+        """One Bluetooth step: unwrap the counter only if the running clock totals agree (AHEAD_SLACK_S)."""
+        if dt >= 5 * TS_HZ:  # a reconnect: start the totals afresh
+            self._ahead = 0.0
+            return self._bt_unwrap(gap, dt)
+        base = self._ahead * AHEAD_DECAY - wall_s
+        believed = base + dt / TS_HZ
+        trust = believed <= AHEAD_SLACK_S
+        out = self._bt_unwrap(gap, dt, trust)
+        # a jump we didn't believe counts as one ordinary step, so it can't keep blocking real losses later
+        step = dt / TS_HZ if trust or out != gap or self._bt_tick <= 0 or dt / self._bt_tick <= 15.5 else \
+            self._bt_tick / TS_HZ
+        self._ahead = max(base + step, -AHEAD_CREDIT_S)
+        return out
+
+    def _bt_unwrap(self, gap: int, dt: int, trust: bool = True) -> int:
         """The Bluetooth counter only counts to 16, so losing 16 reports in a row looked like losing none. The
         controller's clock says how much time really passed: with the usual spacing between reports learnt from
         clean steps, a jump worth 16+ reports is unwrapped (gap + 16k). Unknown spacing, or a reconnect-sized jump
         (over 5 s): trust the counter."""
         tick = self._bt_tick
-        if gap == 1 and 0 < dt < TS_HZ // 10:
+        if gap == 1 and TICK_MIN_TS <= dt < TS_HZ // 10:
             self._bt_tick = dt if tick == 0.0 else tick + (dt - tick) / 32  # slow average: one late report can't skew
-        elif tick > 0 and dt < 5 * TS_HZ:
+        elif tick > 0 and UNWRAP_MIN_TS <= dt < 5 * TS_HZ and trust:
+            # …and only when the computer's clock agrees that much time passed (_bt_step): a controller clock that
+            # jumps about, as on a fresh link, can't invent losses
             est = dt / tick
             if est > 15.5:
                 gap += 16 * round((est - gap) / 16)
@@ -371,10 +410,36 @@ class HealthRecorder:
         if self.m.reports:
             self._write(self.store.add_minute, self.cid, self.session, now, self.m.as_dict(self.transport))
         self.m = _Minute()
+        if now >= self._issues_at:
+            self._issues_at = now + ISSUES_EVERY_S
+            self.sync_issues(now)
         try:
             self.battery.heartbeat(now)
         except sqlite3.Error:
             self.write_errors += 1
+
+    def sync_issues(self, now: float | None = None) -> threading.Thread | None:
+        """Bring this controller's known issues in line with History's verdicts, on a thread of its own (the
+        analysis reads up to 30 days: never on the thread that reads the controller). Never raises."""
+        if self._issues_thread is not None and self._issues_thread.is_alive():
+            return None  # the last one is still running
+
+        def run() -> None:
+            from . import issues
+
+            try:
+                issues.sync_history(self.store, self.cid, now)
+            except Exception:  # noqa: BLE001 - a health log must never stop the recording
+                pass
+            finally:
+                try:
+                    self.store.close()  # this thread's own connection
+                except Exception:  # noqa: BLE001
+                    pass
+
+        self._issues_thread = threading.Thread(target=run, name="issues-sync", daemon=True)
+        self._issues_thread.start()
+        return self._issues_thread
 
     def close(self, handover: bool = False, now: float | None = None) -> None:
         now = now or time.time()

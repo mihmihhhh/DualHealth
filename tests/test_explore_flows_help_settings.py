@@ -209,4 +209,5 @@ def test_the_two_columns_end_at_about_the_same_height(driver):
             continue
         bottoms.append(max(lay.itemAt(k).widget().mapTo(page.wrap, lay.itemAt(k).widget().rect().bottomLeft()).y()
                            for k in range(lay.count()) if lay.itemAt(k).widget() is not None))
-    assert len(bottoms) == 2 and abs(bottoms[0] - bottoms[1]) <= 30, bottoms
+    # 60, not 30: the Light cues row joined the left column, which cannot be evened out row by row
+    assert len(bottoms) == 2 and abs(bottoms[0] - bottoms[1]) <= 60, bottoms
