@@ -27,7 +27,7 @@ from .protocol.constants import (
 from .protocol.crc import report_crc
 from .protocol.feature import FirmwareInfo, MotionCalibration, parse_calibration, parse_firmware, parse_mac
 from .protocol.input_report import ControllerState, ReportError, parse_input_report
-from .protocol.output_report import PATH_HEADPHONES, OutputState, build_output_report
+from .protocol.output_report import PATH_HEADPHONES, OutputState, build_output_report, plan_reports
 
 HIDAPI_BUS_USB = 1
 HIDAPI_BUS_BLUETOOTH = 2
@@ -330,18 +330,8 @@ class DualSense:
     def send(self, state: OutputState) -> None:
         """Apply a full output state (trigger effects, rumble, LEDs)."""
         was_rumbling = bool(self.output.rumble_left or self.output.rumble_right)
-        if state.include_rumble is None and was_rumbling and not (state.rumble_left or state.rumble_right):
-            state = state.with_(include_rumble=True)  # send motors 0 once so the rumble actually stops
-        state = state.with_(vibration_v2=self._vibration_v2)
-        reports = [state]
-        if state.lightbar is not None and not getattr(self, "_lightbar_claimed", False):
-            # first colour on this connection: take the lightbar over from the firmware once, in its own report
-            # (Sony's dualsense_reset_leds), then the colour. Sent with every colour, the setup kept the strips dark.
-            reports.insert(0, state.with_(lightbar=None, lightbar_setup=True, include_rumble=False))
-            self._lightbar_claimed = True
-        if state.include_rumble and not (state.rumble_left or state.rumble_right):
-            # the stop report claims the motors (HAPTICS_SELECT); release them so HD haptics work again
-            reports.append(state.with_(include_rumble=False))
+        reports, self._lightbar_claimed, state = plan_reports(
+            state, was_rumbling, getattr(self, "_lightbar_claimed", False), self._vibration_v2)
         for st in reports:
             report = build_output_report(st, self.transport, self._out_seq)
             self._out_seq = (self._out_seq + 1) & 0x0F

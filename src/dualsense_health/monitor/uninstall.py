@@ -32,7 +32,7 @@ def run(remove_data: bool = False) -> tuple[int, list[str]]:
         pass
     try:
         was = control.running_pid()
-        control.stop()  # also clears the setting and the login entry
+        control.stop(everything=True)  # also clears the setting, the translator and the login entry
         done.append(tr("Stopped background tracking.") if was else tr("Background tracking was not running."))
     except Exception as exc:  # noqa: BLE001
         done.append(tr("Could not stop background tracking ({reason}).", reason=type(exc).__name__))
