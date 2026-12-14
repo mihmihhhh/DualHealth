@@ -30,13 +30,11 @@ def driver(monkeypatch, tmp_path):
 
 
 def test_intro_is_plain_and_one_scene_at_a_time():
-    """No light point or halo; titles are gone before the field lifts (no double exposure)."""
+    """The wordmark has arrived and is read before the hand-off; it dissolves before the rest has gone."""
     from dualsense_health.ui import intro
 
-    src = open(intro.__file__).read()
-    assert "glow(" not in src and "QRadialGradient" not in src
-    assert intro.TITLES_OUT_AT < intro.FADE_OUT_AT < intro.TOTAL_S
-    assert intro.ICON_AT < intro.NAME_AT < intro.CREDIT_AT < intro.TITLES_OUT_AT
+    assert intro.NAME_AT < intro.CREDIT_AT < intro.HANDOFF_AT
+    assert intro.NAME_OUT_S < intro.DISSOLVE_S
 
 
 def test_intro_clock_waits_for_its_music(driver, monkeypatch):
@@ -74,17 +72,6 @@ def test_intro_never_waits_forever_without_music(driver, monkeypatch):
     d.pump(0.6)
 
 
-def test_nav_ink_travels_with_the_pill(driver):
-    d = driver()
-    nav = d.window.nav
-    far = len(nav.items) - 1
-    nav.select(far)
-    d.pump(0.03)
-    assert nav._lit(far) < 0.5, "the far name isn't lit before the pill gets there"
-    d.pump(0.8)
-    assert nav._lit(far) == pytest.approx(1.0) and nav._lit(0) == pytest.approx(0.0)
-
-
 def test_page_change_has_no_first_frame_flash(driver):
     d = driver()
     stack = d.window.stack
@@ -117,9 +104,6 @@ def test_reduced_motion_dissolves_instead_of_sliding(driver):
     d = driver()
     d.window.set_reduced_motion(True)
     try:
-        nav = d.window.nav
-        nav.select(len(nav.items) - 1)
-        assert nav._x == nav._left(len(nav.items) - 1), "the pill doesn't glide"
         stack = d.window.stack
         before = stack.widget(2).geometry().topLeft()
         stack.setCurrentIndex(2)

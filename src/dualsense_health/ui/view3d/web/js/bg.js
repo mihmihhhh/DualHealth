@@ -1,5 +1,5 @@
-// The page's own background: the app's stage colour and its slow wave lines (the PS3 menu's ribbon), centred behind the
-// controller. The same ribbon as every other page (ui/waves.py, ui/ambient.py draw it there in Qt).
+// The page's own background: the app's stage colour and its slow wave lines (the PS3 menu's ribbon), centred in the window
+// behind the controller. The same ribbon as every other page (ui/waves.py, ui/ambient.py draw it there in Qt).
 //
 // Why here and not behind the view: the 3D view sits UNDER the app's UI (so the menus, the opening titles and the glass
 // are drawn over the controller), and in that stacking order the layer under a web view is an opaque base, not the app's
@@ -13,17 +13,22 @@
 // while nobody is there (the app says "engaged": a presented web frame costs ~0.65 % of a core per frame per second), and
 // with reduced motion (one still frame).
 const SPEED = 9; // px per second of the first layer (the second runs a little slower, the other way) = ui/waves.py
-const BAND = 0.56; // height of the wave band as a fraction of the window (centred on the controller)
+const BAND = 0.56; // height of the wave band as a fraction of the window
+const CENTRE = 0.5; // where its middle sits, as a fraction of the window's height: the same on every page (ui/waves.py)
 const INK = { dark: [243, 244, 246], light: [11, 11, 12] }; // theme.TEXT
 const BG = { dark: "#000000", light: "#ffffff" }; // theme.BG
 const LINES = 9;
 // layer = which lines it holds, its period as a fraction of the window width, speed multiplier (sign = direction)
 const LAYERS = [{ lines: [0, 2, 4, 6, 8], per: 0.5, speed: 1.0 }, { lines: [1, 3, 5, 7], per: 0.37, speed: -0.62 }];
 
-export function initBackground({ theme, offsetS = 0, reduced = () => false, paused = () => false }) {
+export function initBackground({ theme, offsetS = 0, epochS = 0, reduced = () => false, paused = () => false }) {
   const host = document.getElementById("bg");
-  const t0 = performance.now() - offsetS * 1000; // the app's clock: t = 0 at app start
-  let mode = theme(), w = 0, h = 0, centre = 0.5, shown = false, running = false, engaged = true;
+  // The app's wave clock (t = 0 at app start). The app passes the wall-clock moment of t = 0 (epochS) so the phase is
+  // right whenever this page finishes loading (the opening titles draw the same lines in Qt and hand over to these ones
+  // at the same phase); without it, offsetS = the app's clock when the page was created.
+  const t0 = performance.now() - offsetS * 1000;
+  const clockMs = () => (epochS > 0 ? Date.now() - epochS * 1000 : performance.now() - t0);
+  let mode = theme(), w = 0, h = 0, centre = CENTRE, shown = false, running = false, engaged = true;
   const layers = LAYERS.map((spec) => {
     const canvas = document.createElement("canvas");
     canvas.className = "bgl";
@@ -67,7 +72,7 @@ export function initBackground({ theme, offsetS = 0, reduced = () => false, paus
       if (typeof L.canvas.animate !== "function") continue;
       L.anim = L.canvas.animate([{ transform: `translate3d(${a}px,0,0)` }, { transform: `translate3d(${b}px,0,0)` }],
                                 { duration: dur, iterations: Infinity, easing: "linear" });
-      L.anim.currentTime = reduced() ? 40000 % dur : (performance.now() - t0) % dur;
+      L.anim.currentTime = reduced() ? 40000 % dur : clockMs() % dur;
       L.anim.pause();
     }
     sync();
@@ -90,8 +95,12 @@ export function initBackground({ theme, offsetS = 0, reduced = () => false, paus
       document.documentElement.style.setProperty("--bg", BG[m]);
       if (m !== mode) { mode = m; running = false; draw(); }
     },
-    setCentre(cy) { centre = Math.max(0.2, Math.min(0.8, cy)); layout(); },
-    fadeIn() { shown = true; host.classList.add("on"); sync(); },
+    setCentre(cy) { centre = Math.max(0.2, Math.min(0.8, cy)); layout(); }, // (unused: the ribbon is centred in the window on every page)
+    fadeIn(seconds) { // the lines appear (the opening titles hand over to them: `seconds` = how long the fade takes)
+      if (seconds !== undefined) host.style.setProperty("--bgfade", Math.max(0.01, seconds) + "s"); // (a hand-off: at once)
+      for (const L of layers) if (L.anim && !running && !reduced()) L.anim.currentTime = clockMs() % L.anim.effect.getTiming().duration;
+      shown = true; host.classList.add("on"); sync(); // (re-phased to the app's clock just before it first plays)
+    },
     setEngaged(on) { engaged = !!on; sync(); }, // the app: someone is there / nobody for a while
     pause() { sync(); }, resume() { sync(); }, // while the camera moves: every frame is the controller's
     redraw() { running = false; draw(); },

@@ -128,3 +128,41 @@ BASELINE Sticks (BENCH_PAGE=Sticks; testing page, Qt ambient waves at a 60 fps t
   4.7-7.3 % dark (baseline ~8 %); with waves still engaged (90 s policy) dark ~25 %, light ~17-24 % (as r4b's 28-37 %).
 - Tests: tests/test_intro.py (new, 8) + test_overview_hero + test_brand_intro_register + test_background + test_waves_light: 58 passed; ruff src tests = the 2 old E501 in test_view3d_state.py.
 - Output: <local media folder>/dualsense-round4-web/intro-{dark,light}-sheet.jpg, intro-{sweep,wordmark,handoff-fade,handoff-controller}.png, intro-dark.mp4.
+
+# ROUND 5 (worker r5, 2026-12-14) - the intro redone (calm, thin, seamless hand-off) + the ribbon centred on every page
+Owner's verdict on r4c: "pretty bad" (thick glowing bundles on a navy gradient, busy flares, a fast sweep, a hard-ish exit).
+## Reference measured (docs/notes-incoming/2026-12-14-intro-reference.md; clip + scratch deleted)
+- Black 0-2.7 s; light rises as an S curve: 10 % 3.1 s, 50 % 4.4 s, 90 % 6.0 s, peak 6.7 s (10 -> 90 % = 2.9 s); exit dim peak -> menu level in ~1.4 s.
+- Wave travel < 1 px/s at 854 px wide (phase correlation 0 px over 1 s): the ribbons are effectively still, only the light changes. No flares/glints.
+## ui/intro.py rewritten
+- 0 s the app's own background (nothing), 0.3-3.0 s the app's thin lines come up (smoothstep), 0.6-3.0 s one faint flat pool of light behind them, 1.3-3.1 s "DualHealth" fades in
+  (soft scrim), 2.9 s credit. NO flares, glints, ribbons of light, bundles, glow strokes, sweep. 30 fps timer (everything is a >= 1 s opacity curve or a 9 px/s drift).
+- Lines = the SAME WaveRenderer as every page, from the stage's own wave clock (AmbientStage._t0): same speed (9 px/s), same phase, same place (waves.CENTRE), only gain 2.6 dark / 2.2 light.
+- 2.6 s preload; from 4.2 s the hand-off waits until the 3D page is up (IntroOverlay.set_ready_check <- ControllerHero.handoff_ready; never more than 7.5 s).
+## The hand-off (why it is seamless)
+- Phase: Python passes the wall-clock moment of the ribbon's t = 0 (`wt0`, view3d/widget.py wave_epoch) and bg.js reads Date.now() against it, re-phasing just before its animation first plays
+  (fadeIn) - so a page that loads late still draws the identical phase (before, it lost the load time: a jump of up to ~20 px).
+- The page's lines are switched on at once (`lines` command, --bgfade 0.01 s), hidden under the intro's cover; when the page says its transition began (`linesStart` event ->
+  ControllerHero.wavesStarted -> IntroOverlay.begin_dissolve, +0.15 s) the plain cover lifts (0.4 s, it is the app's own colour), the intro's glow and brighter lines ease away (1.6 s S curve)
+  and the wordmark dissolves (1.1 s). The titles' lines are drawn at strength (gain - page) * (1 - dissolve) + page * cover, so intro + page add up to a total that only ever FALLS from gain to the
+  page's own (test_intro: monotone; filmed: line energy 125 -> 36 smooth, no dip; light 130 -> 47). `page` = filmed brightness of bg.js's copy next to Qt's (0.75 dark, 0.80 light).
+- Then (dissolve - 0.1 s) `revealing` -> the controller enters ALONE (the 2.0 s entrance, unchanged), then the UI staggers in. Never a cross-fade through a gradient.
+- Position/speed continuity filmed: phase correlation of consecutive 0.2 s frames across the hand-off stays at the two layers' own shifts (-1 / +2 px per 0.2 s), no outlier, 0 px vertical.
+- Skip (key/click/○) fades the lot in 0.35 s and hands over at once (page lines + controller); AWAY still ends it; reduced motion / Settings toggle / music hook unchanged.
+- AmbientStage.cover(): the stage's own waves are not repainted at 60 fps underneath the opaque intro (it cost ~11 % of a core for nothing); they resume on the same clock at the hand-off.
+## Waves centred on EVERY page
+- Found: the Qt pages (incl. History, measured centre 0.52 at 1100x700 / 1280x820 / 1600x1000, scrolled or not) sit at the window's centre, but the Overview's web ribbon FOLLOWED THE CONTROLLER's
+  frame (setCentre(cy): 0.45 at 1280x820, 0.42 at 1100x700) - so against the Overview every other page looked low. Now one constant waves.CENTRE = 0.5 (= bg.js CENTRE, the window's middle, never the
+  scroll content's) used by ambient.py, intro.py and bg.js; main.js no longer calls setCentre. Test: tests/test_waves_light.py::test_the_ribbon_is_centred_in_the_window_on_every_page (all 10 pages x 3 sizes
+  + a scrolled History). To bring the Overview back to the controller's centre, call bg.setCentre(FRAME.tgt.cy) again in main.js "frame" (but then the intro hand-off would jump 4-8 % of the height).
+- Real-window screenshots: <local media folder>/dualsense-round5/history-{dark,light}.png.
+## Cost (this Mac was loaded by another worker's test run + Jump Desktop, load avg ~4: numbers are noisy, quiet-run values first)
+- Intro 0-2 s: 15-18 % of a core (quiet) / 27-35 % (loaded); 2.6-3.6 s the unchanged 3D preload (~110-150 % of the tree for ~1 s); hold + dissolve 27-40 %; entrance ~32 %.
+- Settled idle after the waves hold (DSH_WAVE_ENGAGE_S short): 5-7 % (baseline 5-8 %); while the 90 s policy keeps the waves moving: ~17-25 % (r4b: 28-37 %).
+- Per frame the intro paints in 0.3-1.6 ms offscreen (blits of cached pixmaps); the rest is the presented-frame cost class.
+## Tests
+- tests/test_intro.py rewritten (12): timeline, lines = app clock/place, monotone brightness, hand-off waits for the page / dissolves / never hangs, skip, first frame = app background, cached art, frame cost.
+- test_waves_light (CENTRE == bg.js, centred everywhere), test_overview_hero (waves no longer follow the controller), test_motion::test_intro_is_plain... updated.
+- Not mine, already failing before: tests/test_motion.py::test_nav_ink_travels_with_the_pill + ::test_reduced_motion_dissolves_instead_of_sliding (PageMenu has no `_x`).
+- tools/intro_capture.py now also logs handoff/revealing times; DSH_CAP_NO_ENTRANCE=1 films the lines without the controller.
+- Output: <local media folder>/dualsense-round5/{intro-dark.mp4,intro-light.mp4,intro-dark-sheet.jpg,history-dark.png,history-light.png}

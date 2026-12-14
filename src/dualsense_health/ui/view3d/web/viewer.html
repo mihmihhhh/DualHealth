@@ -25,7 +25,7 @@
   html { background: var(--bg, #000); }
   /* the wave lines: two pre-drawn layers, centred behind the controller; js/bg.js slides them with compositor animations */
   #bg { position: fixed; left: 0; top: 0; width: 100%; overflow: hidden; pointer-events: none; opacity: 0;
-        transition: opacity 2.2s ease; }
+        transition: opacity var(--bgfade, 2.2s) ease; }
   #bg.on { opacity: 1; }
   #bg .bgl { position: absolute; left: 0; top: 0; will-change: transform; }
   /* leaving the Overview: the controller fades away first (main.js "away"), then the app hides the view */

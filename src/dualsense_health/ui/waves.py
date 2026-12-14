@@ -12,7 +12,8 @@ from __future__ import annotations
 import math
 
 SPEED = 9.0  # px per second of the first layer (= bg.js SPEED); the others scale it
-BAND = 0.56  # height of the band as a fraction of the window (= bg.js BAND), centred on the content
+BAND = 0.56  # height of the band as a fraction of the window (= bg.js BAND)
+CENTRE = 0.5  # where its middle sits, as a fraction of the WINDOW's height (= bg.js CENTRE): the same on every page
 LINES = 9
 # (line indices, period as a fraction of the window width, speed multiplier: sign = direction)
 LAYERS = (((0, 2, 4, 6, 8), 0.5, 1.0), ((1, 3, 5, 7), 0.37, -0.62))

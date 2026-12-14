@@ -47,7 +47,7 @@ const S = {
 };
 
 // the page's own background + wave lines (js/bg.js); the app passes where its own clock is (t0) so the lines line up
-const bg = initBackground({ theme: () => S.theme, offsetS: +(Q.get("t0") || 0), reduced: () => S.reducedMotion,
+const bg = initBackground({ theme: () => S.theme, offsetS: +(Q.get("t0") || 0), epochS: +(Q.get("wt0") || 0), reduced: () => S.reducedMotion,
                             paused: () => S.paused || S.camMoving });
 bg.setTheme(S.theme);
 if (Q.get("reveal") !== "1") bg.fadeIn(); // opening: the lines come in with the controller ("reveal")
@@ -756,6 +756,11 @@ function command(cmd, a = {}) {
                                                      bubbles: true, cancelable: true }));
       return true;
     // leaving / entering the Overview: the controller fades (CSS), the app hides the view once it has
+    case "lines": { // the opening titles hand their lines over to these (ui/intro.py); "linesStart" = the fade really began
+      document.getElementById("bg").addEventListener("transitionstart", () => emit("linesStart", {}), { once: true });
+      bg.fadeIn(a.seconds === undefined ? undefined : +a.seconds);
+      return true;
+    }
     case "waves": bg.setEngaged(a.on); return true; // someone is there / nobody for a while (ui/ambient.py)
     case "away": {
       document.documentElement.style.setProperty("--reveal", S.reducedMotion ? "0s" : `${+a.seconds || 0.35}s`);
@@ -770,7 +775,7 @@ function command(cmd, a = {}) {
       else Object.assign(FRAME.tgt, { cx: (a.x + a.w / 2) / W, cy: (a.y + a.h / 2) / H, w: a.w / W, h: a.h / H,
                                       fill: a.fill ?? 0.8, maxH: 0 });
       if (a.instant || S.reducedMotion) { Object.assign(FRAME.cur, FRAME.tgt); applyFrame(); }
-      bg.setCentre(FRAME.tgt.cy); // the wave lines sit centred behind the controller
+      // (the wave lines do NOT follow the controller: they sit at the window's centre on every page, ui/waves.CENTRE)
       invalidate();
       return true;
     }

@@ -1,7 +1,8 @@
-"""The opening titles (ui/intro.py): a calm sequence of our own: gradient, ribbons of light, glints, the wordmark.
+"""The opening titles (ui/intro.py): thin app lines out of the dark, the wordmark, then a hand-off INTO the app.
 
-Checks the timeline (order, length), that the ribbon IS the app's wave ribbon and slows to its pace, that every heavy
-thing is drawn once (the per-frame work is blits), and that it paints in both themes.
+Checks the timeline (order, length), that the lines ARE the app's own (same renderer, same clock, same place), that the
+hand-off is seamless (brightness only ever falls, the cover is the app's own
+background), the skip, and that every heavy thing is drawn once (the per-frame work is blits).
 """
 
 from __future__ import annotations
@@ -12,10 +13,10 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtGui import QImage  # noqa: E402
+from PySide6.QtGui import QColor, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from dualsense_health.ui import intro, theme, waves  # noqa: E402
+from dualsense_health.ui import ambient, intro, theme, waves  # noqa: E402
 from dualsense_health.ui.ambient import WaveRenderer  # noqa: E402
 
 
@@ -26,78 +27,169 @@ def app():
     theme.apply(a, "dark")
 
 
+def _overlay(w=640, h=400):
+    host = QWidget()
+    host.resize(w, h)
+    o = intro.IntroOverlay(host)
+    o._host = host  # keep it alive
+    return o
+
+
 def test_timeline_order_and_length():
-    assert 4.0 <= intro.TOTAL_S <= 6.0, "about 4-6 s"
-    assert intro.NAME_AT < intro.CREDIT_AT < intro.PRELOAD_AT < intro.TITLES_OUT_AT < intro.FADE_OUT_AT < intro.TOTAL_S
-    assert all(intro.NAME_AT < g[0] < intro.TITLES_OUT_AT for g in intro.GLINTS), "glints play while the name is up"
-    assert intro.NAME_AT + intro.NAME_S < intro.TITLES_OUT_AT
+    assert intro.LINES_AT < intro.NAME_AT < intro.CREDIT_AT < intro.HANDOFF_AT < intro.HANDOFF_MAX
+    assert intro.PRELOAD_AT < intro.HANDOFF_AT, "the 3D page is made before the hand-off needs it"
+    assert intro.NAME_AT + intro.NAME_S < intro.HANDOFF_AT, "the wordmark has arrived before it dissolves"
+    assert 4.0 <= intro.HANDOFF_AT + intro.DISSOLVE_S <= 7.0, "about 4-7 s in all"
+    assert intro.NAME_OUT_S < intro.DISSOLVE_S, "the wordmark leaves first"
+    assert intro.FPS <= 60 and intro.DISSOLVE_S >= 1.2, "calm: a reference-like dissolve (~1.4 s), not a cut"
 
 
-def test_ribbon_slows_to_the_apps_pace():
-    """The ribbon sweeps fast at first and ends at close to the app's speed, so it flows into the background waves."""
-    dt = 1e-3
-    rates = [(intro.sweep_time(t + dt) - intro.sweep_time(t)) / dt for t in (0.0, 1.0, 2.0, 4.0, 5.6)]
-    assert rates[0] == pytest.approx(intro.SWEEP, rel=0.01)
-    assert all(a > b for a, b in zip(rates, rates[1:], strict=False)), "only ever slows down"
-    assert 1.0 < rates[-1] < 2.0
-    assert intro.sweep_time(0.0) == 0.0
-
-
-def test_the_lines_are_the_apps_own():
-    """The titles draw the same ribbon: same layers, brighter, through the app's own renderer."""
+def test_nothing_sweeps_the_lines_are_the_apps_own(app):
+    """No fast sweep any more: the intro's clock IS the app's wave clock, drawn by the app's own renderer."""
+    assert not hasattr(intro, "sweep_time") and not hasattr(intro, "FLARES") and not hasattr(intro, "GLINTS")
     assert WaveRenderer(gain=3.0).gain == 3.0 and WaveRenderer().gain == 1.0
-    assert len(intro.FLARES) >= 3 and all(f[1] < len(waves.LAYERS) for f in intro.FLARES)
+    host = QWidget()
+    host.resize(300, 200)
+    host._t0 = time.monotonic() - 12.5  # the stage's wave clock
+    o = intro.IntroOverlay(host)
+    assert o.wave_time() == pytest.approx(12.5, abs=0.2), "the lines' phase = the app's clock, not the intro's"
+    o.deleteLater()
+
+
+def test_the_lines_sit_where_every_pages_waves_sit(app):
+    """Same band, same place: the intro's band top equals the stage's (and bg.js's) for any window size."""
+    theme.apply(app, "dark")
+    for w, h in ((640, 400), (1280, 820), (1100, 700)):
+        art = intro._Art(w, h, 1.0)
+        stage = ambient.AmbientStage()
+        stage.resize(w, h)
+        assert art.band_top == stage._band().top() + ambient.TILT_PX
+        assert art.bh == stage._band().height() - 2 * ambient.TILT_PX
+        stage.deleteLater()
 
 
 @pytest.mark.parametrize("mode", ["dark", "light"])
-def test_paints_every_phase_and_caches_its_art(app, mode):
+def test_the_brightness_only_falls_through_the_hand_off(app, mode):
+    """The titles' lines + the page's lines that show add up to `gain` -> `page`, monotonically: no dip, no flash."""
     theme.apply(app, mode)
-    host = QWidget()
-    host.resize(640, 400)
-    o = intro.IntroOverlay(host)
+    pal = intro._DARK if mode == "dark" else intro._LIGHT
+    gain, page = pal["gain"], pal["page"]
+    assert gain > page > 0
+    steps = 200
+    total = []
+    for i in range(steps + 1):
+        u = i / steps  # fraction of the dissolve
+        dis = intro._smooth(u)
+        fill = 1.0 - intro._smooth(u * intro.DISSOLVE_S / intro.FILL_OUT_S)
+        total.append(intro.line_boost(gain, page, dis, fill) + page * (1.0 - fill))
+    assert total[0] == pytest.approx(gain) and total[-1] == pytest.approx(page)
+    assert all(b <= a + 1e-9 for a, b in zip(total, total[1:], strict=False)), "never brighter, never a dip below"
+    assert min(total) >= page - 1e-9
+
+
+def test_the_hand_off_waits_for_the_page_then_dissolves(app):
+    theme.apply(app, "dark")
+    o = _overlay()
+    told, revealed = [], []
+    o.handoff.connect(lambda: told.append(1))
+    o.revealing.connect(lambda: revealed.append(1))
+    o._art_for()
+    ready = [False]
+    o.set_ready_check(lambda: ready[0])
+    now = [intro.HANDOFF_AT + 0.5]
+    o.elapsed = lambda: now[0]
+    o._tick()
+    assert not told and o._handed is None, "the page is not up: the titles hold (lines moving)"
+    assert o._dissolve(now[0]) == 0.0 and o._titles(now[0]) == 1.0
+    ready[0] = True
+    o._tick()
+    assert told == [1] and o._handed == now[0] and o._handoff_at is None, "the page is told; the dissolve waits for it"
+    o.begin_dissolve()
+    start = o._handoff_at
+    assert start == pytest.approx(now[0] + intro.WEB_LEAD_S)
+    assert o._dissolve(start) == 0.0 and o._dissolve(start + intro.DISSOLVE_S) == pytest.approx(1.0)
+    assert o._titles(start + intro.NAME_OUT_S) == pytest.approx(0.0) and o._veil(start + intro.DISSOLVE_S) == 0.0
+    now[0] = start + intro.DISSOLVE_S * 0.5
+    o._tick()
+    assert not revealed, "the controller waits for the dissolve to finish"
+    now[0] = start + intro.DISSOLVE_S - intro.REVEAL_LEAD_S + 0.01
+    o._tick()
+    assert revealed == [1], "then it enters, alone"
+    o._finish()
+    o.deleteLater()
+
+
+def test_the_page_never_answering_does_not_hang_the_intro(app):
+    o = _overlay()
+    o._art_for()
+    o.elapsed = lambda: intro.HANDOFF_MAX + 0.1  # the page is never ready
+    o._tick()
+    assert o._handed is not None, "after HANDOFF_MAX the titles go anyway"
+    o.elapsed = lambda: intro.HANDOFF_MAX + 0.1 + intro.WEB_WAIT_S + 0.1  # ...and it never says its lines are on
+    o._tick()
+    assert o._handoff_at is not None, "the dissolve starts without its answer"
+    o._finish()
+    o.deleteLater()
+
+
+def test_a_skip_fades_everything_quickly_and_hands_over(app):
+    o = _overlay()
+    told, revealed = [], []
+    o.handoff.connect(lambda: told.append(1))
+    o.revealing.connect(lambda: revealed.append(1))
+    o._art_for()
+    o.elapsed = lambda: 1.0
+    o.skip()
+    assert o._veil(1.0) == pytest.approx(1.0) and o._veil(1.0 + intro.SKIP_S) == pytest.approx(0.0)
+    o._tick()
+    assert told == [1] and revealed == [1], "the page's lines and the controller come at once"
+    o._finish()
+    o.deleteLater()
+
+
+@pytest.mark.parametrize("mode", ["dark", "light"])
+def test_paints_every_phase_and_starts_from_the_apps_background(app, mode):
+    theme.apply(app, mode)
+    o = _overlay()
     img = QImage(640, 400, QImage.Format.Format_ARGB32_Premultiplied)
-    alpha = {}
-    for t in (0.0, 0.4, 1.5, 2.0, 2.6, 3.0, 4.0, 4.5, 5.0, 5.5):
+    seen = {}
+    for t in (0.0, 0.4, 1.5, 2.0, 2.6, 3.0, 4.0, 4.4, 5.0, 5.6, 6.2):
         o.elapsed = lambda t=t: t
+        o._handoff_at = intro.HANDOFF_AT if t >= intro.HANDOFF_AT else None
+        o._handed = o._handoff_at
         img.fill(0)
         o.render(img)
-        alpha[t] = img.pixelColor(20, 20).alphaF()
+        seen[t] = img.pixelColor(20, 20)
     art = o._art
     assert art is not None and art.key[3] == mode
     o.elapsed = lambda: 3.0
+    o._handoff_at = o._handed = None
     o.render(img)
     assert o._art is art, "no art is rebuilt per frame"
-    assert alpha[3.0] > 0.99 and alpha[5.5] < alpha[3.0], "the gradient covers the app, then lifts"
+    bg = QColor(theme.BG)
+    first = seen[0.0]
+    assert abs(first.red() - bg.red()) <= 2, "the first frame IS the app's background (it starts from the real thing)"
+    assert seen[3.0].alpha() == 255, "the cover is opaque while the titles hold (the stage's own waves stay unseen)"
+    assert seen[6.2].alpha() == 0, "after the dissolve nothing of the intro is left"
     o.deleteLater()
 
 
-def test_ribbon_tiles_slide_seamlessly(app):
-    """Each ribbon tile covers the window plus one period, so sliding by any offset never shows an edge."""
+def test_ribbon_tiles_are_the_apps_tiles(app):
+    """The titles slide the app's own cached tiles (window + one period wide): sliding never shows an edge."""
     theme.apply(app, "dark")
     art = intro._Art(800, 500, 1.0)
-    for pm, period, _speed, _top in art.ribbons:
+    tiles = art.lines.tiles(800, 500, 1.0)
+    assert len(tiles) == len(waves.LAYERS)
+    for pm, period, _speed in tiles:
         assert pm.width() == 800 + period
-        y0, y1 = waves.line_y(4, 0, period, art.bh, 500), waves.line_y(4, period, period, art.bh, 500)
-        assert y0 == pytest.approx(y1, abs=1e-6)
-    assert art.ribbons[0][2] * art.ribbons[1][2] < 0, "the two ribbons sweep in opposite directions"
-
-
-def test_the_wordmark_leaves_before_the_gradient_lifts(app):
-    host = QWidget()
-    host.resize(400, 300)
-    o = intro.IntroOverlay(host)
-    assert o._titles(intro.FADE_OUT_AT) < 0.01
-    assert o._veil(intro.FADE_OUT_AT - 0.01) == pytest.approx(1.0, abs=1e-3)
-    assert o._veil(intro.TOTAL_S) == pytest.approx(0.0, abs=1e-6)
-    o.deleteLater()
+        assert waves.line_y(4, 0, period, art.bh, 500) == pytest.approx(waves.line_y(4, period, period, art.bh, 500))
+    assert tiles[0][2] * tiles[1][2] < 0, "the two layers drift in opposite directions, as in the app"
 
 
 def test_a_frame_is_a_handful_of_blits(app):
     """No path or gradient per frame: a 1280x820 frame paints in a few ms (the art is cached)."""
     theme.apply(app, "dark")
-    host = QWidget()
-    host.resize(1280, 820)
-    o = intro.IntroOverlay(host)
+    o = _overlay(1280, 820)
     img = QImage(1280, 820, QImage.Format.Format_ARGB32_Premultiplied)
     o.elapsed = lambda: 2.7
     o.render(img)  # builds the art

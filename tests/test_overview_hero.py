@@ -313,7 +313,7 @@ def _web(name: str) -> str:
 
 def test_a_resting_app_draws_nothing_and_the_waves_are_cheap():
     """The app has to be light: no idle float; the wave lines are two finished layers slid by the compositor (Web
-    Animations: no redraw, no rAF loop, no timer, no WebGL), centred behind the controller, held while the camera moves,
+    Animations: no redraw, no rAF loop, no timer, no WebGL), centred in the window, held while the camera moves,
     while nobody is there, and with reduced motion."""
     import inspect
 
@@ -327,7 +327,7 @@ def test_a_resting_app_draws_nothing_and_the_waves_are_cheap():
     html = _web("viewer.html")
     assert "#bg { position: fixed; left: 0; top: 0;" in html and "bottom: 0" not in html.split("#bg {")[1].split("}")[0]
     main = _web("js/main.js")
-    assert "bg.setCentre(FRAME.tgt.cy)" in main, "the waves follow the controller's centre"
+    assert "bg.setCentre(" not in main, "the waves sit at the window's centre, not the controller's"
     assert 'case "waves": bg.setEngaged(a.on)' in main
 
 

@@ -41,12 +41,18 @@ def child(mode: str, log: Path) -> None:
     win.move(WIN[0], WIN[1])
     activity().compute = lambda: "front"
     activity().force("front")
+    if os.environ.get("DSH_CAP_NO_ENTRANCE") == "1":  # diagnostics: the controller never enters (only the lines are filmed)
+        win.hero._start_entrance = lambda: None
     events: dict = {}
 
     def poll() -> None:
         intro = getattr(win, "intro", None)
         if intro is not None and "start" not in events:
             events["start"] = time.time()
+        if intro is not None and getattr(intro, "_handoff_at", None) is not None and "handoff" not in events:
+            events["handoff"] = time.time()  # the page's lines fade in under the titles
+        if intro is not None and getattr(intro, "_revealed", False) and "revealing" not in events:
+            events["revealing"] = time.time()  # the controller's entrance is released
         if intro is None and "start" in events and "end" not in events:
             events["end"] = time.time()
         if "end" in events and "entered" not in events and win.hero.has_entered:
@@ -117,6 +123,8 @@ def main() -> None:
     entered = ev.get("entered")
     summary = {"mode": mode, "video_t0": ff_t0, "intro_start_in_video": round(s - ff_t0, 2) if s else None,
                "intro_s": round(e - s, 2) if s and e else None,
+               "handoff_in_video": round(ev["handoff"] - ff_t0, 2) if ev.get("handoff") else None,
+               "revealing_in_video": round(ev["revealing"] - ff_t0, 2) if ev.get("revealing") else None,
                "entered_in_video": round(entered - ff_t0, 2) if entered else None,
                "cpu_intro_pct": cpu_between(s, e) if s and e else None,
                "cpu_entrance_pct": cpu_between(e, entered) if e and entered else None,

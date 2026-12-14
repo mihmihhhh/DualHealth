@@ -375,12 +375,18 @@ class MainWindow(QMainWindow):
         if not getattr(self, "_bloomed", False):
             self._bloomed = True
             if self._intro_due:
-                from .intro import IntroOverlay
+                from .intro import PAGE_LINES_S, IntroOverlay
 
                 self.intro = IntroOverlay(self.stage)
                 self._hide_chrome()  # under the titles; it blooms in as they leave
                 self.intro.preload.connect(self.hero.preload)  # the 3D controller is made as the titles end
-                self.hero.hold_reveal(True)  # the controller's entrance waits for the titles to leave...
+                self.hero.hold_reveal(True)  # the controller's entrance waits for the titles to dissolve...
+                self.intro.set_ready_check(self.hero.handoff_ready)  # ...which waits for the 3D page under them
+                self.intro.handoff.connect(lambda: self.hero.show_waves(PAGE_LINES_S))  # its lines come on (covered)...
+                self.hero.wavesStarted.connect(self.intro.begin_dissolve)  # ...and then the titles thin out
+                self.stage.cover(True)  # the stage's own waves are covered: don't repaint them 60x a second
+                self.intro.handoff.connect(lambda: self.stage.cover(False))  # (they carry on, same clock, as it thins)
+                self.intro.finished.connect(lambda: self.stage.cover(False))
                 self.intro.revealing.connect(lambda: self.hero.hold_reveal(False))
                 self.intro.revealing.connect(lambda: self._bloom(delay_ms=0))  # ...and the UI for the entrance
                 self.intro.finished.connect(lambda: setattr(self, "intro", None))

@@ -468,6 +468,7 @@ class ControllerHero(QWidget):
     """The Overview's hero slot. `orbit` is the 2D fallback (hidden unless 3D genuinely fails); `view` is the
     DualSenseView3D once created (or None); it lives on the stage, not in this widget's layout (see the module note)."""
 
+    wavesStarted = Signal()  # the page's own wave lines have begun to fade in (the opening titles thin out with them)
     entered = Signal()  # the controller has arrived (or never will): the rest of the UI can come in now
     zoomChanged = Signal(float)  # noqa: N815 (Qt signal naming): 0 = home framing .. 1 = zoomed right in
 
@@ -657,7 +658,9 @@ class ControllerHero(QWidget):
         started = getattr(stage, "_t0", None)  # the page's wave lines run off the app's own clock
         view = DualSenseView3D(parent, theme=theme.MODE, reduced_motion=bool(theme.REDUCED_MOTION),
                                idle=False, tilt=True, reveal=not theme.REDUCED_MOTION,  # idle=False: rest = no frames
-                               clock_offset=time.monotonic() - started if started is not None else 0.0)
+                               clock_offset=time.monotonic() - started if started is not None else 0.0,
+                               # wall-clock moment of the ribbon's t = 0: the page keeps the phase however long it loads
+                               wave_epoch=time.time() - (time.monotonic() - started) if started is not None else 0.0)
         view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         view.setMinimumSize(1, 1)
         view.ready.connect(self._on_ready)
@@ -752,6 +755,17 @@ class ControllerHero(QWidget):
             self._ready_pending = False
             self._start_entrance()
 
+    def handoff_ready(self) -> bool:
+        """The opening titles ask: can the page under them take over the wave lines? (3D up, or never coming)"""
+        return bool(self.failure) or self._created is False or (self.view is not None and self.is_3d)
+
+    def show_waves(self, seconds: float) -> None:
+        """The opening titles hand their lines over: the page's own ribbon (same lines, same phase) fades in."""
+        if self.view is not None and self.is_3d:
+            self.view.run("lines", seconds=float(seconds))
+        else:
+            QTimer.singleShot(0, self.wavesStarted.emit)  # no page: nothing to hand over to
+
     def _give_up(self) -> None:
         if self._hold:  # the titles are still on (a slow start): wait for them, then give the entrance its own time
             QTimer.singleShot(GIVE_UP_MS, self._give_up)
@@ -767,7 +781,9 @@ class ControllerHero(QWidget):
         QTimer.singleShot(int(REVEAL_S * 1000 * ARRIVED_AT) + 500, self._arrived)
 
     def _on_view_event(self, ev: dict) -> None:
-        if ev.get("kind") == "entered":
+        if ev.get("kind") == "linesStart":
+            self.wavesStarted.emit()
+        elif ev.get("kind") == "entered":
             self._arrived()
 
     def _on_ready(self, info: dict) -> None:

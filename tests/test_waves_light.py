@@ -48,6 +48,7 @@ def test_the_ribbon_is_defined_once_and_bg_js_matches_it():
     js = _bg()
     assert float(re.search(r"const SPEED = ([\d.]+)", js).group(1)) == waves.SPEED
     assert float(re.search(r"const BAND = ([\d.]+)", js).group(1)) == waves.BAND
+    assert float(re.search(r"const CENTRE = ([\d.]+)", js).group(1)) == waves.CENTRE
     assert int(re.search(r"const LINES = (\d+)", js).group(1)) == waves.LINES
     layers = re.findall(r"\{ lines: \[([\d, ]+)\], per: ([\d.]+), speed: (-?[\d.]+) \}", js)
     assert len(layers) == len(waves.LAYERS)
@@ -87,6 +88,33 @@ def test_the_stage_slides_cached_tiles_and_holds_when_nobody_is_there(driver, mo
     stage.touch()
     assert stage.engaged and got == [True]
     assert ambient.ENGAGE_S > 0
+
+
+def test_the_ribbon_is_centred_in_the_window_on_every_page(driver):
+    """Every page (History, a scroll page, included): the band's middle is the WINDOW's middle (waves.CENTRE), never
+    the page content's. The same maths the 3D page's bg.js uses, so the Overview's ribbon is at the same height."""
+    from dualsense_health.ui import ambient
+    from dualsense_health.ui.main_window import PAGES
+
+    d = driver()
+    win, stage = d.window, d.window.stage
+    for size in ((1100, 700), (1280, 820), (1600, 1000)):
+        win.resize(*size)
+        d.pump(0.1)
+        for name in PAGES:
+            win.go(name)
+            d.pump(0.05)
+            band = stage._band()
+            mid = band.top() + ambient.TILT_PX + (band.height() - 2 * ambient.TILT_PX) / 2
+            assert abs(mid - stage.height() * waves.CENTRE) <= 1.0, f"{name} at {size}: the ribbon is not centred"
+    # a scrolled History page does not move it either
+    win.go("History")
+    hist = win.pages[PAGES.index("History")]
+    bar = hist.findChild(__import__("PySide6.QtWidgets", fromlist=["QScrollArea"]).QScrollArea).verticalScrollBar()
+    before = stage._band()
+    bar.setValue(bar.maximum())
+    d.pump(0.05)
+    assert stage._band() == before
 
 
 def test_reduced_motion_paints_one_still_frame(driver):

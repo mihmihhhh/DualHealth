@@ -104,6 +104,7 @@ class AmbientStage(QWidget):
         self._watch.setInterval(500)
         self._watch.timeout.connect(self._poll_presence)
         self._watch.start()
+        self._covered = False  # the opening titles hide the whole stage: nothing to repaint (cover)
         self._holds: set[str] = set()  # who asked the waves to hold still (the 3D view while it is being dragged)
         self._backdrop: QWidget | None = None  # the 3D view, a full-window child BEHIND the page (set_backdrop)
         # reduced motion (accessibility setting, also used by automated tests): one still frame, no animation
@@ -141,7 +142,7 @@ class AmbientStage(QWidget):
         from .activity import AWAY, BEHIND
 
         # under the 3D view the stage's waves are not seen (the view is opaque and draws its own, web/js/bg.js)
-        if (self.reduced_motion or self._level == AWAY or not self.engaged or self.under_3d()
+        if (self.reduced_motion or self._level == AWAY or not self.engaged or self.under_3d() or self._covered
                 or (self._holds and self.presence >= 0.999)):
             self._timer.stop()
         else:
@@ -226,6 +227,16 @@ class AmbientStage(QWidget):
         self._apply_rate()
         self.update()
 
+    def cover(self, on: bool) -> None:
+        """Something opaque (the opening titles) covers the whole stage: its waves are not repainted underneath it. They
+        carry on from the same clock (`_t0`) when it thins out, so the titles' copy of the lines lines up with them."""
+        self._covered = on
+        if on:
+            self.presence = 1.0  # the waves are fully there when the cover lifts: it is only a cover, not the bloom
+        self._last_tick = time.monotonic()
+        self._apply_rate()
+        self.update()
+
     @property
     def held(self) -> bool:
         return bool(self._holds)
@@ -287,9 +298,9 @@ class AmbientStage(QWidget):
 
     # ------------------------------------------------------------------------------------- paint
     def _band(self) -> QRect:
-        """The strip the waves live in: centred in the window (like the Overview's), with room for the tilt parallax."""
+        """The strip the waves live in: centred in the WINDOW (waves.CENTRE, as everywhere), with room for the tilt."""
         bh = math.ceil(self.height() * waves.BAND)
-        top = round(self.height() * 0.5 - bh / 2) - TILT_PX
+        top = round(self.height() * waves.CENTRE - bh / 2) - TILT_PX
         return QRect(0, top, self.width(), bh + 2 * TILT_PX)
 
     def paintEvent(self, _e) -> None:  # noqa: N802

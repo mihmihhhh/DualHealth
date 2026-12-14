@@ -110,7 +110,7 @@ register_scheme()
 
 def resolve(path: str) -> Path | None:
     """URL path → file, confined to web/ (plus the model). None for anything else (no traversal)."""
-    if path in ("/model/dualsense.glb", "/model/dualsense_sdf_v0.glb"):
+    if path == "/model/dualsense.glb":
         p = MODEL_PATH.with_name(path.rsplit("/", 1)[1])
         # dev/evidence only (demo.py before/after shots): serve another GLB from the model folder instead
         alt = os.environ.get("DUALSENSE3D_MODEL", "")
@@ -241,6 +241,7 @@ class DualSenseView3D(QWebEngineView):
         antialias: bool | str | None = None,
         reveal: bool = False,
         clock_offset: float = 0.0,
+        wave_epoch: float = 0.0,
         log: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__(parent)
@@ -283,7 +284,7 @@ class DualSenseView3D(QWebEngineView):
         self._theme = theme
         # antialias None = auto: 4x MSAA render target at 1x, off on a Retina canvas (PROJECT_NOTES §32.5)
         q = (f"theme={theme}&rm={int(bool(reduced_motion))}&idle={int(idle)}&tilt={int(tilt)}"
-             f"&autorotate={int(auto_rotate)}&reveal={int(bool(reveal))}&t0={clock_offset:.2f}"
+             f"&autorotate={int(auto_rotate)}&reveal={int(bool(reveal))}&t0={clock_offset:.2f}&wt0={wave_epoch:.3f}"
              + ("" if antialias is None else f"&aa={_aa_param(antialias)}"))
         self.load(QUrl(f"dsh3d://{HOST}/viewer.html?{q}"))
         self._watched = None
