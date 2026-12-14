@@ -468,11 +468,14 @@ class SettingsPage(QWidget):
         lay = self.wrap.layout()
         if sa is None or lay is None:
             return
-        m = _margin()
-        lay.setContentsMargins(0, m, 0, m)
-        over = lay.sizeHint().height() - sa.viewport().height()
-        if over > 0:
-            m = max(0, m - (over + 1) // 2)
+        full = _margin()
+        now = lay.contentsMargins().top()
+        # the height the page needs with the full margins, measured from the current ones (no trial relayout: applying
+        # the full margins first and then taking them back every 2 s made the middle of the page jump, owner 2026-12-14)
+        need = lay.sizeHint().height() - 2 * now + 2 * full
+        over = need - sa.viewport().height()
+        m = full if over <= 0 else max(0, full - (over + 1) // 2)
+        if m != now or lay.contentsMargins().bottom() != m:
             lay.setContentsMargins(0, m, 0, m)
 
     def _fit_rows(self, col: int) -> None:
@@ -724,6 +727,10 @@ class SettingsPage(QWidget):
         QTimer.singleShot(800, self._refresh)
 
     def _set_track_status(self, text: str, tip: str = "") -> None:
+        if text == getattr(self, "_track_shown", None):
+            self.track_status.setToolTip(tip)  # only the figures moved: no re-layout (the page must not twitch)
+            return
+        self._track_shown = text
         self.track_status.set_html(_html(text))
         self.track_status.setToolTip(tip)
         self.track_status.setVisible(bool(text))  # an empty line takes no room (Settings must not scroll)
