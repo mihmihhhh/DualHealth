@@ -11,7 +11,8 @@ DEFAULTS = {"background_tracking": False, "reduced_motion": False, "health_notic
             "music": True, "intro": True,
             "sound_volume": 0.5, "music_volume": 0.5,
             "controller_nav": True, "light_cues": False,
-            "welcome_seen": 0}  # 50 % = the sounds' design levels (§46); welcome_seen: about.WELCOME_VERSION seen
+            "welcome_seen": 0,  # about.WELCOME_VERSION last seen
+            "xbox_translator": False, "xbox_translator_accepted": 0}  # volumes: 50 % = the design level (§46)
 
 
 def is_scratch() -> bool:

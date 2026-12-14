@@ -7,7 +7,8 @@ Every sentence here must stay TRUE. Checked 2026-12-14 against the code:
 - data lives in the data folder (storage/paths.py) and the logs in its logs/ folder;
 - the controller is changed permanently only by "Keep permanently", asked first, over the USB cable;
 - tracking at login only through the Settings switch (off by default);
-- no drivers installed and Windows settings never changed (the Xbox translator, when built, gets its own notice).
+- no drivers installed and Windows settings never changed (the Xbox translator uses ViGEmBus only if it's already
+  there, after its own notice: translator/notice.py).
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ WELCOME_POINTS = (
           "analytics, no ads."),
     Point("Changes only what you ask for",
           "Tests and calibrations are temporary until you choose Keep, and a permanent save only happens over the "
-          "USB cable. Background tracking is off until you switch it on."),
+          "USB cable. Background tracking and the Xbox translator are off until you switch them on."),
     Point("Not made by Sony",
           "An independent app that talks to the controller over the same connection games use."),
 )

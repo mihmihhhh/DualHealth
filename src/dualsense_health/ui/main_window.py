@@ -160,6 +160,10 @@ class MainWindow(QMainWindow):
             if settings.load()["background_tracking"] and not control.running_pid():
                 control.start()  # waits quietly while this window is open, takes over when it closes
         self.hub = ControllerHub(self, simulate=simulate)
+        from ..translator.app import AppTranslator
+
+        self.translator = AppTranslator(self.hub)  # Xbox translator (§85): off unless switched on and agreed to
+        QTimer.singleShot(0, self.translator.resume)
 
         stage = AmbientStage()
         self.stage = stage
@@ -691,6 +695,7 @@ class MainWindow(QMainWindow):
                     stop()
                 except Exception:  # noqa: BLE001 - closing must never raise
                     pass
+        self.translator.shutdown()  # unplug the virtual Xbox pad, stop a game's rumble
         self.hub.shutdown()
         if self.hub.simulate is None:
             from ..monitor import lease

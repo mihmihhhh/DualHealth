@@ -24,6 +24,7 @@ Qt WebEngine itself.
 | PySDL2 | Public domain / zlib | `licenses/PySDL2/` |
 | SDL2 (pysdl2-dll) | zlib (package: MPL-2.0) | `licenses/pysdl2-dll/` |
 | libopus 1.6.1 (Windows DLL, unmodified) | BSD-3-Clause | `dualsense_health/native/LICENSE-opus.txt` |
+| ViGEmClient (Windows DLL, unmodified; Xbox translator) | MIT | `dualsense_health/native/LICENSE-ViGEmClient.txt` |
 | Hind, IBM Plex Sans / Mono | SIL OFL 1.1 | `dualsense_health/ui/assets/fonts/` |
 | three.js r170 | MIT | `dualsense_health/ui/view3d/web/vendor/three/LICENSE` |
 | DualSense 3D model (Sketchfab) | CC BY 4.0 | `dualsense_health/ui/assets/model/CREDITS.md` |

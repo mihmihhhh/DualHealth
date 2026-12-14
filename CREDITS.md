@@ -14,6 +14,7 @@
 | [PySDL2](https://github.com/py-sdl/py-sdl2) + SDL2 (pysdl2-dll) | Public domain (CC0) / zlib | "Will games see it?" check (what SDL-based games see) |
 | [PyObjC](https://github.com/ronaldoussoren/pyobjc) | MIT | macOS: GameController check, latency-critical activity |
 | [libopus](https://opus-codec.org) 1.6.1 (c) Xiph.Org, Skype Limited, Octasic and others | BSD-3-Clause | Speaker over Bluetooth (experimental). macOS/Linux: the system library. **Windows: `native/libopus-0.dll` shipped with the app**, unmodified, from MSYS2 `mingw-w64-x86_64-opus` 1.6.1-2 (package SHA256 `fae981c518ed1ff2c5264eb5a0d590ec1d2ebb222defb2253ca85b2154fd8c04`, DLL SHA256 `e602e0f79080e988df0ab1c9ce2ec9c11325c3d808fbae3230ad1cfd4942acc4`); licence text in `native/LICENSE-opus.txt` |
+| [ViGEmClient](https://github.com/nefarius/ViGEmClient) (c) Nefarius Software Solutions, via [vgamepad](https://github.com/yannbouteiller/vgamepad) (c) Yann Bouteiller | MIT | Xbox translator: `native/ViGEmClient.dll`, unmodified (SHA256 `2bf0cb1d809039573c922737d298a1653d4dbc61408060ff45a9bcfde82e97d2`). The ViGEmBus driver itself is not shipped or installed. |
 | Hind, IBM Plex Sans / Mono (bundled fonts) | SIL OFL 1.1 | UI typefaces (licence files alongside the fonts) |
 | [three.js](https://threejs.org) r170 (c) 2010-2024 three.js authors | MIT | 3D viewer, vendored verbatim in `ui/view3d/web/vendor/three/` (licence file alongside) |
 
