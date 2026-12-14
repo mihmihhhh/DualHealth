@@ -10,8 +10,8 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
-from ...protocol.output_report import OutputState
-from .state import build_payload
+from dualsense_health.protocol.output_report import OutputState
+from dualsense_health.ui.view3d.state import build_payload
 
 LIGHT_CAMS: dict[str, tuple[tuple[float, float, float], tuple[float, float, float]]] = {
     "lb_front": ((0.0, 0.165, 0.125), (0.0, 0.016, -0.022)),  # both lightbars, the player's eye (photo 16)

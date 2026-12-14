@@ -130,6 +130,15 @@
    "clearcoat_roughness": 0.02,
    "opacity": 0.1
   },
+  "create_options": {
+   "color": "#FFFFFF",
+   "texture": "model",
+   "roughness": null,
+   "metalness": null,
+   "clearcoat": 0.8,
+   "clearcoat_roughness": 0.05,
+   "opacity": 1
+  },
   "small_buttons": {
    "color": "#FFFFFF",
    "texture": "model",
@@ -149,9 +158,9 @@
    "opacity": 1
   },
   "lightbar_diffuser": {
-   "color": "#9EA3AD",
+   "color": "#32333E",
    "texture": "none",
-   "roughness": 0.35,
+   "roughness": 0.47,
    "metalness": 0,
    "clearcoat": 0,
    "clearcoat_roughness": 0,

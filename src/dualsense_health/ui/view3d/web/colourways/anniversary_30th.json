@@ -43,14 +43,14 @@
    "opacity": 1
   },
   "touchpad": {
-   "color": "#D7D6D3",
+   "color": "#696B6F",
    "texture": "model",
    "roughness": 1,
    "metalness": 1,
    "clearcoat": 0,
    "clearcoat_roughness": 0,
    "opacity": 1,
-   "_target": "#C3C2BF"
+   "_target": "#5E6064"
   },
   "sticks": {
    "color": "#78797E",
@@ -145,6 +145,16 @@
    "clearcoat_roughness": 0.02,
    "opacity": 0.1
   },
+  "create_options": {
+   "color": "#D2D1CE",
+   "texture": "model",
+   "roughness": null,
+   "metalness": null,
+   "clearcoat": 0.8,
+   "clearcoat_roughness": 0.05,
+   "opacity": 1,
+   "_target": "#BEBDBA"
+  },
   "small_buttons": {
    "color": "#FFFFFF",
    "texture": "model",
@@ -170,9 +180,9 @@
    "opacity": 1
   },
   "lightbar_diffuser": {
-   "color": "#9EA3AD",
+   "color": "#85868B",
    "texture": "none",
-   "roughness": 0.35,
+   "roughness": 0.47,
    "metalness": 0,
    "clearcoat": 0,
    "clearcoat_roughness": 0,

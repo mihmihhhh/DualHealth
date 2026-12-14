@@ -29,8 +29,8 @@ const MAT = {
   dpad_glass: () => new THREE.MeshPhysicalMaterial({ color: new THREE.Color().setStyle("#F7F8FA", THREE.SRGBColorSpace), roughness: 0.04, metalness: 0, transparent: true, opacity: 0.1, clearcoat: 1, clearcoatRoughness: 0.02 }),
   small_button_gloss_1011: () => new THREE.MeshPhysicalMaterial({ map: T.a1011, roughness: 0.1, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.05 }),
   small_button_gloss_core: () => new THREE.MeshPhysicalMaterial({ map: T.a1001, metalnessMap: T.mr1001, roughnessMap: T.mr1001, metalness: 1, roughness: 1, clearcoat: 0.8, clearcoatRoughness: 0.05 }),
-  lightbar_left: () => new THREE.MeshStandardMaterial({ color: new THREE.Color().setStyle("#9EA3AD", THREE.SRGBColorSpace), roughness: 0.35, metalness: 0 }),
-  lightbar_right: () => new THREE.MeshStandardMaterial({ color: new THREE.Color().setStyle("#9EA3AD", THREE.SRGBColorSpace), roughness: 0.35, metalness: 0 }),
+  lightbar_left: () => new THREE.MeshStandardMaterial({ color: new THREE.Color().setStyle("#32333E", THREE.SRGBColorSpace), roughness: 0.47, metalness: 0 }),
+  lightbar_right: () => new THREE.MeshStandardMaterial({ color: new THREE.Color().setStyle("#32333E", THREE.SRGBColorSpace), roughness: 0.47, metalness: 0 }),
   back_label_ink: () => new THREE.MeshStandardMaterial({ map: T.ink, roughness: 0.5, metalness: 0 }),
 };
 const shared = {}; // one material object per name (the GLB shares them across nodes)

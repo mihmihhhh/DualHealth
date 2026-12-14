@@ -108,7 +108,12 @@
   },
   "stick_dome_below_top_mm": 6.9,
   "l1_hinge_past_cap_mm": 3.5,
-  "trigger_hinge_gl_mm": null,
+  "trigger_hinge_gl_mm": [
+    2.0,
+    -38.0
+  ],
+  "_trigger_hinge_v9c": "s22 (owner v9b: paddle clipped R1, visible cut): constrained search work/s22/hinge_search.py over the UNCUT v8i paddle vs every mesh incl. btn_r1 rest+pressed -> gl y 2.0, z -38.0: 0..24 deg 0 crossings with R1 and the core (no hidden_cut), R1 clearance >= 1.24 / 0.56 mm (rest/pressed); tip at 24 deg into the body 9.45 mm, down 2.14 (a rigid X rotation cannot lift the tip without the top-rear rising ~2.45 mm more, into R1).",
+  "_trigger_hinge_v9": "s20 (owner arc): L2/R2 hinge at the paddle's top-front corner (glTF y 0.4, z -51.5 mm; v8 = SDF y 4.0, z -36.5, 12.8 mm behind the tip -> the tip dropped into the grip). work/s20/pivot_study.py",
   "player_led": {
     "z_after_pad_mm": 1.0,
     "size_mm": [
@@ -135,7 +140,7 @@
   "texture_sizes": {
     "1002_normal.png": 4096,
     "1001_baseColor.png": 4096,
-    "1002_baseColor.jpeg": 256,
+    "1002_baseColor.jpeg": 2048,
     "1011_normal.png": 512,
     "1002_metallicRoughness.png": 1024,
     "1011_metallicRoughness.png": 1024
@@ -230,8 +235,51 @@
       "sample_mm": 0.35,
       "inside_mm": 0.05,
       "skin_extra_mm": 2.0,
-      "skin_offset_mm": 0.15,
-      "slot_keepout_mm": 0.3
+      "skin_offset_mm": 0.25,
+      "slot_keepout_mm": 0.3,
+      "rest_clear_mm": 0.15,
+      "skin_decimate_ratio": 0.3,
+      "pocket_decimate_ratio": 0.5,
+      "_comment_v8": "v8 (s16, PROJECT_NOTES 32.13): mode trim = the shells stay the ORIGINAL surfaces; the TRIGGER is trimmed (closure._step_bay_trim): every static-shell patch it crosses over 0..max_deg (+- trim_pad_deg) is grown by trim_edge_mm, split by the sign of n.v (no swept folds), swept about the hinge as ONE closed solid per part (alpha in [-(max+pad), +trim_deep_deg], trim_spin_step_deg) and subtracted (exact boolean); the cut is capped by the cutter's own dark faces. The dark liner is never a cutter. Slot/pocket/skin keys below = the v6/v7 'slot' mode.",
+      "mode": "trim",
+      "web": true,
+      "trim_pad_deg": 0.75,
+      "trim_rings": 2,
+      "trim_passes": 2,
+      "trim_cutter": "spin",
+      "trim_deep_deg": 0.75,
+      "trim_spin_step_deg": 0.5,
+      "trim_edge_mm": 0.2,
+      "trim_max_deg": 24.0, "_trim_max_deg_s31": "v10 s31: 26 -> 24 (= the crossings gate); the paddle_relief clears 0..24 (+pad) so the swept trim finds nothing in the visible lower back",
+      "trim_late_below_mm": -3.5,
+      "_trim_late_below_mm": "s29: trim pass >= 1 cutters are clipped to gl hinge-rel y < -3.5 mm (closure._clip_cutter_below); pass 1 re-cut the already clean top strip and gouged L2's top 0.25 mm (s28 topdiff)",
+      "_trim_max_deg": "s16b: trim sweep 0..23 (proven 0/0/0 in v8c); a 20-deg trim left ~237 back_shell crossings per trigger (v8f). Motion max_deg = 20 (common.py)",
+      "paddle_relief": {
+        "enabled": true, "sweep_max_deg": 24.0, "clear_mm": 0.3, "grid_mm": 0.2, "sample_mm": 0.1, "nbr_mm": 0.15, "e_mm": 0.25, "blend_mm": 1.2, "edge_round_mm": 0.6, "smooth_cells": 1.5, "deep_rad": 1.0,
+        "_comment": "v10 s31 (owner option a): back plate 100 % original; ONE smooth relief on the paddle (closure._paddle_relief): static surfaces rotated back over 0..24 (+pad) + 0.3 mm, smin rim blend 1.2 mm, 0.6 mm edge round, paddle material"
+      },
+      "floor_relief": {
+        "enabled": false, "protect_y_mm": -9.0, "floor_y_mm": -8.0, "edge_ramp_mm": 1.0, "clear_mm": 0.3, "sweep_max_deg": 26.0, "radius_mm": 5.0, "nbr_mm": 0.45, "sample_mm": 0.3, "max_mm": 10.0,
+        "meshes": ["back_shell", "body_core_black"],
+        "_comment": "v9d s26 (owner: spike on the paddle's lower edge): the swept trim cut the VISIBLE lower back corner of the paddle (gl hinge-rel y < protect_y) where it swings into the bay floor; push the hidden bay floor (gl y < floor_y) out of the swept volume ALONG THE MOTION (rotation about the hinge, s27), smooth bowl, 0.3 mm over 0..26 deg (closure._floor_relief), so the paddle keeps its source surface there"
+      },
+      "side_cut": {
+        "enabled": true,
+        "plane_absx_mm": [11.139, 0.1901, -0.0853], "sweep_max_deg": 26.0,
+        "off_mm": 0.15,
+        "y_min_mm": -6.8,
+        "margin_mm": 2.0,
+        "step_mm": 0.25,
+        "_comment": "v9c s23: the source paddle's outer top side pokes 0.2-0.6 mm into the bay's planar side wall at REST at the v9c hinge; the swing is tangent to it, so the spin trim cannot clear it. Remove |x| > min over 0..trim_max of the wall plane (gl hinge-rel mm, work/s23/sidefit.py) - off for gl y >= y_min (hidden behind the wall). closure._side_cut"
+      },
+      "hidden_cut": {
+        "enabled": false,
+        "_disabled_v9c": "s22: removed a VISIBLE paddle corner (owner square); the v9c hinge needs no core cut",
+        "y_above_mm": -4.2,
+        "z_behind_mm": 6.0,
+        "margin_mm": 3.0,
+        "_comment": "v9 s21: cut the paddle's hidden upper-rear strip (gl hinge-relative y > -4.2 AND z > 6.0 mm) that the new top-front hinge swings into body_core_black; dark cap. work/s21/locate.py"
+      }
     },
     "wells": {
       "_comment": "v6 (s14): dark cups under pressed parts + stick sockets (closure.step_wells)",
@@ -295,8 +343,8 @@
         "n_dirs": 320,
         "targets": 600,
         "jitter_mm": 3.0,
-        "grow_rings": 2,
-        "offset_mm": 0.15,
+        "grow_rings": 1,
+        "offset_mm": 0.25,
         "trigger_keep_mm": 1.0,
         "shells": [
           "body_shell_white",
@@ -307,7 +355,392 @@
           260.0,
           120.0
         ],
-        "own_offset_mm": 0.1
+        "own_offset_mm": 0.25,
+        "own_sweep_clear_mm": 0.3,
+        "_decimate_v7": "v7 (s15): the skins are flat dark covers; QEM-collapse them (closure._decimate; overlaps with the shell logged in build_info)",
+        "decimate_ratio": 0.12,
+        "own_decimate_ratio": 0.3,
+        "_planar_v8": "v8 (s16): PLANAR dissolve (planar_deg) instead of the v7 QEM collapse: no vertex moves, so no skin chord pokes through a shell",
+        "planar_deg": 6.0,
+        "depoke_rings": 1,
+        "_depoke_v8": "v8 (s16): skin faces intersecting any static shell (or, for a part's own skin, the part) are deleted + depoke_rings rings (closure._depoke): they showed from outside as dark specks",
+        "static_depoke": false,
+        "_static_depoke_v8": "v8 final (s18): False = the static shells' skins are not depoked (the depoke deleted the skin behind the thin L1/R1 seam lips: L1 42 -> 8 px)"
+      },
+      "clean_helpers_only": true,
+      "trigger_sweep_clear": {
+        "enabled": true,
+        "clear_mm": 0.3,
+        "rings": 0,
+        "_comment": "v8h (s16f): wells helpers a trigger crosses or comes within clear_mm of over its trimmed swing are deleted (closure._depoke_swept)"
+      },
+      "visible_cull": {
+        "_comment": "v8 (s16): delete dark helper faces seen from outside at rest in front of a shell's front face (closure._cull_visible)",
+        "enabled": true,
+        "n_dirs": 128,
+        "passes": 4,
+        "include_liner": true,
+        "sample_mm": 1.0,
+        "zfight_mm": 0.05,
+        "_zfight_v8h": "v8h (s16f): also delete helper faces < zfight_mm behind a shell front face seen from outside (depth z-fight; v8g: 3 identity px)"
+      },
+      "view_patch": {
+        "_comment": "v8 final (s18): closure._view_patch: dark inner skin on the static shell back faces the void-test cameras see through the pressed parts' seams (L1/R1 far walls, the trigger slit above the trimmed cap)",
+        "enabled": true,
+        "fov_deg": 32.0,
+        "size": [
+          640,
+          420
+        ],
+        "margin_px": 30,
+        "grow_rings": 1,
+        "offset_mm": 0.3,
+        "cams": {
+          "top": [
+            [
+              0.0,
+              260.0,
+              40.0
+            ],
+            [
+              0.0,
+              0.0,
+              -5.0
+            ]
+          ],
+          "q_front_left": [
+            [
+              -150.0,
+              150.0,
+              -150.0
+            ],
+            [
+              0.0,
+              5.0,
+              -10.0
+            ]
+          ],
+          "q_front_right": [
+            [
+              150.0,
+              150.0,
+              -150.0
+            ],
+            [
+              0.0,
+              5.0,
+              -10.0
+            ]
+          ],
+          "q_player_left": [
+            [
+              -160.0,
+              130.0,
+              170.0
+            ],
+            [
+              0.0,
+              5.0,
+              0.0
+            ]
+          ],
+          "q_player_right": [
+            [
+              160.0,
+              130.0,
+              170.0
+            ],
+            [
+              0.0,
+              5.0,
+              0.0
+            ]
+          ],
+          "graze_left": [
+            [
+              -230.0,
+              42.0,
+              0.0
+            ],
+            [
+              0.0,
+              20.0,
+              -10.0
+            ]
+          ],
+          "graze_right": [
+            [
+              230.0,
+              42.0,
+              -20.0
+            ],
+            [
+              0.0,
+              20.0,
+              -10.0
+            ]
+          ],
+          "graze_front": [
+            [
+              0.0,
+              40.0,
+              -230.0
+            ],
+            [
+              0.0,
+              18.0,
+              -10.0
+            ]
+          ],
+          "back_3q_low": [
+            [
+              130.0,
+              -45.0,
+              -190.0
+            ],
+            [
+              35.0,
+              -5.0,
+              -35.0
+            ]
+          ],
+          "below": [
+            [
+              0.0,
+              -260.0,
+              20.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "side_right": [
+            [
+              240.0,
+              0.0,
+              -40.0
+            ],
+            [
+              40.0,
+              -5.0,
+              -35.0
+            ]
+          ],
+          "stick_l_close": [
+            [
+              -75.0,
+              70.0,
+              45.0
+            ],
+            [
+              -25.5,
+              21.0,
+              -0.6
+            ]
+          ],
+          "stick_r_close": [
+            [
+              75.0,
+              70.0,
+              45.0
+            ],
+            [
+              25.5,
+              21.0,
+              -0.6
+            ]
+          ],
+          "stick_l_graze": [
+            [
+              -25.5,
+              36.0,
+              -75.0
+            ],
+            [
+              -25.5,
+              20.0,
+              -0.6
+            ]
+          ],
+          "stick_r_graze": [
+            [
+              90.0,
+              34.0,
+              -0.6
+            ],
+            [
+              25.5,
+              20.0,
+              -0.6
+            ]
+          ],
+          "face_close": [
+            [
+              85.0,
+              80.0,
+              20.0
+            ],
+            [
+              49.5,
+              22.0,
+              -22.0
+            ]
+          ],
+          "dpad_close": [
+            [
+              -85.0,
+              80.0,
+              20.0
+            ],
+            [
+              -49.5,
+              22.0,
+              -22.0
+            ]
+          ],
+          "centre_close": [
+            [
+              0.0,
+              75.0,
+              65.0
+            ],
+            [
+              0.0,
+              20.0,
+              -12.0
+            ]
+          ],
+          "bumper_r_close": [
+            [
+              95.0,
+              35.0,
+              -115.0
+            ],
+            [
+              48.0,
+              2.0,
+              -42.0
+            ]
+          ],
+          "trigger_l_below": [
+            [
+              -85.0,
+              -70.0,
+              -105.0
+            ],
+            [
+              -48.0,
+              -6.0,
+              -40.0
+            ]
+          ]
+        },
+        "mirror": [
+          "back_3q_low",
+          "bumper_r_close",
+          "side_right",
+          "trigger_l_below",
+          "graze_right"
+        ],
+        "poses": [
+          {
+            "parts": [
+              "trigger_l2",
+              "trigger_r2"
+            ],
+            "deg": 10.0
+          },
+          {
+            "parts": [
+              "trigger_l2",
+              "trigger_r2"
+            ],
+            "deg": 20.0
+          },
+          {
+            "parts": [
+              "trigger_l2",
+              "trigger_r2"
+            ],
+            "deg": 23.0
+          },
+          {
+            "parts": [
+              "btn_l1"
+            ]
+          },
+          {
+            "parts": [
+              "btn_r1"
+            ]
+          }
+        ]
+      },
+      "gap_plug": {
+        "_result": "s19 v8i: no clear spot on either side within 12 mm (rays graze the core and leave the body), disabled",
+        "_comment": "v8 final (s19): closure._gap_plug: thin dark box on the graze_left rest rays that pass the core / L1 / L2 junction hairline (glTF ~(-55, 0.8, -49) mm) and miss everything; mirrored for the right side. >= 0.3 mm from the L2 sweep (bay trim range) and L1/R1 travel, >= 0.2 mm from every static mesh",
+        "enabled": false,
+        "cam": [
+          [
+            -230.0,
+            42.0,
+            0.0
+          ],
+          [
+            0.0,
+            20.0,
+            -10.0
+          ]
+        ],
+        "fov_deg": 32.0,
+        "size": [
+          640,
+          420
+        ],
+        "px": [
+          [
+            152,
+            307
+          ],
+          [
+            151,
+            308
+          ],
+          [
+            152,
+            308
+          ],
+          [
+            153,
+            308
+          ]
+        ],
+        "anchor_gl": [
+          -55.0,
+          0.8,
+          -49.0
+        ],
+        "mirror": true,
+        "half_mm": 0.8,
+        "half_thick_mm": 0.05,
+        "clear_sweep_mm": 0.3,
+        "clear_travel_mm": 0.3,
+        "clear_shell_mm": 0.2,
+        "search_mm": 12.0,
+        "step_mm": 0.1
+      },
+      "cap_liner_trim": {
+        "_comment": "v8 final (s18, §32.14): closure._trim_cap_liners: drop a face button's own well_dark faces within clear x core radius (circle ghosting through the clear rim)",
+        "enabled": true,
+        "clear": 1.03,
+        "parts": [
+          "btn_cross",
+          "btn_circle",
+          "btn_square",
+          "btn_triangle"
+        ]
       }
     }
   },
@@ -317,5 +750,5 @@
   },
   "label_texture_px": 2048,
   "_texture_budget_v4": "v4 audit (PROJECT_NOTES §32.7): near-uniform maps (1002 baseColor, 1002/1011 metallicRoughness: 0.03-0.09 MB PNGs at 2K) -> 1K; 1001/1011 normals PNG -> JPEG q95 4:4:4 like 1002_normal; back-label ink 4096 -> 2048 px wide. Kept: 1001_baseColor 4K (symbols), 1002_normal 4K (grip glyphs).",
-  "_texture_budget_v5": "v5 release audit (PROJECT_NOTES §32.10): flat maps shrunk with no visible change (renders at DPR 2, worst 64-px block mean diff <= 1.04/255): 1011_normal 2048 -> 512 (std 0.4, a flat normal), 1002_baseColor 1024 -> 256 (std 1.8, one colour). GPU -25 MiB. Tested and REJECTED: 1001_baseColor 2K (symbol edges step at macro), 1002_normal 2K (grip micro-texture coarsens at macro): docs/3d/RELEASE_AUDIT.md."
+  "_texture_budget_v5": "v5 release audit (PROJECT_NOTES §32.10): flat maps shrunk with no visible change (renders at DPR 2, worst 64-px block mean diff <= 1.04/255): 1011_normal 2048 -> 512 (std 0.4, a flat normal), 1002_baseColor 1024 -> 256 (std 1.8, one colour). GPU -25 MiB. v9c (s22): 1002_baseColor RESTORED 256 -> 2048 (owner: the rear-edge SONY wordmark lives in this map and was blurred). Tested and REJECTED: 1001_baseColor 2K (symbol edges step at macro), 1002_normal 2K (grip micro-texture coarsens at macro): docs/3d/RELEASE_AUDIT.md."
 }

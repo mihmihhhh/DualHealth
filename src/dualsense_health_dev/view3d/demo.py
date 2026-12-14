@@ -1,14 +1,14 @@
 """Standalone 3D viewer demo: no controller needed (never opens the USB device).
 
-    uv run python -m dualsense_health.ui.view3d.demo                 # window + simulated input loop
-    uv run python -m dualsense_health.ui.view3d.demo --ambient       # with the app's ambient space layer behind
-    uv run python -m dualsense_health.ui.view3d.demo --light         # white stage
-    uv run python -m dualsense_health.ui.view3d.demo --shots DIR     # screenshots (default view, presets, posed, macro)
-    uv run python -m dualsense_health.ui.view3d.demo --polish-shots DIR  # lights, triggers, mechanism, credit
-    uv run python -m dualsense_health.ui.view3d.demo --bench [JSON]  # CPU/fps/frame times: static, idle, active, hidden
-    uv run python -m dualsense_health.ui.view3d.demo --colourway cosmic_red      # start in a colourway
-    uv run python -m dualsense_health.ui.view3d.demo --cycle-colourways [S]      # switch colourway every S s (3)
-    uv run python -m dualsense_health.ui.view3d.demo --colourway-shots DIR       # renders, switch cost, sheet, mp4
+    uv run python -m dualsense_health_dev.view3d.demo                 # window + simulated input loop
+    uv run python -m dualsense_health_dev.view3d.demo --ambient       # with the app's ambient space layer behind
+    uv run python -m dualsense_health_dev.view3d.demo --light         # white stage
+    uv run python -m dualsense_health_dev.view3d.demo --shots DIR # screenshots (default view, presets, posed, macro)
+    uv run python -m dualsense_health_dev.view3d.demo --polish-shots DIR  # lights, triggers, mechanism, credit
+    uv run python -m dualsense_health_dev.view3d.demo --bench [JSON] # CPU/fps/frame times: static, idle, active, hidden
+    uv run python -m dualsense_health_dev.view3d.demo --colourway cosmic_red      # start in a colourway
+    uv run python -m dualsense_health_dev.view3d.demo --cycle-colourways [S]      # switch colourway every S s (3)
+    uv run python -m dualsense_health_dev.view3d.demo --colourway-shots DIR       # renders, switch cost, sheet, mp4
 
 The simulated loop builds real ControllerState / OutputState objects (the app's own types) on a 40 s timeline that
 touches every moving part, every light, every adaptive-trigger mode and both rumble motors, and feeds them through
@@ -20,6 +20,10 @@ Keys: 1-0 camera presets · Space pause/resume the simulation · I idle float ·
 motion · H test-mode highlight · M show the trigger mechanism · F trigger effects on/off · K credit mode · T theme ·
 C recenter tilt · S stats in the title bar · W next colourway (Shift+W previous) · L next studio-light preset
 (Shift+L previous). Option/Alt + drag on the view moves the studio light (Option + double-click: back to the preset).
+G next controller light preset (Shift+G previous; lights/profiles.py drives the lightbar, player LEDs and mute LED,
+evaluated every tick) · V next lightbar mode on the current preset · B player-LED brightness (high/medium/low) ·
+O light profiles off (back to the simulation's own lights). Flags: --light-preset NAME, --cycle-light-presets S,
+--light-profiles-record MP4, --light-profiles-shots DIR (§32.18).
 """
 
 from __future__ import annotations
@@ -39,12 +43,17 @@ from PySide6.QtCore import QEventLoop, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
 
-from ...protocol import trigger_effects as te
-from ...protocol.constants import ChargingState, Hat, Transport
-from ...protocol.input_report import Buttons, ControllerState, TouchPoint, TriggerFeedback
-from ...protocol.output_report import OutputState
-from .state import STUDIO_LIGHT_PRESETS, build_payload
-from .widget import PRESETS, DualSenseView3D, colourways
+from dualsense_health.lights.profiles import DEFAULT_PRESET as DEFAULT_LIGHT_PRESET
+from dualsense_health.lights.profiles import LIGHTBAR_MODES, LightDriver, LightFrame, LightProfile
+from dualsense_health.lights.profiles import PRESETS as LIGHT_PRESETS
+from dualsense_health.lights.profiles import evaluate as evaluate_lights
+from dualsense_health.lights.profiles import with_mode as light_with_mode
+from dualsense_health.protocol import trigger_effects as te
+from dualsense_health.protocol.constants import ChargingState, Hat, Transport
+from dualsense_health.protocol.input_report import Buttons, ControllerState, TouchPoint, TriggerFeedback
+from dualsense_health.protocol.output_report import OutputState
+from dualsense_health.ui.view3d.state import STUDIO_LIGHT_PRESETS, build_payload
+from dualsense_health.ui.view3d.widget import PRESETS, DualSenseView3D, colourways
 
 LOOP_S = 40.0
 TAP_S = 0.12
@@ -117,7 +126,7 @@ def simulated_readback(block: bytes, value: int, t_on: float, t_off: float | Non
 
 
 def build_payload_fx(block: bytes) -> dict:
-    from .state import decode_trigger_effect
+    from dualsense_health.ui.view3d.state import decode_trigger_effect
 
     return decode_trigger_effect(block)
 
@@ -305,8 +314,8 @@ class DemoWindow(QWidget):
         self.resize(1280, 800)
         self.bg = None
         if ambient:
-            from .. import theme as app_theme
-            from ..ambient import AmbientStage
+            from dualsense_health.ui import theme as app_theme
+            from dualsense_health.ui.ambient import AmbientStage
 
             app_theme._set_constants(theme)
             self.bg = AmbientStage(self)
@@ -334,7 +343,68 @@ class DemoWindow(QWidget):
         self.cw_timer: QTimer | None = None
         self.light_i = 0
         self.light_timer: QTimer | None = None
+        # controller light profile (lights/profiles.py): None = the simulation's own lights
+        self.light_driver: LightDriver | None = None
+        self.light_preset_i = -1
+        self._light_frame: LightFrame | None = None
+        self._rest_state = None
+        self.lp_timer: QTimer | None = None
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    # ------------------------------------------------------------------ controller light profiles (§32.18)
+    def set_light_profile(self, profile: LightProfile | None) -> None:
+        if profile is None:
+            self.light_driver, self._light_frame = None, None
+            self.view.adapter.light_anim = False
+            return
+        now = time.monotonic()
+        if self.light_driver is None:
+            self.light_driver = LightDriver(profile, now)
+        else:
+            self.light_driver.set_profile(profile, now)
+        self._light_frame = None
+        self.setWindowTitle(f"DualSense 3D · demo · lights {profile.name} · {profile.lightbar.mode}")
+
+    def next_light_preset(self, step: int = 1) -> str:
+        names = list(LIGHT_PRESETS)
+        self.light_preset_i = (self.light_preset_i + step) % len(names)
+        self.set_light_profile(LIGHT_PRESETS[names[self.light_preset_i]])
+        return names[self.light_preset_i]
+
+    def next_lightbar_mode(self) -> str:
+        cur = self.light_driver.profile if self.light_driver else LIGHT_PRESETS[DEFAULT_LIGHT_PRESET]
+        modes = LIGHTBAR_MODES
+        mode = modes[(modes.index(cur.lightbar.mode) + 1) % len(modes)]
+        self.set_light_profile(light_with_mode(cur, mode).with_(name=f"{cur.name.split('+')[0]}+{mode}"))
+        return mode
+
+    def next_led_brightness(self) -> str:
+        cur = self.light_driver.profile if self.light_driver else LIGHT_PRESETS[DEFAULT_LIGHT_PRESET]
+        order = ("high", "medium", "low")
+        b = order[(order.index(cur.player_leds.brightness) + 1) % 3]
+        self.set_light_profile(cur.with_(player_leds={"brightness": b}))
+        return b
+
+    def cycle_light_presets(self, seconds: float) -> None:
+        self.lp_timer = QTimer(self)
+        self.lp_timer.timeout.connect(self.next_light_preset)
+        self.lp_timer.start(int(seconds * 1000))
+
+    def _apply_lights(self, state, out: OutputState, now: float):
+        """The profile's frame for `now` on top of the OutputState (exactly what the app will send the device)."""
+        d = self.light_driver
+        if d is None:
+            return state, out
+        f = d.tick(now)
+        if f is not None:
+            self._light_frame = f
+        if self._light_frame is None:
+            self._light_frame = evaluate_lights(d.profile, now - d.t0)
+        if state is None:
+            if self._rest_state is None:
+                self._rest_state = simulate(25.0)[0]
+            state = self._rest_state
+        return state, out.with_(**self._light_frame.output_fields())
 
     def next_colourway(self, step: int = 1) -> str:
         names = colourways()
@@ -384,17 +454,22 @@ class DemoWindow(QWidget):
 
     def tick(self) -> None:
         now = time.monotonic()
+        pair = None
         if self.scenario is not None:
-            self.view.update_from(*self.scenario(now - self.t0))
+            pair = self.scenario(now - self.t0)
         elif self.continuous:
-            self.view.update_from(*continuous_motion(now - self.t0))
+            pair = continuous_motion(now - self.t0)
         elif self.replay:
-            self.view.update_from(self.replay[self._replay_i % len(self.replay)], OutputState())
+            pair = (self.replay[self._replay_i % len(self.replay)], OutputState())
             self._replay_i += 1
         elif self.sim_on:
             self.sim_t += now - self._last
-            state, out = simulate(self.sim_t)
-            self.view.update_from(state, out)
+            pair = simulate(self.sim_t)
+        if self.light_driver is not None:
+            pair = self._apply_lights(*(pair or (None, OutputState())), now)
+            self.view.update_from(*pair, light_anim=self.light_driver.animated)
+        elif pair is not None:
+            self.view.update_from(*pair, light_anim=False)
         self._last = now
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
@@ -432,6 +507,14 @@ class DemoWindow(QWidget):
             self.next_colourway(-1 if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1)
         elif k == "l":  # studio light presets (Option/Alt-drag on the view moves the light itself)
             self.next_studio_light(-1 if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1)
+        elif k == "g":
+            self.next_light_preset(-1 if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1)
+        elif k == "v":
+            self.next_lightbar_mode()
+        elif k == "b":
+            self.next_led_brightness()
+        elif k == "o":
+            self.set_light_profile(None)
         elif k == "s":
             self.view.stats(lambda s: self.setWindowTitle(f"DualSense 3D · {s.get('fps')} fps · "
                                                           f"{s.get('drawCalls')} calls · {s.get('avgRenderMs')} ms"),
@@ -953,10 +1036,10 @@ def measure(app: QApplication, win: DemoWindow, seconds: float, label: str) -> d
 
 def _resting_recording() -> list:
     """The owner's real controller lying still (recordings/smoke-idle.dsr), sampled at the hub's 60 Hz."""
-    from ...protocol.input_report import parse_input_report
-    from ...sim.device import load_recording
+    from dualsense_health.protocol.input_report import parse_input_report
+    from dualsense_health.sim.device import load_recording
 
-    path = Path(__file__).resolve().parents[4] / "recordings" / "smoke-idle.dsr"
+    path = Path(__file__).resolve().parents[3] / "recordings" / "smoke-idle.dsr"
     if not path.is_file():
         return []
     out, nxt = [], 0.0
@@ -1274,7 +1357,7 @@ def run_record(app: QApplication, out_mp4: Path, seconds: float = 16.0, size: tu
 
 
 def _colourway_label(name: str) -> str:
-    from .widget import COLOURWAY_DIR
+    from dualsense_health.ui.view3d.widget import COLOURWAY_DIR
 
     try:
         return json.loads((COLOURWAY_DIR / f"{name}.json").read_text()).get("label", name).split(" (the shipped")[0]
@@ -1485,6 +1568,192 @@ def run_bench(app: QApplication, out_json: Path | None, phase_s: float, stress_o
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ final bench (§32.19)
+_ERR_HOOK = """(() => { if (window.__errs) return 1; window.__errs = [];
+  addEventListener('error', (e) => __errs.push('error ' + e.message));
+  addEventListener('unhandledrejection', (e) => __errs.push('rejection ' + e.reason));
+  const ce = console.error.bind(console); console.error = (...a) => { __errs.push(a.join(' ')); ce(...a); };
+  return 1; })()"""
+_GPU_MEM = "JSON.stringify(dsh._debug.renderer.info.memory)"
+
+
+def _rss_mb() -> dict:
+    """Resident memory of this process and its QtWebEngine helpers (MB)."""
+    import subprocess
+
+    out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,rss=,comm="], capture_output=True, text=True).stdout
+    me, tot, web = os.getpid(), 0.0, 0.0
+    for line in out.splitlines():
+        pid, ppid, rss, comm = line.split(None, 3)
+        if int(pid) == me:
+            tot += int(rss) / 1024
+        elif int(ppid) == me and "QtWebEngine" in comm:
+            web += int(rss) / 1024
+    return {"app_mb": round(tot), "webengine_mb": round(web)}
+
+
+def run_final(app: QApplication, out_json: Path | None, phase_s: float, soak_s: float = 0.0) -> int:
+    """The final-state performance gate: every feature that animates, alone and all at once, plus a soak."""
+    from .demo_lights import _DRAG_JS
+
+    res: dict = {"when": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "phases": []}
+    win = DemoWindow(run_sim=False)
+    win.show()
+    t0 = time.monotonic()
+    if not wait(app, 90, lambda: win.view.is_ready):
+        print("viewer never became ready", flush=True)
+        return 1
+    res["ready_s"] = round(time.monotonic() - t0, 2)
+    v = win.view
+    js(v, app, _ERR_HOOK)
+    js(v, app, _DRAG_JS)
+    v.set_idle(False)
+    win.sim_on = win.continuous = False
+    st, out = simulate(25.0)
+    v.update_from(st, out)
+    wait(app, 2.0)
+    res["gpu_memory_start"] = json.loads(js(v, app, _GPU_MEM) or "{}")
+    res["rss_start"] = _rss_mb()
+    timers: list[QTimer] = []
+    orbit = Orbiter(app, v)
+    base = LIGHT_PRESETS[DEFAULT_LIGHT_PRESET]
+    anim_modes = ("breathe", "pulse", "blink", "cycle")
+    studio = list(STUDIO_LIGHT_PRESETS)
+
+    def every(ms: int, fn) -> None:
+        tm = QTimer()
+        tm.timeout.connect(fn)
+        tm.start(ms)
+        timers.append(tm)
+
+    def stop_all() -> None:
+        for tm in timers:
+            tm.stop()
+        timers.clear()
+        orbit.stop()
+        win.scenario = None
+        win.set_light_profile(None)
+
+    def light_cycler():
+        k = {"i": 0}
+
+        def nxt() -> None:
+            k["i"] += 1
+            win.set_light_profile(light_with_mode(base, anim_modes[k["i"] % 4]))
+
+        win.set_light_profile(light_with_mode(base, anim_modes[0]))
+        return nxt
+
+    def studio_cycler():
+        k = {"i": 0}
+
+        def nxt() -> None:
+            k["i"] += 1
+            v.set_studio_light(preset=studio[k["i"] % len(studio)])
+
+        return nxt
+
+    def everything() -> None:
+        win.scenario = lambda t: _stress_state(t, mash=True, analog=True, lights=True, fx=True)
+        every(int(phase_s * 250), light_cycler())
+        every(1500, win.next_colourway)
+        every(2000, studio_cycler())
+        orbit.start()
+
+    def phase(label: str, setup, seconds: float = phase_s) -> dict:
+        v.set_preset("studio", animate=False)
+        wait(app, 0.6)
+        setup()
+        r = measure(app, win, seconds, label)
+        stop_all()
+        v.set_studio_light(preset=studio[0])
+        wait(app, 0.8)
+        res["phases"].append(r)
+        return r
+
+    phase("REST: no input, idle float off (expect 0 fps)", lambda: None)
+    phase("idle float only (AMBIENT_FPS)", lambda: (v.set_idle(True), v.run("idleNow")))
+    v.set_idle(False)
+    v.run("wake")
+    phase("colourways: all 10, one every 0.6 s, controller at rest", lambda: every(600, win.next_colourway))
+    phase("colourways: all 10, one every 0.6 s, sticks + triggers moving",
+          lambda: (setattr(win, "scenario", lambda t: _stress_state(t, analog=True)),
+                   every(600, win.next_colourway)))
+    phase("animated light profiles: breathe/pulse/blink/cycle (LightDriver), controller at rest",
+          lambda: every(int(phase_s * 250), light_cycler()))
+    phase("studio light: continuous Option-drag (orb visible), controller at rest",
+          lambda: js(v, app, f"window.__dragDemo({int(phase_s * 1000)}, 330, 150); 1"))
+    phase("studio light: preset every 0.5 s (eased transitions), controller at rest",
+          lambda: every(500, studio_cycler()))
+    phase("EVERYTHING: orbit + mash + sticks/triggers + fx/rumble + light profiles + colourways + studio",
+          everything)
+    v.run("pixelRatio", ratio=2)
+    wait(app, 1.0)
+    phase("EVERYTHING at Retina DPR 2", everything)
+    v.run("pixelRatio", ratio=0)
+
+    def hidden() -> None:
+        everything()
+        win.hide()
+
+    phase("hidden window, EVERYTHING still feeding (expect 0 fps)", hidden)
+    win.show()
+    wait(app, 1.0)
+    if soak_s > 0:
+        segs = ("everything", "drag", "resize", "hideshow", "flytos", "rest")
+        seg_t: list[QTimer] = []
+        cur = {"i": -1}
+
+        def next_seg() -> None:
+            stop_all()
+            if not win.isVisible():
+                win.show()
+            win.resize(1280, 800)
+            cur["i"] += 1
+            s = segs[cur["i"] % len(segs)]
+            if s == "everything":
+                everything()
+            elif s == "drag":
+                every(int(phase_s * 250), light_cycler())
+                js(v, app, "window.__dragDemo(9000, -300, 140); 1")
+            elif s == "resize":
+                win.scenario = lambda t: _stress_state(t, analog=True, lights=True)
+                every(500, _resizer(win))
+                every(1100, win.next_colourway)
+            elif s == "hideshow":
+                win.scenario = lambda t: _stress_state(t, analog=True, fx=True)
+                every(20, _hide_show(win))
+            elif s == "flytos":
+                presets = [p for p in PRESETS if not p.startswith("macro")]
+                win.scenario = lambda t: _stress_state(t, analog=True)
+                every(350, lambda: v.set_preset(presets[int(time.monotonic() * 3) % len(presets)]))
+
+        tm = QTimer()
+        tm.timeout.connect(next_seg)
+        tm.start(10_000)
+        seg_t.append(tm)
+        next_seg()
+        r = measure(app, win, soak_s, f"SOAK {soak_s:.0f} s: segments of 10 s cycling {', '.join(segs)}")
+        tm.stop()
+        stop_all()
+        if not win.isVisible():
+            win.show()
+        win.resize(1280, 800)
+        res["soak"] = r
+    v.set_preset("studio", animate=False)
+    wait(app, 3.0)
+    res["gpu_memory_end"] = json.loads(js(v, app, _GPU_MEM) or "{}")
+    res["rss_end"] = _rss_mb()
+    res["js_errors"] = json.loads(js(v, app, "JSON.stringify(window.__errs || ['hook missing'])") or '["?"]')
+    print("js_errors", len(res["js_errors"]), res["js_errors"][:5], flush=True)
+    _dispose(app, win)
+    if out_json:
+        out_json.parent.mkdir(parents=True, exist_ok=True)
+        out_json.write_text(json.dumps(res, indent=1))
+        print("wrote", out_json, flush=True)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--light", action="store_true", help="white stage")
@@ -1500,6 +1769,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="v4 owner-feedback before/after set (gloss, PS, lightbar, rear edge, triggers, mute, LEDs)")
     ap.add_argument("--only", default="", help="with --feedback-shots: comma list of groups")
     ap.add_argument("--phase-seconds", type=float, default=15.0)
+    ap.add_argument("--final", nargs="?", const="", metavar="JSON",
+                    help="final gate: rest, colourways, light profiles, studio drag, everything (DPR 1+2), hidden")
+    ap.add_argument("--soak", type=float, default=0.0, metavar="S",
+                    help="with --final: an S-second soak cycling everything, JS errors + memory before/after")
     ap.add_argument("--colourway", default="", help="start in this colourway (see view3d.colourways())")
     ap.add_argument("--cycle-colourways", nargs="?", type=float, const=3.0, metavar="S",
                     help="switch to the next colourway every S seconds (default 3)")
@@ -1513,8 +1786,21 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--lights-record", type=Path, metavar="MP4", help="canvas-only film: v5 lights + a light drag")
     ap.add_argument("--lights-shots", type=Path, metavar="DIR",
                     help="lights v5 + studio-light evidence (before/after pairs, presets sheet) to DIR and exit")
+    ap.add_argument("--light-preset", default="", help=f"controller light preset ({', '.join(LIGHT_PRESETS)})")
+    ap.add_argument("--cycle-light-presets", nargs="?", type=float, const=3.0, metavar="S",
+                    help="cycle the controller light presets every S seconds (default 3)")
+    ap.add_argument("--light-profiles-record", type=Path, metavar="MP4",
+                    help="canvas-only film cycling the light presets and modes (§32.18)")
+    ap.add_argument("--light-profiles-shots", type=Path, metavar="DIR",
+                    help="player-LED presets x brightness stills sheet (§32.18) to DIR and exit")
     a = ap.parse_args(argv)
     app = QApplication.instance() or QApplication(sys.argv[:1])
+    if a.light_profiles_record or a.light_profiles_shots:
+        from .demo_light_profiles import run_profiles_record, run_profiles_shots
+
+        if a.light_profiles_shots:
+            return run_profiles_shots(app, a.light_profiles_shots.expanduser())
+        return run_profiles_record(app, a.light_profiles_record.expanduser())
     theme = "light" if a.light else "dark"
     if a.shots:
         rc = run_shots(app, a.shots.expanduser(), theme)
@@ -1525,6 +1811,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_polish_shots(app, a.polish_shots.expanduser())
     if a.feedback_shots:
         return run_feedback_shots(app, a.feedback_shots.expanduser(), a.only)
+    if a.final is not None:
+        return run_final(app, Path(a.final).expanduser() if a.final else None, a.phase_seconds, a.soak)
     if a.bench is not None:
         return run_bench(app, Path(a.bench).expanduser() if a.bench else None, a.phase_seconds)
     if a.record:
@@ -1554,6 +1842,13 @@ def main(argv: list[str] | None = None) -> int:
         w.set_studio_light(a.studio_light)
     if a.cycle_lights:
         w.cycle_studio_lights(a.cycle_lights)
+    if a.light_preset:
+        if a.light_preset not in LIGHT_PRESETS:
+            ap.error(f"unknown light preset {a.light_preset!r} (have: {', '.join(LIGHT_PRESETS)})")
+        w.light_preset_i = list(LIGHT_PRESETS).index(a.light_preset)
+        w.set_light_profile(LIGHT_PRESETS[a.light_preset])
+    if a.cycle_light_presets:
+        w.cycle_light_presets(a.cycle_light_presets)
     w.show()
     return app.exec()
 

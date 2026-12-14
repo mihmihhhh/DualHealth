@@ -9,7 +9,8 @@ Modified: split into moving parts, rigged pivots, new materials, emissive lights
 Build: `tools/model3d/blender/build.py` + `export.py` (Blender 5.2.3, headless). Licence text of the download:
 `~/side-projects/dualsense-3d-src/sketchfab_878c1f/license.txt` (outside the repo).
 
-`dualsense_sdf_v0.glb` is the earlier code-only (SDF) model, kept for reference; it has no third-party content.
+The earlier code-only SDF model (`dualsense_sdf_v0.glb`, no third-party content) and the Blender backups v1-v9c are
+not shipped; they live in `~/side-projects/dualsense-3d-src/archive/model_backups/` (README there).
 
 Trademarks: the SONY / PlayStation logos and the regulatory back label are reproduced for this personal app only.
 Remove or replace them before any public release (docs/PROJECT_NOTES.md §20.4).

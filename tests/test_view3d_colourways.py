@@ -1,4 +1,4 @@
-"""Colourway presets (PROJECT_NOTES §32.8): every shipped preset validates against the 18 groups, the generator and the
+"""Colourway presets (PROJECT_NOTES §32.8): every shipped preset validates against the 19 groups, the generator and the
 files agree, the widget lists them in order, and the real colourway.js switches through all of them (run under node
 with the vendored three.js) and comes back to the exact white look."""
 
@@ -40,9 +40,9 @@ def test_every_official_colourway_ships():
 
 
 @pytest.mark.parametrize("name", OFFICIAL)
-def test_preset_validates_against_the_18_groups(name):
+def test_preset_validates_against_the_19_groups(name):
     groups = _groups()
-    assert len(groups) == 18
+    assert len(groups) == 19
     p = _presets()[name]
     assert p["name"] == name and p["label"]
     assert set(p["groups"]) == set(groups), set(p["groups"]) ^ set(groups)
@@ -104,7 +104,7 @@ def test_widget_lists_the_colourways_white_first_in_release_order():
 
 def test_demo_cycles_colourways():
     pytest.importorskip("PySide6.QtWebEngineCore")
-    src = (ROOT / "src/dualsense_health/ui/view3d/demo.py").read_text()
+    src = (ROOT / "src/dualsense_health_dev/view3d/demo.py").read_text()
     assert '"--cycle-colourways"' in src and '"--colourway-shots"' in src and 'k == "w"' in src
 
 
@@ -152,3 +152,19 @@ def test_white_round_trip_is_exact_and_variants_are_reused(switch_report):
     assert rep["secondRoundCompiled"] == 0
     assert rep["interrupted"] == [False, True, "white"]
     assert rep["easeS"] == 0.25
+
+
+def test_create_options_follow_the_shell():
+    """v8 (PROJECT_NOTES §32.13): Create/Options take the shell plate's colour on every official colourway
+    (playstation.com product photos, docs/3d/COLOURWAYS.md): white on White, black on Midnight Black, ..."""
+    groups = _groups()
+    assert groups["create_options"][0] == ["btn_create", "btn_options"]
+    assert groups["small_buttons"][0] == ["btn_ps"]
+    for name, p in _presets().items():
+        g = p["groups"]
+        if name == "white":
+            assert g["create_options"]["color"] == "#FFFFFF" and g["create_options"]["texture"] == "model"
+            continue
+        assert g["create_options"]["_target"] == g["shell_front"]["_target"], name
+        if g["shell_front"].get("metal_map") == "none":  # the Deep Earth metallics: same paint as the shell
+            assert g["create_options"]["metalness"] == g["shell_front"]["metalness"], name
