@@ -184,8 +184,9 @@ def main() -> int:
     base_slots, base_hid, base_wgi = slots(), hid_x360(), wgi_gamepads()
     say(f"before: XInput slots {sorted(base_slots)}, Xbox HID devices {base_hid}, Windows.Gaming.Input {base_wgi}; "
         f"XInput DLLs here: {', '.join(XI)}")
+    say("starting in 5 s: pick up the controller")
     lease.app_claims()
-    time.sleep(2)
+    time.sleep(5)
     sdl2 = None
     try:
         with bt_session(require_bt=False, on_report=run.on_report) as link:
@@ -277,6 +278,8 @@ def main() -> int:
             missing = [n for b, n in names.items() if not seen & b]
             say(f"  not pressed/seen: {', '.join(missing) or 'nothing'}; SDL saw A: {bool(sdl_a)}, "
                 f"left stick left: {sdl_lx_min}")
+            if len(missing) > 4:
+                run.fail(f"play not checked: {len(missing)} of {len(names)} controls never pressed")
             if wrong > max(2, len(lat) // 200):
                 run.fail(f"{wrong} XInput states the DualSense never sent")
             if lat and p(0.99) > 20:
