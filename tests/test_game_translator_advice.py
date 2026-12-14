@@ -76,6 +76,7 @@ def test_xbox_only_steam_game_needs_no_translator(tmp_path, windows):
     rep = gs.scan(game(tmp_path, {"game.exe": build_pe(XI), "steam_api64.dll": build_pe(K32, dll=True)}))
     assert rep.verdict == "xinput" and rep.translator == "not_needed"
     assert "Steam Input already" in rep.advice and "outside Steam" in rep.advice and "Don't use both" in rep.advice
+    assert "Xbox translator" not in rep.tip  # tip and advice agree
 
 
 def test_the_same_xbox_only_game_outside_steam_needs_it(tmp_path, windows):
@@ -160,4 +161,45 @@ def test_the_page_shows_the_advice(tmp_path, windows):
     page = GamesCheck(QObject())
     page._show_game(gs.scan(game(tmp_path, {"game.exe": build_pe(XI)})))
     words = " ".join(lab.text() for lab in page.findChildren(QLabel))
-    assert "Xbox translator: needed. HidHide: not needed." in words
+    assert "Xbox translator: needed, because this game only understands Xbox controllers." in words
+
+
+# ------------------------------------------------------------------------------------------ wording (owner: simple)
+JARGON = ("xinput", "directinput", "hidapi", "sdl", "dll", "kernel", "driver stack", "whitelist", "blacklist")
+
+
+def _all_reports(tmp_path):
+    for i, (files, *_rest) in enumerate(CASES):
+        yield gs.scan(game(tmp_path, files, name=f"plain{i}"))
+        yield gs.scan(game(tmp_path, {**files, "steam_api64.dll": build_pe(K32, dll=True)}, name=f"steam{i}"))
+
+
+def test_tip_and_advice_never_contradict(tmp_path, windows):
+    for rep in _all_reports(tmp_path):
+        if rep.translator == "not_needed":  # the tip mustn't send them to the translator the advice says to skip
+            assert "Xbox translator" not in rep.tip, (rep.verdict, rep.tip)
+        if rep.translator == "needed":
+            assert "Steam Input (on by default)" not in rep.tip
+
+
+def test_advice_is_plain_and_short(tmp_path, windows):
+    for rep in _all_reports(tmp_path):
+        low = rep.advice.lower()
+        assert not any(j in low for j in JARGON), rep.advice
+        assert len(rep.advice) <= 220, (len(rep.advice), rep.advice)
+        assert low.startswith("xbox translator:") and "hidhide:" in low
+
+
+def test_the_notice_and_status_lines_are_plain_calm_and_short():
+    from dualsense_health.translator import notice
+
+    lines = [notice.LEAD, *(b for _a, b in notice.POINTS), notice.HIDE_NOT_INSTALLED, notice.HIDE_OFF,
+             notice.HIDE_WAITING, notice.HIDE_ON, notice.HIDE_REPLUG, notice.HIDE_BLOCKED_US,
+             *(why for _k, _n, why, _u in notice.NEEDS)]
+    for line in lines:
+        assert not any(j in line.lower() for j in JARGON), line
+        assert len(line) <= 230, (len(line), line)
+    assert "Steam" in notice.LEAD  # Steam games don't need it: said up front
+    hide_words = " ".join([notice.HIDE_NOT_INSTALLED, notice.NEEDS[1][2], notice.POINTS[2][1]]).lower()
+    assert "optional" in hide_words and "rarely" in hide_words  # HidHide is rare (§90), never presented as needed
+    assert "needs hidhide" not in hide_words and "requires hidhide" not in hide_words

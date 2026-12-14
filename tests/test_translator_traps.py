@@ -367,8 +367,11 @@ def test_every_xbox_only_game_is_pointed_at_the_translator(tmp_path, dll, on_ste
     if on_steam:
         (root / "steam_api64.dll").write_bytes(build_pe({"kernel32.dll": ["ExitProcess"]}, dll=True))
     rep = gs.scan(root)
-    assert rep.verdict == "xinput" and "Xbox translator" in rep.tip and "from Steam or not" in rep.tip
-    assert ("Steam Input is the easy route" in rep.tip) == on_steam
+    assert rep.verdict == "xinput"
+    if on_steam:  # Steam Input already translates it (owner, 2026-12-14, eFootball): no translator advised
+        assert "Steam Input (on by default)" in rep.tip and "Xbox translator" not in rep.tip
+    else:  # outside Steam nothing else translates: the scanner names DualHealth's translator
+        assert "Xbox translator" in rep.tip
 
 
 def test_the_computer_check_names_the_translator():

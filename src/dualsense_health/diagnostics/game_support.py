@@ -313,9 +313,10 @@ def _verdict(rep: Report) -> None:
         rep.verdict, rep.title = "xinput", "Xbox controllers only"
         rep.detail = ("It speaks the Xbox controller language (XInput), which a DualSense doesn't speak by itself"
                       + (" (it ships an SDL too old to know the DualSense)." if old_sdl else "."))
-        rep.tip = ("On Windows, turn on DualHealth's Xbox translator (Settings): it works for any game, from Steam "
-                   "or not. Or launch it from Steam with Steam Input on for PlayStation controllers, or run "
-                   "DSX/DS4Windows. Expect Xbox button prompts.")
+        rep.tip = ("Start it from Steam: Steam Input (on by default) turns the DualSense into an Xbox controller "
+                   "for it. Expect Xbox button prompts." if "steam_game" in f else
+                   "On Windows, turn on DualHealth's Xbox translator (Settings), or use DSX or DS4Windows. Expect "
+                   "Xbox button prompts.")
     elif old_sdl:
         v = ".".join(map(str, rep.sdl_version))
         rep.verdict, rep.title = "dinput", "Generic controllers: buttons may be mixed up"
@@ -339,7 +340,7 @@ def _verdict(rep: Report) -> None:
                    "GameInput). Try it without the translator first." if "xbox_app" in f else
                    "Try it with the controller connected; if the DualSense is ignored, Steam Input or a translator "
                    "will help.")
-    if "steam_game" in f and rep.verdict in ("xinput", "dinput", "unknown"):
+    if "steam_game" in f and rep.verdict in ("dinput", "unknown"):
         rep.tip += " It's a Steam game, so Steam Input is the easy route."
     _advice(rep, old_sdl)
 
@@ -350,21 +351,18 @@ def _verdict(rep: Report) -> None:
 # needs HidHide. Windows only: the Mac has no translator.
 ADVICE = {
     "xinput": ("needed", "not_needed",
-               "Xbox translator: needed. HidHide: not needed. The game only reads Xbox controllers, so it never sees "
-               "the DualSense itself: one controller."),
+               "Xbox translator: needed, because this game only understands Xbox controllers. HidHide: not needed."),
     "native": ("not_needed", "if_translator_on",
-               "Xbox translator: not needed, the game already understands the DualSense. If you turn it on anyway "
-               "(for Xbox prompts, say), the game sees two controllers unless HidHide hides the DualSense."),
+               "Xbox translator: not needed, this game already understands the DualSense. HidHide: not needed."),
     "steam": ("not_needed", "if_translator_on",
-              "Xbox translator: not needed, Steam Input already handles the DualSense. If you turn it on anyway, "
-              "turn Steam Input off for this game (or use HidHide), or you'll have two controllers."),
+              "Xbox translator: not needed, Steam Input already handles the DualSense. HidHide: not needed."),
     "dinput": ("optional", "needed",
-               "Xbox translator: optional. It gives a proper Xbox layout, but this game reads controllers in a way "
-               "that sees the DualSense too, so it needs HidHide as well. Without either, remap the buttons in "
-               "the game."),
+               "Xbox translator: optional. The game sees the DualSense but may mix up its buttons; the translator "
+               "gives proper Xbox buttons. HidHide: needed with the translator, or the game shows two "
+               "controllers."),
     "unknown": ("unknown", "unknown",
                 "Xbox translator: maybe. The files can't tell: if the game ignores the DualSense, try it. HidHide: "
-                "only if presses then count twice."),
+                "only if the game then shows two controllers."),
 }
 
 
@@ -376,14 +374,13 @@ def _advice(rep: Report, old_sdl: bool = False) -> None:
         return
     if "dinput" in rep.found or old_sdl:  # it may also see the DualSense as a generic controller
         rep.hidhide = "maybe"
-        rep.advice = ("Xbox translator: needed. HidHide: maybe. The game reads Xbox controllers, but it also uses "
-                      + ("an old SDL" if old_sdl else "DirectInput")
-                      + ", which can see the DualSense: if presses count twice, HidHide fixes that.")
+        rep.advice = ("Xbox translator: needed, because this game only understands Xbox controllers. HidHide: "
+                      "probably not needed; if the game shows two controllers, it fixes that.")
     if "steam_game" in rep.found:  # Steam Input (on by default for PlayStation pads) already translates it (owner)
         rep.translator, rep.hidhide = "not_needed", "if_translator_on"
-        rep.advice = ("Xbox translator: not needed when you start it from Steam: Steam Input already turns the "
-                      "DualSense into an Xbox controller for it. Only if you start it outside Steam, or turn Steam "
-                      "Input off, does it need the translator. Don't use both: that gives two Xbox controllers.")
+        rep.advice = ("Xbox translator: not needed from Steam, Steam Input already does it. Only outside Steam (or "
+                      "with Steam Input off) does it need the translator. Don't use both: that gives two "
+                      "controllers. HidHide: not needed.")
 
 
 def main(argv: list[str] | None = None) -> None:

@@ -190,3 +190,28 @@ def test_switching_on_without_the_driver_shows_where_to_get_it(drv, monkeypatch)
     d.pump(0.6)
     sheet = d.window.translator_sheet
     assert sheet.isVisible() and not sheet.yes_btn.isEnabled() and calls == []
+
+
+@pytest.mark.parametrize("size", [(1280, 820), (1280, 720)])
+def test_no_text_on_the_notice_is_cut_off(tmp_path, monkeypatch, size):
+    """A longer point was clipped at 1280 x 720 (seen in a screenshot, 2026-12-14): every label must get the height
+    its words need at the width it has."""
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    from dualsense_health.monitor import settings
+
+    settings.save("intro", False)
+    from dualsense_health.sim.driver import AppDriver
+
+    d = AppDriver("healthy", mode="dark", size=size)
+    try:
+        d.window.ask_translator()
+        d.pump(1.2)
+        sheet = d.window.translator_sheet
+        labels = [lab for pair in sheet.points for lab in pair] + [sheet.findChild(type(sheet.points[0][0]))]
+        for lab in labels:
+            if lab is None or not lab.isVisible() or not lab.wordWrap():
+                continue
+            need = lab.heightForWidth(lab.width())
+            assert need <= lab.height() + 1, f"{lab.text()[:40]!r} needs {need} px, has {lab.height()} at {size}"
+    finally:
+        d.close()

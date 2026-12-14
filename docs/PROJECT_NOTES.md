@@ -4225,3 +4225,26 @@ games, SDL games and native PlayStation games don't need it at all.
   - Street Fighter 6: native (`StreetFighter6.exe` names the DualSense).
   - Forza Horizon 6: can't tell. A real test will settle it.
 - So HidHide is a niche extra: its honest use is "the translator is on for a game that can also see the DualSense".
+
+## 91. Audit: wording made plain and consistent with what we measured (2026-12-14)
+
+The owner's conclusion: HidHide is for very specific cases. Most games work with the translator alone, or don't need
+a translator at all (Steam Input, native PlayStation support). Wording is UI, so it must be simple.
+- **Notice (NOTICE_VERSION 2, so it's shown again once):**
+  - The lead now says Steam games don't need the translator.
+  - The point "One controller, not two" became **"If a game shows two controllers"**: most games see only the Xbox
+    one, and the optional HidHide is for the few that also see the DualSense.
+  - The HidHide needs line now reads "Optional, rarely needed".
+  - The anti-cheat point is unchanged here; the Mac branch has the owner's "not tested yet" version.
+- **Status lines are calm** (no "may see two controllers" alarm when HidHide is missing), the replug line is plain,
+  and the jargon is gone ("would have hidden the DualSense from DualHealth too").
+- **Games check:** the xinput tip and the advice contradicted each other. The tip said "turn on the translator, from
+  Steam or not" while the advice said Steam doesn't need it. Now a Steam game's tip says Steam Input (on by default),
+  and a non-Steam game's tip names the translator. The advice is one short line per game.
+- **New traps** (all fail on the old wording):
+  - the tip and the advice never contradict;
+  - no jargon (XInput, DirectInput, SDL, DLL, driver…) in anything a person reads about the translator;
+  - every line stays short; HidHide is never presented as needed;
+  - **no notice text is cut off** at 1280 × 820 or 1280 × 720.
+- **Found by a screenshot, not a test:** the longer HidHide point was clipped at 1280 × 720. It's shortened now, and
+  the clipping test proves it catches the long version.

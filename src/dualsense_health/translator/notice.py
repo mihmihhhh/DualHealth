@@ -11,11 +11,12 @@ import sys
 SETTING = "xbox_translator"  # on/off, off by default
 HIDE_SETTING = "xbox_translator_hide"  # hide the DualSense from games while translating (HidHide), on by default
 ACCEPTED = "xbox_translator_accepted"  # the NOTICE_VERSION last agreed to (0 = never)
-NOTICE_VERSION = 1
+NOTICE_VERSION = 2  # 2: Steam games don't need it; HidHide is rarely needed (§90)
 
 TITLE = "Xbox translator"
-LEAD = ("Some games only understand Xbox controllers. While this is on, those games see your DualSense as an Xbox "
-        "controller, and their rumble comes back to the DualSense.")
+LEAD = ("Some games only understand Xbox controllers. While this is on, they see your DualSense as an Xbox "
+        "controller, and their rumble comes back to the DualSense. Games started from Steam don't need it: Steam "
+        "Input already does this.")
 POINTS = (
     ("You choose what to install",
      "DualHealth never installs drivers. The list below shows what's already on this PC and where to get the "
@@ -23,9 +24,9 @@ POINTS = (
     ("Not for games with anti-cheat",
      "Online games with strict anti-cheat (many shooters) may block a virtual controller or flag your account. "
      "Switch it off before playing them."),
-    ("One controller, not two",
-     "With HidHide, games see only the Xbox controller while this is on (Xbox prompts, no adaptive triggers). "
-     "The DualSense comes back when you switch off or close DualHealth. Without HidHide, some games see both."),
+    ("If a game shows two controllers",
+     "Most games see only the Xbox one. For the few that also see the DualSense, the optional HidHide hides it. "
+     "No adaptive triggers while it's on."),
     ("Stays on this computer",
      "Nothing is sent anywhere. It runs only while DualHealth is open."),
 )
@@ -39,15 +40,13 @@ NO_DRIVER = ("Needs the ViGEmBus driver, which isn't on this PC. Switch on to se
 READY = "Off. Games that only understand Xbox controllers won't see the DualSense."
 RUNNING = "On: games see an Xbox controller"  # status() adds " (player N)."
 
-HIDE_NOT_INSTALLED = ("Some games may see two controllers: hiding the DualSense needs HidHide, which isn't on this PC "
-                      "(DualHealth doesn't install drivers).")
-HIDE_OFF = "Off. Games that read the DualSense directly may see two controllers."
+# HidHide is rarely needed (§89–90): only a game that also reads the DualSense shows two controllers. Calm words.
+HIDE_NOT_INSTALLED = "If a game shows two controllers, the optional HidHide fixes that."
+HIDE_OFF = "Hiding is off: a game that also reads the DualSense may show two controllers."
 HIDE_WAITING = "Hides the DualSense from games while the translator is on."
-HIDE_ON = "The DualSense is hidden from games until you switch off."
-HIDE_REPLUG = ("HidHide isn't active for this controller yet: unplug and replug it (or restart the PC), so games "
-               "see one controller.")
-HIDE_BLOCKED_US = ("Nothing hidden: HidHide would have hidden the DualSense from DualHealth too. Games may see two "
-                   "controllers.")
+HIDE_ON = "Games see one controller: the DualSense is hidden from them until you switch off."
+HIDE_REPLUG = "To finish setting up HidHide, unplug and replug the controller (or restart the PC)."
+HIDE_BLOCKED_US = "HidHide didn't work with DualHealth here, so nothing is hidden. Most games don't need it."
 
 
 # What the translator needs, shown on the notice with what's already on this PC. DualHealth installs neither: the
@@ -56,7 +55,7 @@ HIDE_BLOCKED_US = ("Nothing hidden: HidHide would have hidden the DualSense from
 NEEDS_TITLE = "What it needs on this PC"
 NEEDS = (
     ("vigembus", "ViGEmBus", "Required: makes the Xbox controller.", "https://github.com/nefarius/ViGEmBus/releases"),
-    ("hidhide", "HidHide", "Optional: games see one controller, not two.",
+    ("hidhide", "HidHide", "Optional, rarely needed: for games that show two controllers.",
      "https://github.com/nefarius/HidHide/releases"),
 )
 INSTALLED = "Installed"
