@@ -28,10 +28,11 @@ from .games_check import GamesCheck
 from .settings_page import PlainRow, SettingRow, Switch, _gap, _heading, _margin, line_html
 
 XBOX_TITLE = tr("Xbox translator")
-XBOX_SUB = tr("Lets games that only understand Xbox controllers use your DualSense. Only while this app is open.")
+XBOX_SUB = tr("Lets games that only understand Xbox controllers use your DualSense. Keeps working after you close the "
+              "window, until you turn it off.")
 PS4_TITLE = tr("PS4 translator")
-PS4_SUB = tr("Lets games that know the PS4 controller, but not the DualSense, use your DualSense. Only while this app "
-             "is open.")
+PS4_SUB = tr("Lets games that know the PS4 controller, but not the DualSense, use your DualSense. Keeps working after "
+             "you close the window, until you turn it off.")
 KIND_TITLE = tr("Games see")
 KIND_SUB = {notice.XBOX: tr("An Xbox controller. For games made for Xbox controllers."),
             notice.PLAYSTATION: tr("A PS4 controller: the same buttons, touchpad, motion and light bar. Adaptive "
@@ -59,6 +60,7 @@ FACTS = (
      tr("Most games see only the translated one. If one shows both, install HidHide, then turn on \"Hide the "
         "DualSense from games\" above.")),
     notice.POINTS[3],  # stays on this computer
+    notice.POINTS[4],  # keeps working after the window closes
 )
 PAD_HINT_OFF = tr("A preview: once the translator is on, games see exactly this.")
 PAD_HINT_ON = tr("Live: exactly what games see right now.")
@@ -256,7 +258,7 @@ class XboxPage(QWidget):
         trans = self._translator()
         if trans is None:
             return
-        running = trans.engine.running
+        running = trans.running if hasattr(trans, "running") else trans.engine.running
         kind = notice.kind()
         self._show_kind(kind)
         idle = PS4_SUB if kind == notice.PLAYSTATION else XBOX_SUB
