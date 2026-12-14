@@ -3,6 +3,8 @@ vertically · #20 stale words · #26 Settings copy · #28 Help row order."""
 
 from __future__ import annotations
 
+from html import unescape
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -255,3 +257,88 @@ def test_settings_with_the_xbox_row_fits_1280_by_820_without_scrolling(driver, m
         page._refresh_xbox()
         d.pump(0.3)
         assert area.verticalScrollBar().maximum() == 0, (status[0], area.verticalScrollBar().maximum())
+
+
+def _xbox_page(driver, monkeypatch, running, status, hide, mode="dark", size=(1280, 820)):
+    """The Windows Settings page with the translator faked to a state; returns (driver, page, row's html)."""
+    import types
+
+    _windows_settings(monkeypatch)
+    d = driver(size)
+    if mode != "dark":
+        d.window.set_theme(mode)
+    page = d.page("Settings")
+    d.pump(0.5)
+    fake = types.SimpleNamespace(engine=types.SimpleNamespace(running=running), status=lambda: status,
+                                 hide_status=lambda: hide)
+    monkeypatch.setattr(page, "_translator", lambda: fake)
+    page._refresh_xbox()
+    d.pump(0.3)
+    return d, page, page.xbox_sub.text()
+
+
+@pytest.mark.parametrize("mode", ["dark", "light"])
+def test_replug_is_a_calm_to_do_not_a_warning_or_an_error(driver, monkeypatch, mode):
+    """§88: HidHide only attaches after a replug. The sentence reads as a to-do in the plain text colour, with a small
+    bold "To do:" in front of it; the status words before it stay grey, and nothing turns amber or red."""
+    from dualsense_health.translator import notice
+    from dualsense_health.ui import theme
+
+    d, page, html = _xbox_page(driver, monkeypatch, True, ("running", notice.RUNNING + " (player 1)."),
+                               ("replug", notice.HIDE_REPLUG), mode=mode)
+    assert notice.HIDE_REPLUG in unescape(html) and "<b>To do:</b>" in html
+    assert theme.WATCH.lower() not in html.lower() and "#ff8286" not in html.lower() and "#d9474f" not in html.lower()
+    assert f"color:{theme.TEXT};" in html
+    assert page.xbox_sub.accessibleDescription() == f"{notice.RUNNING} (player 1). {notice.HIDE_REPLUG}"
+    assert page.xbox.on
+    d.pump(0.2)
+
+
+@pytest.mark.parametrize("mode", ["dark", "light"])
+def test_nothing_hidden_is_the_soft_amber_warning_not_a_failure(driver, monkeypatch, mode):
+    """§88: when HidHide would have hidden the DualSense from DualHealth too, nothing is hidden. That sentence is the
+    amber warning tone, not the error red; a real failure to hide still reads as an error."""
+    from dualsense_health.translator import notice
+    from dualsense_health.ui import theme
+
+    d, page, html = _xbox_page(driver, monkeypatch, True, ("running", notice.RUNNING + " (player 1)."),
+                               ("error", notice.HIDE_BLOCKED_US), mode=mode)
+    assert notice.HIDE_BLOCKED_US in unescape(html) and "To do" not in html
+    assert f"color:{theme.WATCH};" in html
+    assert "#ff8286" not in html.lower() and "#d9474f" not in html.lower()
+    # the same state with some other failure keeps the error tone
+    import types
+
+    fake = types.SimpleNamespace(engine=types.SimpleNamespace(running=True), status=lambda: ("running", "On."),
+                                 hide_status=lambda: ("error", "Couldn't show the DualSense to games again: x"))
+    monkeypatch.setattr(page, "_translator", lambda: fake)
+    page._refresh_xbox()
+    assert f"color:{theme.WATCH};" not in page.xbox_sub.text()
+    d.pump(0.2)
+
+
+@pytest.mark.parametrize("size", [(1280, 820)], ids=["1280x820"])
+@pytest.mark.parametrize("hide", ["replug", "blocked"])
+def test_the_new_hide_states_fit_settings_without_scrolling(driver, monkeypatch, size, hide):
+    from PySide6.QtWidgets import QScrollArea
+
+    from dualsense_health.translator import notice
+
+    state = ("replug", notice.HIDE_REPLUG) if hide == "replug" else ("error", notice.HIDE_BLOCKED_US)
+    d, page, _ = _xbox_page(driver, monkeypatch, True, ("running", notice.RUNNING + " (player 1)."), state, size=size)
+    area = page
+    while area is not None and not isinstance(area, QScrollArea):
+        area = area.parentWidget()
+    assert area.verticalScrollBar().maximum() == 0, area.verticalScrollBar().maximum()
+
+
+def test_the_mac_settings_page_is_unchanged_by_the_hide_states(driver):
+    """No translator on a Mac (§85): no row, no switch, and the page doesn't know the hide states."""
+    import sys
+
+    if sys.platform == "win32":
+        pytest.skip("Windows has the row")
+    d = driver()
+    page = d.page("Settings")
+    d.pump(0.3)
+    assert page.xbox is None and not hasattr(page, "xbox_row")
