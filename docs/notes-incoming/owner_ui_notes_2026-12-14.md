@@ -134,3 +134,11 @@ after the latest History or Known issues layout changes.
 - `tools/readme_shots.py` re-takes the README pictures after your UI pass (it needs a real screen, and supports the
   Mac too).
 - DualHealth Lite (no 3D view) will want its own download button next to these, later.
+
+**17. The very last step: `docs/FINAL_PRESENTATION_PASS.md`.**
+After all of the above (and DualHealth Lite), work through that checklist, so the GitHub page matches the finished
+app. That covers:
+- re-taking the pictures (`tools/readme_shots.py`, `tools/social_preview.py`);
+- checking every README claim against the finished UI, and rewording or explaining anything that changed;
+- the Mac and Lite download buttons;
+- the merge to main (the landing page), and the first release.
