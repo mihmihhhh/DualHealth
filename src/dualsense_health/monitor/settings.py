@@ -10,7 +10,8 @@ from ..storage.paths import data_dir
 DEFAULTS = {"background_tracking": False, "reduced_motion": False, "health_notices": True, "sounds": True,
             "music": True, "intro": True,
             "sound_volume": 0.5, "music_volume": 0.5,
-            "controller_nav": True, "light_cues": False}  # 50 % = the levels the sounds were designed at (§46)
+            "controller_nav": True, "light_cues": False,
+            "welcome_seen": 0}  # 50 % = the sounds' design levels (§46); welcome_seen: about.WELCOME_VERSION seen
 
 
 def is_scratch() -> bool:

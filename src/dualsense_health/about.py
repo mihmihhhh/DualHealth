@@ -1,0 +1,132 @@
+"""What the app is, and what it promises: the first-launch welcome notice and the About facts (§84). Logic and words
+only; how they look is the Mac UI session's (an opaque sheet like ui/register.py, after the intro, before the
+controller registration).
+
+Every sentence here must stay TRUE. Checked 2026-12-14 against the code:
+- no network code anywhere in src/ (the only links open the browser on a click: the 3D model's credits);
+- data lives in the data folder (storage/paths.py) and the logs in its logs/ folder;
+- the controller is changed permanently only by "Keep permanently", asked first, over the USB cable;
+- tracking at login only through the Settings switch (off by default);
+- no drivers installed and Windows settings never changed (the Xbox translator, when built, gets its own notice).
+"""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import __version__
+
+APP_NAME = "DualHealth"
+COPYRIGHT = "Copyright (c) 2026 M"
+LICENCE = "MIT License"
+NOT_AFFILIATED = ("DualSense and PlayStation are trademarks of Sony Interactive Entertainment. DualHealth is an "
+                  "independent project, not affiliated with or endorsed by Sony.")
+
+# Raise when the promises change: everyone sees the notice again once.
+WELCOME_VERSION = 1
+SETTING = "welcome_seen"  # the WELCOME_VERSION last acknowledged (0 = never)
+
+
+@dataclass(frozen=True)
+class Point:
+    title: str
+    text: str
+
+
+WELCOME_TITLE = "Welcome to DualHealth"
+WELCOME_LEAD = "A health check for your DualSense: it tests, calibrates and keeps a record of how it's doing."
+WELCOME_POINTS = (
+    Point("Stays on this computer",
+          "Your history, calibrations and settings are saved here only. Nothing is sent anywhere: no account, no "
+          "analytics, no ads."),
+    Point("Changes only what you ask for",
+          "Tests and calibrations are temporary until you choose Keep, and a permanent save only happens over the "
+          "USB cable. Background tracking is off until you switch it on."),
+    Point("Not made by Sony",
+          "An independent app that talks to the controller over the same connection games use."),
+)
+WELCOME_BUTTON = "Got it"
+WELCOME_FOOT = "You can read this again in Settings ▸ About."
+
+
+def welcome_due(cfg: dict | None = None) -> bool:
+    """Show the notice: never acknowledged, or acknowledged before the promises changed."""
+    if cfg is None:
+        from .monitor import settings
+
+        cfg = settings.load()
+    try:
+        return int(cfg.get(SETTING, 0)) < WELCOME_VERSION
+    except (TypeError, ValueError):
+        return True
+
+
+def welcome_seen() -> None:
+    """The person pressed "Got it". Never raises: worst case, they see it once more."""
+    try:
+        from .monitor import settings
+
+        settings.save(SETTING, WELCOME_VERSION)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def welcome_text() -> str:
+    """The notice as plain text (screen readers, tests, a fallback dialog)."""
+    lines = [WELCOME_TITLE, "", WELCOME_LEAD, ""]
+    for p in WELCOME_POINTS:
+        lines += [p.title, p.text, ""]
+    return "\n".join(lines + [WELCOME_FOOT])
+
+
+# ------------------------------------------------------------------------------------------ About
+def licences_dir() -> Path | None:
+    """The folder with every licence text: in the packaged app `licenses/` beside the code, from source the repo."""
+    here = Path(__file__).resolve().parent
+    for d in (here.parent / "licenses", here.parents[1] / "licenses" if len(here.parents) > 1 else None):
+        if d is not None and d.is_dir():
+            return d
+    return None
+
+
+def facts() -> list[tuple[str, str]]:
+    """(label, value) rows for Settings ▸ About, and for a support message."""
+    from . import applog
+    from .storage.paths import data_dir
+
+    try:
+        import PySide6
+
+        qt = PySide6.__version__
+    except Exception:  # noqa: BLE001
+        qt = "?"
+    return [
+        ("Version", __version__),
+        ("System", f"{_os_name()}, Python {sys.version.split()[0]}, Qt {qt}"),
+        ("Data folder", str(data_dir())),
+        ("Logs", str(applog.log_dir())),
+        ("Licence", f"{LICENCE}. {COPYRIGHT}."),
+        ("Trademarks", NOT_AFFILIATED),
+    ]
+
+
+def support_text() -> str:
+    """Copy-paste block for a bug report: versions and paths only, nothing about the person or their controller."""
+    return "\n".join(f"{k}: {v}" for k, v in facts() if k in ("Version", "System"))
+
+
+def _os_name() -> str:
+    import platform
+
+    if sys.platform == "win32":
+        build = sys.getwindowsversion().build
+        return f"Windows {'11' if build >= 22000 else '10'} (build {build})"
+    if sys.platform == "darwin":
+        return f"macOS {platform.mac_ver()[0]}"
+    return platform.platform()
+
+
+__all__ = ["APP_NAME", "NOT_AFFILIATED", "WELCOME_POINTS", "facts", "licences_dir", "support_text", "welcome_due",
+           "welcome_seen", "welcome_text"]
