@@ -4815,3 +4815,47 @@ The Mac agent wrote the Windows Lite build (§101, docs/RELEASE_LITE.md) without
 - **Lint:** the Mac agent's tools break the 120-character limit, with a few unused imports and variables
   (`uv run ruff check tools`: about 40 findings, all in tools, none in src or tests). That cleanup is the Mac agent's.
 
+
+## 103. Windows check of the Mac's overnight work (items 1–18, Lite): what broke on Windows and the fixes (2026-12-15)
+
+The Mac agent built items 1–18 and Lite without a Windows PC. On the owner's PC, the full suite had 97 failures and
+one group hung for over an hour. What they were:
+
+- **A real Windows bug: settings saves failed, and a busy read could lose the settings.**
+  - Since §99 the tracker reads settings.json every second. On Windows a file another process has open can't be
+    replaced, and one being replaced can't be opened.
+  - Measured with one thread saving and one reading: **1,748 of 2,466 saves failed** ("Access is denied").
+  - Worse, a busy read was taken for a missing file. It fell back to the backup copy, or to the defaults, which the
+    next save could write back over the person's settings.
+  - Fix: `storage/jsonfile.busy_retry`. On Windows a PermissionError is retried for up to about a second, then
+    raised (a read-only folder still fails). Same stress test after the fix: 0 failures.
+  - Tests: `tests/test_jsonfile_busy.py` (an open handle, the stress loop, a busy read, a real permission error).
+- **The same weakness in the translator's hand-over files** (`translator/shared.py`):
+  - A busy `translator_state.json` read as "no tracker", so the window could plug in a second virtual pad, the thing
+    §99 exists to prevent.
+  - The tracker's every-second publish failed while the window had the file open.
+  - Both now use `busy_retry`. `monitor/lease.py`'s lock is written in place, never swapped, so it's fine.
+- **Tests started real background trackers.** Switching the translator on in a test made the app launch a real
+  `python -m dualsense_health.monitor`.
+  - A full run left **40** of them running. Each used a scratch data folder, but opened the real controller.
+  - No virtual pad was left behind, the real login entry was never touched (tests use a scratch Run key, §70), and
+    the owner's own tracker was never touched.
+  - Fix: `tests/conftest.py` stands in for `control.subprocess`, so the app's own launch raises. The app already
+    treats that as "no tracker", and the window keeps the translator. That cleared 20 translator / HidHide / PS4
+    failures, which were really the stray tracker's doing.
+- **Tests that hadn't followed the new code** (fine on the Mac only because they skip or take Mac paths there):
+  - **The close dialog:** answered "choice 0", which on Windows is "Keep it running in the background". It now
+    answers with the button's words.
+  - **The wipe:** the stand-in for `control.stop` didn't take `everything=True`.
+  - **Fake trackers and hub:** a bare `Tracker` needs its `translation` part, and the fake hub needs `connected`.
+  - **The view controls:** they now walk bar, light, tilt, pill.
+  - **Pretend-Mac bundle tests** (POSIX paths, `os.getuid`) skip off the Mac.
+  - **Viewer files** are read as UTF-8 (Windows read them as cp1252).
+- **Left for the Mac agent:**
+  - **Translations:** the 10 new Lite strings are missing in the 11 languages, so `test_i18n_catalogs` fails (55
+    cases).
+  - **The Mac build file:** `packaging/macos/DualHealth.spec` was added on both mac-overview-3d (the early "hook"
+    version) and mac-lite (the finished one). windows-phase keeps the mac-lite version.
+- **The owner's start-at-login entry** was rewritten to point at a temporary copy the PC agent opened the app from
+  (`autostart.repair`: the app follows itself). It isn't changed back without the owner's yes. It corrects itself
+  the next time the owner opens DualHealth from their usual folder.
