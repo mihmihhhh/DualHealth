@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. Working log or brief for finished work; nothing in it is still open (checked against the code).**
+
 # Shared brief: minor-fix round after the final audit (2026-12-13)
 
 Read this whole file first. Then read your own task in the spawn message.

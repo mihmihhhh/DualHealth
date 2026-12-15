@@ -47,7 +47,7 @@ def edition_marker(build_dir: Path, lite: bool) -> tuple[str, str]:
 
 def package_files(pkg: Path, skip_suffixes: tuple[str, ...] = (), lite: bool = False) -> list[tuple[str, str]]:
     """Every non-Python file of the package (fonts, icons, the 3D viewer's web files, native/), same layout. Lite:
-    without the viewer's web files and the model."""
+    without the viewer's web files and the model. Each edition keeps only its own guide screenshots."""
     out = []
     for f in sorted(pkg.rglob("*")):
         if not f.is_file() or "__pycache__" in f.parts or f.suffix in (".py", ".pyc") or f.suffix in skip_suffixes:
@@ -57,6 +57,8 @@ def package_files(pkg: Path, skip_suffixes: tuple[str, ...] = (), lite: bool = F
             continue
         if lite and any(rel.parts[: len(d)] == d for d in LITE_SKIPPED_DIRS):
             continue
+        if rel.parts[:4] == ("ui", "assets", "guide", "full" if lite else "lite"):
+            continue  # the guide's screenshots: each edition ships its own, not the other's
         out.append((str(f), str(Path("dualsense_health") / rel.parent)))
     return out
 

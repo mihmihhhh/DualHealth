@@ -77,3 +77,14 @@ Modern Standard Arabic, right-to-left, Western digits 0-9. Calm, short, neutral.
   menu, the page, the notice, Help and Settings.
 - Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
   wants it. Adaptive triggers stay off in both modes: keep the term already used for them.
+
+## Added with the Lite edition, the guide and Turn off controller (2026-12-15)
+| English | ar |
+|---|---|
+| guide (in-app "How to use") / topics | الدليل / المواضيع |
+| edition / DualHealth Lite | الإصدار / DualHealth Lite (name kept) |
+| turn off (controller) | إطفاء (matches the older "أطفئ"); turn on = تشغيل |
+| the Bin (macOS) | سلة المهملات |
+| reset hole (pin hole by SONY) | الثقب الصغير في الخلف |
+| grade | التقدير |
+- Create is always followed by its place: "Create (الزر الصغير على يسار لوحة اللمس)"; the name stays Latin.

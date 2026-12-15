@@ -1,3 +1,5 @@
+> **OPEN: work in flight. The post-ship item P1 (Compatibility on Mac) is still waiting for the owner.**
+
 # Mac roadmap, 2026-12-14 evening (Mac agent; owner away, reviews afterwards)
 
 Source: docs/notes-incoming/owner_ui_notes_2026-12-14.md items 1–18, from the Windows agent and the owner.
@@ -26,6 +28,19 @@ Source: docs/notes-incoming/owner_ui_notes_2026-12-14.md items 1–18, from the 
 | # | Item | Notes |
 |---|---|---|
 | 19 | In-app guide in Settings: an illustrated "How to use DualHealth" (like the README but in the app style) with real screenshots annotated with drawn circles and arrows showing where to click for each test, calibration, History, light cues, Compatibility (Windows) | translated (12 languages), screenshots per theme; Lite variant without the Overview |
-| 20 | Demo video with subtitles explaining the app, to send to people: includes the 3D DualSense moving | after the final UI; subtitles in English (others optional) |
+| 20 | ~~Demo video~~ | DROPPED for now (owner, 2026-12-15) |
 
 Merge plan: fit_fixes (main checkout: Compatibility page fit + catalogs) and lite_build (worktree lite) run apart; the integration worker merges them and resolves any overlap (main_window page list, xbox.py, settings_page, catalogs), keeping both.
+
+## Follow-ups from Lite review (Mac agent)
+- Sound & light ▸ Lights menu shows both pickers ("Player lights", "Mute light") and tests ("Player LEDs", "Mute LED"): confusing. Group them: a "Set" section and a "Test" section, or name the tests "Test player LEDs" / "Test mute LED".
+- `*.spec` was gitignored: packaging/macos/DualHealth.spec only enters git with mac-lite (negation added there). The integrate-final Mac build may lack it until mac-lite merges.
+- Lite running memory 221 MB (target was ~110): ~55 MB is the wave tile cache; owner to decide whether Lite trims it.
+
+- Wording rule (owner): every mention of the Create button says where it is: "Create (the small button left of the touchpad)" — in pairing_steps, the Settings switch note, the new Q&A, the guide, all 12 languages.
+- New Help Q&A (next round): "Turning it off, using it with another device, and a full reset" (hold PS 10 s; Settings ▸ Turn off controller; pairing with Create + PS; the reset hole on the back next to SONY, pin 5 s); same in the in-app guide with drawn arrows.
+
+## After shipping (post-v1, owner 2026-12-15)
+| # | Item | Notes |
+|---|---|---|
+| P1 | **Compatibility on Mac** (DualSense as an Xbox / PS4 pad for games that only understand those) | Not in v1: Mac games mostly read the DualSense natively (GameController since macOS 11.3, Steam Input). Needs a DriverKit/HID virtual-device system extension → an Apple-granted entitlement (request + wait), a paid Developer ID, a user-approved System Extension, and no HidHide equivalent (games may see two pads). Research first: the entitlement request, Karabiner's DriverKit virtual HID as prior art, which Mac games actually fail without an Xbox pad. Start only with a real game that needs it. |

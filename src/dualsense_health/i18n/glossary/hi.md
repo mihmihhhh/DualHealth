@@ -72,3 +72,14 @@
   menu, the page, the notice, Help and Settings.
 - Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
   wants it. Adaptive triggers stay off in both modes: keep the term already used for them.
+
+## Added with Lite edition, in-app guide, Turn off controller (2026-12-15)
+| English | hi |
+|---|---|
+| guide (in-app, "How to use {app}") | गाइड (title: "{app} का उपयोग"); Topics = विषय |
+| edition / DualHealth Lite | एडिशन / DualHealth Lite (product name kept) |
+| turn off (controller) | बंद करें / कंट्रोलर बंद करें (turn on again = दोबारा चालू करें) |
+| Bin (macOS Trash) | ट्रैश ("ट्रैश में डालें") |
+| full reset / reset hole | पूरा रीसेट / SONY के पास वाला छोटा छेद (SONY stays Latin) |
+| Create location phrase | Create (टचपैड के बाईं ओर का छोटा बटन) |
+| pair | पेयर करें |

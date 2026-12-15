@@ -80,3 +80,14 @@ Esc is written "Échap" in prose.
   menu, the page, the notice, Help and Settings.
 - Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
   wants it. Adaptive triggers stay off in both modes: keep the term already used for them.
+
+## Lite, guide, turn off (added with the final integration)
+| English | French |
+|---|---|
+| DualHealth Lite | DualHealth Lite (product name kept); Lite = Lite; Edition = Édition |
+| in-app guide / topic | guide / sujet ("Utiliser {app}", "Suivant", "{n} sur {total}") |
+| Bin (macOS) | Corbeille ("Placer dans la Corbeille", button "À la Corbeille") |
+| turn off (controller) | éteindre ("Éteindre la manette"); "Rester allumée" = Keep it on; turn on again = rallumer |
+| full reset / reset hole | réinitialisation complète / petit trou au dos, à côté de SONY (épingle) |
+| mute light / player lights | LED micro / LED joueur (side lights stay "lumières latérales") |
+| Create location phrase | "Create (le petit bouton à gauche du pavé tactile)" |

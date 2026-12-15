@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. Working log or brief for finished work; nothing in it is still open (checked against the code).**
+
 # Overview polish log (resume worker, 2026-12-13)
 
 ## 0. Audit of the crashed worker's edits (read via diff stat + targeted diffs; not yet run)

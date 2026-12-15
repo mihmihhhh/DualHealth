@@ -69,8 +69,23 @@ tested on a real PC. On Windows the installer enforces it:
 - Test: `tests/test_lite_edition.py::test_only_one_edition_is_ever_installed_on_windows` checks that the two AppIds
   point at each other.
 
-**On the Mac** a `.app` is dragged in, so no installer can stop both being there. That's the Mac agent's call: for
-example, a one-time note at launch when the other app is found.
+**On the Mac** a `.app` is dragged in, so no installer can stop both being there; the app does it at launch instead
+(`other_edition.py`, `ui/other_edition_sheet.py`; only a packaged Mac app, never from source, on Windows or on Linux):
+
+- Once the app has arrived (after the intro, the welcome and the registration, never over another sheet) it looks for the
+  OTHER edition's `.app` in `/Applications` and `~/Applications` by **bundle id** (`app.dualhealth.DualHealth` /
+  `app.dualhealth.DualHealthLite`, read from `Contents/Info.plist`), not by name.
+- If found, a sheet says: "*X* is also on this Mac. Only one of the two should be installed. Move *X* to the Bin? Your
+  history, settings and calibrations are kept: both use them." Buttons: **Move to the Bin** and **Not now** (the safe
+  default: Esc, ○ and Enter all choose it). "Not now" remembers nothing: it asks again at the next launch.
+- If the other app is open (NSRunningApplication, by bundle id), the sheet says to quit it first and moves nothing; quit it
+  and press the button again.
+- On yes, in this order: the shared tracker is stopped **only if the other edition's program started it**; the
+  `com.dualsensehealth.tracker` LaunchAgent is removed **only if it points at the other app** (one that points at this
+  app stays); then the `.app` goes to the Bin with `NSWorkspace.recycleURLs` (never `rm`, so it can be put back). Last, the
+  sheet says to switch background tracking on again in Settings if it was on, as the Windows setup does.
+- The history, settings, calibrations and logs (the shared data folder) are never touched.
+- Tests: `tests/test_other_edition.py` (mocks only: nothing real is moved, no real LaunchAgent or tracker is touched).
 
 ### If both are present anyway (a Mac, or a copied folder): what is shared
 

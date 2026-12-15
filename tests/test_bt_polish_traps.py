@@ -15,6 +15,7 @@ import ctypes
 import sys
 import threading
 import time
+import types
 from pathlib import Path
 
 import numpy as np
@@ -520,7 +521,8 @@ def test_background_tracker_switches_bluetooth_to_full_reports(monkeypatch, tmp_
     monkeypatch.setattr(tr.hid, "device", Dev)
     t = tr.Tracker.__new__(tr.Tracker)
     t.dev = None
-    t.translation = type("NoPad", (), {"attach": lambda *_a: None})()  # its translator (§99): no pad
+    t.holdoff = tr.turnoff.Holdoff()  # __init__ is skipped; _open asks the hold-off first (Turn off controller)
+    t.translation = types.SimpleNamespace(attach=lambda _d, _transport: None)  # and hands the pad to the translator
     assert t._open() and 0x05 in asked
 
 

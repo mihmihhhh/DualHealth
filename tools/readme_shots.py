@@ -3,7 +3,7 @@ surface, so only a screen grab shows it.
 
     uv run python tools/readme_shots.py
 
-A scratch data folder (never the real one), 30 days of sample history (tools/seed_history.py, under the
+A scratch data folder (never the real one), 30 days of calm sample history (tools/seed_history.py --calm, under the
 simulator's id), the simulated controller, no sound. A DualHealth window flashes through a few pages for about
 half a minute. Also writes docs/assets/icon.png from the app icon. Re-run after UI changes: the README shows
 whatever this captures.
@@ -38,8 +38,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "windows" if sys.platform == "win32" el
 
 def seed() -> None:
     db = Path(os.environ["DSH_DATA_DIR"]) / "history.sqlite"
-    subprocess.run([sys.executable, str(ROOT / "tools" / "seed_history.py"), str(db), "--fresh", "--id", SIM_ID],
-                   check=True, env=os.environ.copy())
+    cmd = [sys.executable, str(ROOT / "tools" / "seed_history.py"), str(db), "--fresh", "--calm", "--id", SIM_ID]
+    subprocess.run(cmd, check=True, env=os.environ.copy())
 
 
 def main() -> None:
@@ -50,8 +50,14 @@ def main() -> None:
 
     import dualsense_health.ui.view3d.widget  # noqa: F401  (registers the 3D view's scheme before the app)
     from dualsense_health.monitor import settings
-    from dualsense_health.ui import theme
-    from dualsense_health.ui.main_window import PAGES, MainWindow
+    from dualsense_health.ui import main_window, theme
+    from dualsense_health.ui.main_window import XBOX, MainWindow
+
+    if XBOX not in main_window.PAGES:  # Compatibility is Windows only: on a Mac the page is added just for the picture
+        pages = list(main_window.PAGES)
+        pages.insert(pages.index("History") + 1, XBOX)
+        main_window.PAGES = tuple(pages)
+    PAGES = main_window.PAGES
 
     settings.save("intro", False)
     settings.save("welcome_seen", 99)

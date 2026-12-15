@@ -78,3 +78,14 @@ L1 L2 L3 R1 R2 R3, PS, Create, Options stay English. Mute button = botón de sil
   menu, the page, the notice, Help and Settings.
 - Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
   wants it. Adaptive triggers stay off in both modes: keep the term already used for them.
+
+## Added with Lite, the in-app guide and Turn off (2026-12-15)
+| English | es |
+|---|---|
+| guide / topics / Next | guía / temas / Siguiente |
+| edition / Lite | edición / Lite (DualHealth Lite kept as written) |
+| Bin (macOS) | Papelera; "this Mac" = "este Mac" |
+| turn off (controller) | apagar / apagado; turn on = encender |
+| full reset | restablecimiento total; the hole on the back = "el agujero pequeño de la parte trasera" |
+| Create location phrase | Create (el botón pequeño a la izquierda del panel táctil) |
+- Light/LED names follow the earlier entries: LED de jugador, LED de silencio, luces laterales. Cmd is written ⌘.

@@ -17,54 +17,64 @@ only they can change.
 
 - [ ] Every branch merged into one (windows-phase and mac-overview-3d); `uv run ruff check src tests` clean; the full
       test suite green, in groups.
-- [ ] `docs/notes-incoming/`: every brief item done, or moved to `docs/LIMITATIONS.md` as an honest limit. The folder
+- [x] `docs/notes-incoming/`: every brief item done, or moved to `docs/LIMITATIONS.md` as an honest limit. The folder
       is for work in flight: empty it or mark each file "resolved".
 
 ## 2. Pictures
 
-- [ ] `uv run python tools/readme_shots.py`: the README screenshots, from the finished UI. It needs a real screen.
-- [ ] Look at every picture. It shows the current design, with no debug overlays and no half-loaded 3D view, and
+- [x] `uv run python tools/readme_shots.py`: the README screenshots, from the finished UI. It needs a real screen.
+- [x] Look at every picture. It shows the current design, with no debug overlays and no half-loaded 3D view, and
       the sample history tells a calm, realistic story.
-- [ ] If the pages changed, update `SHOTS` in `tools/readme_shots.py` (for example the "Compatibility" page, or
+- [x] If the pages changed, update `SHOTS` in `tools/readme_shots.py` (for example the "Compatibility" page, or
       a new page worth showing) and the README's `<img>` tags together.
-- [ ] `uv run python tools/social_preview.py`. The owner uploads it: repo Settings ▸ General ▸ Social preview.
-- [ ] `docs/assets/icon.png` matches the app icon (`tools/make_app_icon.py`), if the icon changed.
+- [x] `uv run python tools/social_preview.py`. The owner uploads it: repo Settings ▸ General ▸ Social preview.
+- [x] `docs/assets/icon.png` matches the app icon (`tools/make_app_icon.py`), if the icon changed.
 
 ## 3. Words: check every claim against the finished app
 
 Read README.md line by line with the app open. Each sentence must be true and use the app's own names.
 
-- [ ] **The tagline and "What it does" table:** every feature named the way the app names it. Add anything new,
+- [x] **The tagline and "What it does" table:** every feature named the way the app names it. Add anything new,
       such as lighting controls, the gyro switch or the History conclusion; remove anything that's gone.
-- [ ] **The translator:**
+- [x] **The translator:**
   - the page's name, (renamed from "PS to Xbox" on 2026-12-14);
   - Xbox and PS4 as offered;
   - "anti-cheat is up to you";
   - "needs ViGEmBus you install yourself".
-- [ ] **Supported controllers:** the DualSense; the Edge "recognised but not tested", unless it has been tested
+- [x] **Supported controllers:** the DualSense; the Edge "recognised but not tested", unless it has been tested
       since; PS4 and PS3 pads "says so, not supported".
-- [ ] **Install:**
+- [x] **Install:**
   - the Windows steps still match the installer (button names, SmartScreen);
   - **the Mac section:** if a Mac download exists, add its button (see `docs/assets/download-windows-*.svg` for the
     pattern, one per GitHub theme) and replace "on its way";
   - **DualHealth Lite:** if it ships, give it its own button, with one line on how it differs (no 3D view, a much
     smaller download).
-- [ ] **"Your controller, your data":** still true. Compare with `src/dualsense_health/about.py` (the welcome) and
+- [x] **"Your controller, your data":** still true. Compare with `src/dualsense_health/about.py` (the welcome) and
       `PRIVACY.md`. All three must say the same thing.
-- [ ] **Questions:** the answers match the app's own FAQ (`ui/pages/faq.py`) and Help pages.
-- [ ] **Other docs:**
+- [x] **Questions:** the answers match the app's own FAQ (`ui/pages/faq.py`) and Help pages.
+- [x] **Other docs:**
   - `docs/LIMITATIONS.md` is current (anything fixed since is removed, anything new is added);
   - `docs/DEVELOPMENT.md` lists the current tools and layout;
   - `packaging/release-notes.md` is right for this release;
   - THIRD_PARTY_NOTICES.md and CREDITS.md cover every bundled part (`tools/collect_licenses.py`).
-- [ ] **pyproject.toml** `description`, and the installer's `AppComments` (`packaging/windows/DualHealth.iss`), say
+- [x] **pyproject.toml** `description`, and the installer's `AppComments` (`packaging/windows/DualHealth.iss`), say
       what the app is in the same words as the README tagline.
-- [ ] **Plain, short English** throughout: the owner's rule. No jargon a non-technical player wouldn't know, or
+- [x] **Plain, short English** throughout: the owner's rule. No jargon a non-technical player wouldn't know, or
       explain it in the same sentence.
 
 ## 4. The landing page and the release (owner + agent)
 
 The repo's landing page is the README on **main**. Nothing above is visible there until it is merged.
+
+> **Note for the owner (2026-12-15):** sections 1 (second bullet), 2 and 3 are done on branch `mac-presentation`.
+> Section 1's first bullet (every branch merged, full tests green) is the integration worker's. Still yours:
+> 1. Review and merge `mac-presentation` (and the final branch) into main; nothing here is pushed.
+> 2. Upload `docs/assets/social-preview.png` in Settings ▸ General ▸ Social preview, and fill the About box.
+> 3. Raise the version, tag, push the tag; then press the README buttons (Windows, Mac, Lite for each) on the live page.
+> 4. On Windows, check the installer's button names and the SmartScreen wording (not checkable on a Mac), and re-take
+>    `docs/assets/screens/translator.png` there if you want the picture from real Windows.
+> 5. Three notes stay open in `docs/notes-incoming/`: the Mac roadmap (P1, Compatibility on Mac, after launch), and the
+>    Windows checks for Turn off controller and the background translator.
 
 - [ ] **Owner:** approve the merge into main: a pull request from the final branch, merged by the owner.
 - [ ] **Owner, in repo Settings:**

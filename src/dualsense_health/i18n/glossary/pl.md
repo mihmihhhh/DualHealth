@@ -87,3 +87,14 @@ Catalog: `catalogs/pl.json` (1532 entries). Plural forms: one, few, many, other.
   menu, the page, the notice, Help and Settings.
 - Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
   wants it. Adaptive triggers stay off in both modes: keep the term already used for them.
+
+## Added with Lite and the in-app guide (2026-12-15)
+| English | pl |
+|---|---|
+| guide / topics / Next | przewodnik / tematy / Dalej |
+| edition / Lite | edycja / DualHealth Lite (product name, kept) |
+| the Bin (macOS) | Kosz |
+| Turn off controller | Wyłącz kontroler (button: Wyłącz / Nie wyłączaj) |
+| reset hole | mały otwór z tyłu, obok napisu SONY ("pełny reset", szpilka) |
+| player / mute light | LED gracza / LED wyciszenia |
+- Create is kept and always followed by "(mały przycisk na lewo od panelu dotykowego)"; no official Polish name is certain.

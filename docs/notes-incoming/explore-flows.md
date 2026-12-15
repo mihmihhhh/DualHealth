@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. The Sticks drift-check line exists ("Thumbs off for the drift check.").**
+
 # Explore fix round, area `flows` (Sticks, Help, Settings), 2026-12-13
 
 Files: `ui/pages/sticks.py`, `calibrate_card.py`, `range_card.py`, `landing_centre.py`, `flow_fx.py`, `faq.py`,

@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. Working log or brief for finished work; nothing in it is still open (checked against the code).**
+
 # Intro waves: real undulation (2026-12-14)
 
 Owner's verdict on the first "whip" (a time warp of the shared wave clock): "I like it but it's missing dynamism. Since

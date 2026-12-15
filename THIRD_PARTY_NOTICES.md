@@ -23,7 +23,8 @@ Qt WebEngine itself.
 | pefile | MIT | `licenses/pefile/` |
 | PySDL2 | Public domain / zlib | `licenses/PySDL2/` |
 | SDL2 (pysdl2-dll) | zlib (package: MPL-2.0) | `licenses/pysdl2-dll/` |
-| libopus 1.6.1 (Windows DLL, unmodified) | BSD-3-Clause | `dualsense_health/native/LICENSE-opus.txt` |
+| PyObjC (macOS only) | MIT | `licenses/pyobjc-framework-Cocoa/` (one text for all PyObjC parts) |
+| libopus 1.6.1 (Windows DLL and the Mac library, unmodified) | BSD-3-Clause | `dualsense_health/native/LICENSE-opus.txt` |
 | ViGEmClient (Windows DLL, unmodified; Xbox and PS4 translator) | MIT | `dualsense_health/native/LICENSE-ViGEmClient.txt` |
 | Hind, IBM Plex Sans / Mono | SIL OFL 1.1 | `dualsense_health/ui/assets/fonts/` |
 | three.js r170 | MIT | `dualsense_health/ui/view3d/web/vendor/three/LICENSE` |

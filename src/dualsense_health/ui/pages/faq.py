@@ -75,6 +75,14 @@ QA = (
                  tr("HD haptics work over USB and Bluetooth. On a Mac, Bluetooth makes them a little less smooth; on "
                     "Windows they come through in full (measured on the owner's PC)."))),
     (tr("USB or Bluetooth, Mac or Windows: what works where?"), None),  # the live comparison table
+    (tr("Turning it off, using it with another device, and a full reset"),
+     tr("To turn it off, hold PS for 10 seconds. Over Bluetooth you can also use Settings ▸ Your controller ▸ Turn off "
+        "controller.\n\n"
+        "It reconnects to the last device it was paired with. To pair a new one, hold Create (the small button left of "
+        "the touchpad) and PS until the light bar flashes quickly, then pick DualSense Wireless Controller in that "
+        "device's Bluetooth settings.\n\n"
+        "For a full reset, find the small hole on the back, next to the SONY lettering. Push a pin in and hold it for "
+        "5 seconds, then reconnect with the USB cable and press PS.")),
     (tr("Will my games work with it?"),
      tr("Help ▸ Will games see it? checks this computer the way games do.\n\n"
         "Check a game… reads a game's files and tells you whether it supports the DualSense as it is, or needs "

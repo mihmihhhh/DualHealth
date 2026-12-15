@@ -40,6 +40,7 @@ from .ambient import AmbientStage
 from .brand import APP_NAME, BrandMark
 from .chrome_fade import ChromeFader
 from .design import FadeStack, RoundButton, ask_choice, fade_in
+from .guide import GuideSheet
 from .hub import OTHER_PAD_TEXT, ControllerHub
 from .notice import NoticeBar, NoticeWatcher
 from .offline import OFFLINE_GRACE_MS, VEIL_WAIT_MS, OfflineVeil
@@ -54,6 +55,7 @@ from .pages.settings_page import SettingsPage
 from .pages.sticks import SticksPage
 from .pages.triggers import TriggersPage
 from .pages.troubleshoot import TroubleshootPage
+from .popups import NOTICE, NOTICE_HOLD_S, TOAST, PopupQueue
 from .register import RegisterSheet
 from .welcome import WelcomeSheet
 
@@ -327,8 +329,9 @@ class MainWindow(QMainWindow):
         stage.notice_anchor = self._notice_anchor
         self.notice = NoticeBar(stage)
         self.notice.view.connect(lambda: self.go("History"))
+        self.popups = PopupQueue(self._popups_blocked, self)  # every unprompted pop-up waits here for its turn
         self.notices = NoticeWatcher(self.hub, self)
-        self.notices.found.connect(self.notice.show_notices)
+        self.notices.found.connect(self._offer_notice)
         self.pages[PAGES.index("Settings")].notes.toggled.connect(
             lambda on: None if on else self.notice.dismiss(acknowledge=False))
         self.hub.connected.connect(lambda _info: QTimer.singleShot(3000, self.notices.check))
@@ -350,10 +353,16 @@ class MainWindow(QMainWindow):
         self.about_sheet = AboutSheet(stage)  # Settings ▸ About
         self.about_sheet.done.connect(self._update_veil)
         self.about_sheet.welcome_again.connect(self._welcome_again)
+        self.guide_sheet = GuideSheet(stage)  # Settings ▸ Guide, Help ▸ How to use DualHealth
+        self.guide_sheet.done.connect(self._update_veil)
         from .translator_sheet import TranslatorSheet
 
         self.translator_sheet = TranslatorSheet(stage)  # the Xbox translator's notice, before it's first switched on
         self.translator_sheet.answered.connect(self._after_translator_sheet)
+        from .other_edition_sheet import OtherEditionSheet
+
+        self.other_sheet = OtherEditionSheet(stage)  # Mac: the other edition's .app is also installed (item 19)
+        self.other_sheet.finished.connect(self._after_other_sheet)
         self.hub.connected.connect(lambda _i: self._set_offline(False))
         self.hub.disconnected.connect(lambda _r: self._set_offline(True))
         QTimer.singleShot(OFFLINE_GRACE_MS, lambda: self._set_offline(self.hub.ds is None, wait=False))
@@ -373,6 +382,8 @@ class MainWindow(QMainWindow):
         self._bloom_targets = [brand_w, self.nav, right_w, self.stack, self.hints, self.actions]
         self.hero = self.dashboard.hero  # the 3D controller (Lite: its stand-in): it arrives first, the UI follows
         self._chrome_in = False
+        self._arrived = False  # the UI has bloomed in (popups.py waits for it)
+        self._intro_over = False  # the opening titles are gone
         # the 3D view fills the window behind everything: while it is zoomed in on, the chrome steps back (fades, and
         # lets the mouse through), and returns as the camera comes out
         self.fader = ChromeFader([brand_w, self.nav, right_w, self.stack, self.actions], self)
@@ -434,6 +445,7 @@ class MainWindow(QMainWindow):
                 self.intro.revealing.connect(lambda: self.hero.hold_reveal(False))
                 self.intro.revealing.connect(lambda: self._bloom(delay_ms=0))  # ...and the UI for the entrance
                 self.intro.finished.connect(lambda: setattr(self, "intro", None))
+                self.intro.finished.connect(lambda: setattr(self, "_intro_over", True))
                 self.intro.start()
             else:
                 self.stage.settle_waves()  # no titles, no whip: the slow background motion from the first frame
@@ -474,6 +486,12 @@ class MainWindow(QMainWindow):
         if self.translator_sheet.isVisible():
             self.translator_sheet.close_sheet(False)  # Esc declines the Xbox translator's notice
             return
+        if self.guide_sheet.isVisible():  # the window's Esc shortcut gets the key before the sheet does
+            self.guide_sheet.close_sheet()
+            return
+        if self.other_sheet.isVisible():
+            self.other_sheet.not_now()  # Esc is "Not now"
+            return
         if self.nav.is_open():
             self.menu_panel.close_menu()
             return
@@ -493,10 +511,14 @@ class MainWindow(QMainWindow):
             self.welcome.dismiss()
         elif self.about_sheet.isVisible():
             self.about_sheet.close_sheet()
+        elif self.guide_sheet.isVisible():
+            self.guide_sheet.close_sheet()
         elif self.register.isVisible() and self.register.isEnabled():
             self.register.skip()
         elif self.translator_sheet.isVisible():
             self.translator_sheet.close_sheet(False)  # ○ declines, never agrees
+        elif self.other_sheet.isVisible():
+            self.other_sheet.not_now()  # ○ is "Not now"
         elif self.notice.isVisible():
             self.notice.close_by_user()
 
@@ -564,7 +586,9 @@ class MainWindow(QMainWindow):
         """The opening is over: the chrome may now step back for a close-up."""
         self.hero.show_chrome(True)
         self.fader.enabled = True
+        self._arrived = True
         self._maybe_welcome()
+        self._maybe_other_edition()
 
     def toggle_all_sound(self) -> None:
         """Ctrl+M: everything quiet in one go (or back on); the Settings switches follow."""
@@ -574,9 +598,35 @@ class MainWindow(QMainWindow):
             if switch.on != on:
                 switch.set_on(on, emit=True)
 
+    def _settle_notice(self) -> None:
+        if self.notice.isVisible():
+            self.notice._reposition()
+
+    def _offer_notice(self, cid: str, pending: list) -> None:
+        """The health note never shows straight away: it waits for the intro to be over and a calm moment, and goes
+        before any other unprompted pop-up (ui/popups.py). Nothing to say (or it was switched off) is not a pop-up."""
+        if not pending:
+            self.popups.cancel("notice")
+            self.notice.show_notices(cid, pending)
+            return
+        self.popups.offer("notice", lambda: self.notice.show_notices(cid, pending), self.notice.isVisible,
+                          NOTICE, hold_s=NOTICE_HOLD_S)
+
+    def _popups_blocked(self) -> bool:
+        """True while the app has not arrived or something is in the way: the opening titles, the UI still blooming
+        in, the window hidden, any sheet (welcome, registration, other edition, About, guide, translator), a menu."""
+        if not self.isVisible() or self.isMinimized():
+            return True
+        if (self._intro_due and not self._intro_over) or not self._arrived or self._welcome_pending:
+            return True
+        if any(s.isVisible() for s in self._sheets()) or (hasattr(self, "nav") and self.nav.is_open()):
+            return True
+        return QApplication.activePopupWidget() is not None
+
     def _notice_anchor(self) -> tuple[float, float]:
         slot = self.notice_slot.mapTo(self.stage, self.notice_slot.rect().topLeft())
-        return self.stage.width() / 2, slot.y() + (NOTICE_ROW - self.notice.height()) / 2
+        row = self.notice_slot.height()  # the note is centred in its own row (short windows have a shorter one)
+        return self.stage.width() / 2, slot.y() + (row - self.notice.height()) / 2
 
     # ------------------------------------------------------------------------------------------ sizing
     def _needs(self, level: int) -> int:
@@ -609,6 +659,7 @@ class MainWindow(QMainWindow):
         super().resizeEvent(e)
         if self.notice.isVisible():
             self.notice._reposition()
+            QTimer.singleShot(0, self._settle_notice)  # the layout has its new rows only after this event
         self._update_veil()
 
     def go(self, name: str) -> None:
@@ -636,11 +687,13 @@ class MainWindow(QMainWindow):
             return
         if hasattr(self, "register") and self.register.isVisible():
             self.register.setGeometry(self._veil_rect())
-        for sheet in (self.welcome, self.about_sheet) if hasattr(self, "about_sheet") else ():
+        for sheet in (self.welcome, self.about_sheet, self.guide_sheet) if hasattr(self, "guide_sheet") else ():
             if sheet.isVisible():
                 sheet.setGeometry(self._veil_rect())
         if hasattr(self, "translator_sheet") and self.translator_sheet.isVisible():
             self.translator_sheet.setGeometry(self._veil_rect())
+        if hasattr(self, "other_sheet") and self.other_sheet.isVisible():
+            self.other_sheet.setGeometry(self._veil_rect())
         live = PAGES[self.stack.currentIndex()] not in ("History", XBOX, "Help", "Settings")
         settled = time.perf_counter() - getattr(self, "_offline_since", 0.0) >= VEIL_WAIT_MS / 1000
         veiled = getattr(self, "_offline", False) and live and settled
@@ -650,7 +703,8 @@ class MainWindow(QMainWindow):
 
     def _sheets(self) -> list:
         """The opaque sheets that can cover the page: registration, welcome, About, the Xbox translator's notice."""
-        return [getattr(self, n) for n in ("register", "welcome", "about_sheet", "translator_sheet")
+        return [getattr(self, n) for n in ("register", "welcome", "about_sheet", "guide_sheet", "translator_sheet",
+                                           "other_sheet")
                 if hasattr(self, n)]
 
     def _cover_actions(self, covered: bool, who: str) -> None:
@@ -703,8 +757,9 @@ class MainWindow(QMainWindow):
             return ""
         self._sound_defaults_told = tuple(roles)
         text = windows_audio.switched_text(roles)
-        if text:
-            self.toast(text, 9.0)
+        if text:  # nobody asked for it: it waits its turn like every other unprompted pop-up
+            self.popups.offer("sound-defaults", lambda: self.toast(text, 9.0), self.toast_pill.isVisible, TOAST,
+                              hold_s=9.0)
         return text
 
     def ask_registration(self, force: bool = False) -> None:
@@ -719,6 +774,8 @@ class MainWindow(QMainWindow):
             return
         if getattr(self, "_welcome_pending", False) or self.welcome.isVisible():
             return  # the welcome comes first; _after_welcome asks again
+        if self.other_sheet.isVisible():
+            return  # the other-edition question comes first; _after_other_sheet asks again
         if self.register.isVisible() and self.register.mac == info.mac:
             return  # already open (a reconnect): keep what's been typed
         if force or registry.needs_asking(info.mac):
@@ -760,6 +817,46 @@ class MainWindow(QMainWindow):
         if first and self.hub.info is not None:  # the controller was waiting for its turn
             QTimer.singleShot(400, self.ask_registration)
 
+    # ------------------------------------------------------------------------------------------ other edition (item 19)
+    OTHER_TRIES, OTHER_RETRY_MS = 90, 2000  # waits for the welcome, the registration, any sheet: up to three minutes
+
+    def _maybe_other_edition(self) -> None:
+        """Mac, packaged app: once the app has arrived, if the OTHER edition's .app is also installed, ask whether to
+        move it to the Bin (only one edition should be installed). Once per launch; "Not now" asks again next launch.
+        Never over another sheet: it waits its turn."""
+        from .. import other_edition
+
+        if getattr(self, "_other_checked", False) or not other_edition.eligible():
+            return
+        self._other_checked = True
+        self._other_tries = 0
+        QTimer.singleShot(1200, self._show_other_edition)
+
+    def _show_other_edition(self) -> None:
+        from .. import other_edition
+
+        if not self.isVisible():
+            return
+        busy = (any(s.isVisible() for s in self._sheets()) or getattr(self, "_welcome_pending", False)
+                or (getattr(self, "intro", None) is not None and self.intro.isVisible()))
+        if busy:  # the welcome, then the registration, come first
+            self._other_tries += 1
+            if self._other_tries < self.OTHER_TRIES:
+                QTimer.singleShot(self.OTHER_RETRY_MS, self._show_other_edition)
+            return
+        other = other_edition.find_other()
+        if other is None:
+            return
+        if self.nav.is_open():
+            self.menu_panel.close_menu(back_to_pill=False)
+        self.other_sheet.open_for(other, self._veil_rect(), running=other_edition.is_running())
+        self._cover_actions(True, "sheet")
+
+    def _after_other_sheet(self) -> None:
+        self._update_veil()
+        if self.hub.info is not None:  # the controller connected while this was open: its registration was waiting
+            QTimer.singleShot(400, self.ask_registration)
+
     def show_about(self) -> None:
         """Settings ▸ About."""
         if any(s.isVisible() for s in self._sheets()):
@@ -767,6 +864,15 @@ class MainWindow(QMainWindow):
         if self.nav.is_open():
             self.menu_panel.close_menu(back_to_pill=False)
         self.about_sheet.open_at(self._veil_rect())
+        self._cover_actions(True, "sheet")
+
+    def show_guide(self, topic: str | None = None) -> None:
+        """Settings ▸ Guide, or the first row of Help: the illustrated guide, on its list of topics (or on one)."""
+        if any(s.isVisible() for s in self._sheets()):
+            return
+        if self.nav.is_open():
+            self.menu_panel.close_menu(back_to_pill=False)
+        self.guide_sheet.open_at(self._veil_rect(), topic)
         self._cover_actions(True, "sheet")
 
     def _welcome_again(self) -> None:

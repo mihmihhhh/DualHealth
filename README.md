@@ -38,8 +38,8 @@ Test every part, fix stick drift, and keep a record of how your controller is do
 </a>
 
 <sub><b>Lite</b>: the same features, without the 3D controller; much lighter (on the Mac a 32 MB download instead of 115 MB,
-and about a quarter of the memory). Install one or the other: on Windows, each setup replaces the other edition and
-keeps your history.</sub><br>
+and about a quarter of the memory). Install one or the other: on Windows, setup offers to remove the other edition and
+keeps your history; on a Mac, the app offers to move the other one to the Bin.</sub><br>
 <sub>Windows 10 and 11 · Macs with Apple silicon (M1 and later) · <a href="../../releases">All releases</a></sub>
 
 <br><br>
@@ -60,10 +60,14 @@ keeps your history.</sub><br>
 | **Checkup** | A one-minute guided check that ends with a clear grade and what to do next. |
 | **Every part, tested live** | Sticks, buttons, adaptive triggers, vibration, speaker, microphone, lights, touchpad and motion. Every check ends with a plain answer: is it the hardware or not? |
 | **Stick drift, fixed** | Recalibrate the sticks. It's temporary until you choose to keep it, with undo and restore. |
-| **History** | Follows drift, battery life, button bounces, phantom presses and knocks over weeks, and tells you calmly when something is getting worse. Export a report to share. |
+| **History** | Follows drift, battery life, button bounces, phantom presses and knocks over weeks. It sums up in one calm line, such as "Controller is playable", and says if something is getting worse. Export a report to share. |
 | **Background tracking** | Optional. Keeps the history going while you play, using almost no power. |
 | **Controller translator** (the **Compatibility** page) | Windows, optional. Games that don't know the DualSense can see it as an **Xbox** or a **PS4** controller, and it keeps working after you close the window, until you turn it off. |
-| **Live 3D view** | A 3D DualSense that mirrors yours: every press, tilt and trigger pull. |
+| **Live 3D view** | The full app only. A 3D DualSense that mirrors yours: every press, tilt and trigger pull. |
+| **Lights** | Pick the light bar colour. Optional light cues use the light during a test: white means get ready, blue means go, red means hands off, green means done. |
+| **Turn off controller** | Settings ▸ Your controller. Over Bluetooth it switches the pad off without holding PS. Press PS to turn it on again. |
+| **A guide inside the app** | Settings ▸ Guide: "How to use DualHealth", with pictures and arrows that show where to click. |
+| **12 languages** | English, Arabic, Bengali, Chinese, French, German, Hindi, Japanese, Polish, Portuguese, Russian and Spanish. Choose in Settings ▸ Language. |
 
 For the **DualSense**, over **USB or Bluetooth**. The DualSense Edge is recognised but not tested yet.
 
@@ -71,11 +75,11 @@ For the **DualSense**, over **USB or Bluetooth**. The DualSense Edge is recognis
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/screens/history.png" alt="History: findings on the left, stick drift, battery and time connected charts on the right"></td>
+    <td width="50%"><img src="docs/assets/screens/history.png" alt="History: a calm summary and findings on the left, stick drift, battery and time connected charts on the right"></td>
     <td width="50%"><img src="docs/assets/screens/translator.png" alt="The Compatibility page, with an Xbox controller lit by your DualSense"></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>History</b>: what's changing, in plain words</sub></td>
+    <td align="center"><sub><b>History</b>: how the controller is doing, in plain words</sub></td>
     <td align="center"><sub><b>Compatibility</b>: the controller translator, Xbox or PS4</sub></td>
   </tr>
 </table>
@@ -97,10 +101,11 @@ For the **DualSense**, over **USB or Bluetooth**. The DualSense Edge is recognis
 default, so a reinstall carries on where you left off.
 
 **DualHealth Lite** is the same app without the 3D controller (and so without the Overview page): every test,
-calibration, the History, the known issues, light cues, Compatibility, the 12 languages and background tracking stay.
-Install **[DualHealth-Lite-setup.exe](../../releases/latest/download/DualHealth-Lite-setup.exe)** the same way. It can be
-installed next to the full app: they share your history and settings and the one background tracker, and only one window
-is open at a time.
+calibration, the History, the known issues, light cues, Turn off controller, the in-app guide, Compatibility, the 12
+languages and background tracking stay.
+Install **[DualHealth-Lite-setup.exe](../../releases/latest/download/DualHealth-Lite-setup.exe)** the same way. Install one
+or the other, not both: they share your history and settings, so switching carries on where you left off. If the other
+edition is installed, the setup asks first, then removes it and keeps your history.
 
 ### macOS
 
@@ -121,8 +126,8 @@ is open at a time.
 
 **DualHealth Lite** is the same app without the 3D controller (and so without the Overview page), a smaller and lighter
 download: **[DualHealth-Lite-mac.dmg](../../releases/latest/download/DualHealth-Lite-mac.dmg)**. Install and open it the same
-way (**DualHealth Lite** onto **Applications**). It can sit next to the full app: they share your history and settings and
-the one background tracker, and only one window is open at a time.
+way (**DualHealth Lite** onto **Applications**). Install one or the other, not both: they share your history and settings.
+If the other one is in Applications, DualHealth offers to move it to the Bin the next time it opens.
 
 On an Intel Mac, or to change the code, run DualHealth from source: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 It takes three commands.
@@ -136,8 +141,8 @@ It takes three commands.
   happens only over the USB cable, and only after asking.
 - **Installs no drivers and changes no Windows settings.** The controller translator uses the ViGEmBus driver only
   if you install it yourself, after a notice that explains the risks.
-- **Plays well with others.** DualHealth only reads your controller, so Steam Input, DSX and your games keep working
-  as usual.
+- **Plays well with others.** DualHealth only reads your controller (unless you turn on Compatibility on Windows),
+  so Steam Input, DSX and your games keep working as usual.
 
 <br>
 

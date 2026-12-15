@@ -536,6 +536,36 @@ class Audit:
         self.w.on_back()
         self.settle(0.8)
 
+    def v_guide(self):
+        """Settings ▸ Guide: the list of topics, then every topic (the full guide or the Lite one)."""
+        from pathlib import Path as _P
+
+        self.page("Settings")
+        self.w.show_guide()
+        self.settle(0.9)
+        self.check("guide:list", self.w.guide_sheet)
+        g = self.w.guide_sheet
+        for n, t in enumerate(list(g.topics)):
+            g._go(n, animate=False)
+            self.settle(0.6)
+            self.check(f"guide:{t.key}", g)
+        g.close_sheet()
+        self.settle(0.8)
+        _ = _P
+
+    def v_other_edition(self):
+        """Mac: the sheet that offers to move the other edition's .app to the Bin (both states)."""
+        from pathlib import Path as _P
+
+        self.page("Overview")
+        sheet = self.w.other_sheet
+        for running in (False, True):
+            sheet.open_for(_P("/Applications/DualHealth Lite.app"), self.w._veil_rect(), running=running)
+            self.settle(0.9)
+            self.check(f"sheet:other_edition:{'open' if running else 'idle'}", sheet)
+            sheet.hide()
+            self.settle(0.3)
+
     def v_translator(self):
         from dualsense_health.translator import notice
 
@@ -652,6 +682,8 @@ VIEWS = [
     "history",
     "help",
     "sheets",
+    "guide",
+    "other_edition",
     "translator",
     "confirms",
     "closewin",

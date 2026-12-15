@@ -70,3 +70,9 @@
   menu, the page, the notice, Help and Settings.
 - Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
   wants it. Adaptive triggers stay off in both modes: keep the term already used for them.
+
+## Lite edition, guide, turn off (added with the final pass)
+- edition → エディション; "DualHealth Lite" stays Latin; guide → ガイド ("How to use {app}" → {app}の使い方); topic → トピック.
+- turn off (controller power) → 電源を切る ("Turn off controller" → コントローラーの電源を切る); turn on again → もう一度入れる.
+- Bin (macOS) → ゴミ箱; full reset → 完全リセット; the pinhole → 背面のSONYの隣にある小さな穴 + 細いピン.
+- Create location phrase → クリエイトボタン（タッチパッドの左にある小さなボタン）; short form {create} is supplied by the app.

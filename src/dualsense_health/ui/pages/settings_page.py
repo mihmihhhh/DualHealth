@@ -16,6 +16,7 @@ from ... import about, applog, edition, i18n
 from ...diagnostics import light_cues
 from ...i18n import mark, tr
 from ...monitor import control, settings
+from ...protocol.constants import Transport
 from ...storage.paths import data_dir
 from .. import theme
 from ..design import Pill, ask, eased, focus_ring, mix, note_focus, run
@@ -42,6 +43,22 @@ def _margin() -> int:
     return 12
 CUE_LEGEND = tr("White: get ready  ·  Blue: do it  ·  Red: stop, hands off  ·  Green: done")
 STATUS_CLEAR_MS = 6000  # a one-off message fades away on its own (brief rule 4)
+# "Turn off controller" (Your controller row): what people need when they change device, and what happened
+SWITCH_NOTE = mark("It reconnects to the last device it was paired with. "
+                   "To pair a new one, hold Create (the small button left of the touchpad) and PS until the light "
+                   "flashes.")
+USB_NOTE = mark("A cable keeps it on, so it can't be turned off from here. Unplug it, then hold PS for 10 seconds.")
+TURN_OFF_LINES = {
+    "done": mark("Turned off. Press PS to turn it on again."),
+    "usb": USB_NOTE,
+    "no_controller": mark("No controller is connected."),
+    "not_found": mark("Couldn't find it in Bluetooth. Hold PS for 10 seconds to turn it off."),
+    "timeout": mark("Bluetooth didn't answer. Allow this app to use Bluetooth in the system settings, "
+                    "or hold PS for 10 seconds."),
+    "unsupported": mark("This computer can't do it from here. Hold PS for 10 seconds to turn it off."),
+    "failed": mark("Couldn't turn it off. Hold PS for 10 seconds."),
+    "dry_run": mark("Found it. Nothing was turned off."),
+}
 
 
 def tone_colour(tone: str) -> str:
@@ -451,7 +468,10 @@ class SettingsPage(QWidget):
         self.about_btn = Pill(tr("About"))
         self.about_btn.setObjectName("secondary")
         self.about_btn.clicked.connect(lambda: self.window().show_about())
-        self.actions = actions_bar(self.about_btn)
+        self.guide_btn = Pill(tr("Guide"))  # the illustrated "How to use DualHealth", next to About
+        self.guide_btn.setObjectName("secondary")
+        self.guide_btn.clicked.connect(lambda: self.window().show_guide())
+        self.actions = actions_bar(self.guide_btn, self.about_btn)
         self._note_gen = 0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._refresh)  # the tracker's CPU/memory line: only while this page is shown
@@ -572,21 +592,74 @@ class SettingsPage(QWidget):
         self._fit_rows((self.wrap.width() - 64) // 2)
 
     def _controller_row(self) -> QWidget:
-        """The registered controller (§23): model, name, purchase month; Edit reopens the registration sheet."""
+        """The registered controller (§23): model, name, purchase month; Edit reopens the registration sheet. Under it
+        "Turn off controller" (over Bluetooth the app drops the link, as the PS5 does; PS turns it back on) and the one
+        note people need when they switch devices. Settings is in both editions, so this is the one place for it."""
         row = PlainRow(tr("Your controller"), tr("Connect a controller to register it."))
         self.controller_sub = row.sub
+        self.turn_off_btn = Pill(tr("Turn off controller"))
+        self.turn_off_btn.setObjectName("secondary")
+        self.turn_off_btn.clicked.connect(self._turn_off_controller)
         self.edit_controller = Pill(tr("Edit"))
         self.edit_controller.setObjectName("secondary")
         self.edit_controller.clicked.connect(lambda: self.window().ask_registration(force=True))
+        # both pills sit on the title's line, and the registration line and the note use the row's whole width under it:
+        # the note says where Create is, which is long, and Settings must not scroll at 1280 x 820. The note is about
+        # switching devices; the button's answer takes its place for a while and then the note comes back.
+        row.top.addWidget(self.turn_off_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         row.top.addWidget(self.edit_controller, 0, Qt.AlignmentFlag.AlignVCenter)
-        row.beside = 72 + 16
+        row.text.removeWidget(row.sub)
+        row.outer.setSpacing(0)
+        row.outer.setContentsMargins(0, 0, 0, 0)  # the pills are 40 px tall: they are the row's own air
+        row.outer.addWidget(row.sub)
+        self.switch_note = _sub("", min_h=20)
+        self.switch_note.set_html(_html(tr(SWITCH_NOTE)))
+        row.outer.addWidget(self.switch_note)
+        row.extra.append(self.switch_note)
+        self._say_gen = 0
         return row
+
+    def _say_turn_off(self, text: str, seconds: float = 12.0) -> None:
+        """The answer under the button, in place of the note; the note returns by itself (brief rule 4)."""
+        self._say_gen += 1
+        gen = self._say_gen
+        self.switch_note.set_plain(text)
+
+        def back() -> None:
+            if self._say_gen == gen:
+                self.switch_note.setTextFormat(Qt.TextFormat.AutoText)  # set_plain made it plain text
+                self.switch_note.set_html(_html(tr(SWITCH_NOTE)))
+
+        QTimer.singleShot(int(seconds * 1000), back)
+
+    def _turn_off_controller(self) -> None:
+        """Confirm, then drop the Bluetooth link (hub.turn_off). Over a cable it says plainly that it can't."""
+        info = getattr(self.hub, "info", None)
+        if info is None:
+            self._say_turn_off(tr("No controller is connected."))
+            return
+        if info.transport is Transport.USB:
+            self._say_turn_off(tr(USB_NOTE))
+            return
+        if not ask(self, tr("Turn off the controller?"), tr("Press PS to turn it back on."),
+                   tr("Turn off"), tr("Keep it on")):  # Enter/Esc keep it on
+            return
+        self.turn_off_btn.setEnabled(False)  # until the system has answered
+        self.hub.turn_off(self._turned_off)
+
+    def _turned_off(self, result) -> None:
+        self._update_controller_row()
+        self._say_turn_off(tr(TURN_OFF_LINES.get(result.outcome.value, TURN_OFF_LINES["failed"])))
 
     def _update_controller_row(self) -> None:
         from ...storage import registry
 
         info = getattr(self.hub, "info", None)
         self.edit_controller.setEnabled(info is not None)
+        self.turn_off_btn.setEnabled(info is not None)
+        self.turn_off_btn.setToolTip(
+            tr("A cable keeps it on. Unplug it first.") if info is not None and info.transport is Transport.USB
+            else tr("Switch the controller off from here. Press PS to turn it on again."))
         if info is None:
             self.controller_sub.set_html(_html(tr("Connect a controller to register it.")))
             return

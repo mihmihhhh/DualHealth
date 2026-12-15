@@ -12,14 +12,31 @@ control that had one, the credit "i", is named for screen readers only); its hov
     widget.tip_at = lambda pos: "..."  optional, then apptip.attach(widget): text depends on the pointer's place
     apptip.Hint()                      the same glass, shown on purpose (a first-use hint), above or below an anchor
 
+A note never outlives what it belongs to (owner, 2026-12-15: "some of the sticky boxes stay instead of leaving"). The
+glass is a tooltip-level window, so no Hide/Leave event of its owner is certain to arrive (a menu closed by a click or
+Esc, an owner deleted while shown, a page change, the window losing focus, a key or click anywhere else). So it ends on
+any of: the owner hidden, deleted or not under the pointer any more; the pointer moved to a place with other (or no)
+hover text; a mouse press, wheel or key press anywhere; the window deactivated; a menu closing. The press/key/wheel
+rule needs to see events of every object, so the manager looks at them with ONE filter on the application, installed
+only while a note is on show (never otherwise: a Python filter on all objects is not left running).
+
 Copy rules for the text: short, plain, calm, sentence case, no jargon, one thought per tip (two short sentences at
 most).
 """
 
 from __future__ import annotations
 
+import shiboken6
 from PySide6.QtCore import QEvent, QObject, QPoint, QPropertyAnimation, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QAbstractTextDocumentLayout, QColor, QGuiApplication, QPainter, QPainterPath, QTextDocument
+from PySide6.QtGui import (
+    QAbstractTextDocumentLayout,
+    QColor,
+    QCursor,
+    QGuiApplication,
+    QPainter,
+    QPainterPath,
+    QTextDocument,
+)
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
 from . import theme
@@ -27,6 +44,7 @@ from .design import frosted, paint_glass_sheet
 
 PAD_X, PAD_Y, RADIUS, MAX_W = 12, 8, 12, 300
 SHOW_FADE_MS = 120
+WATCH_MS = 100  # while a note is on show it is checked this often (its owner, the window, the pointer)
 _instance: AppTipManager | None = None
 
 
@@ -62,8 +80,10 @@ class TipWindow(QWidget):
         size = self._doc.size()
         self.resize(int(size.width()) + 2 * PAD_X, int(size.height()) + 2 * PAD_Y)
 
-    def present(self, text: str, window: QWidget | None, at: QPoint | None = None, near: QRect | None = None) -> None:
-        """Show `text` at a global point (a hover: below-right of it), or above (else below) a global rect."""
+    def present(self, text: str, window: QWidget | None, at: QPoint | None = None, near: QRect | None = None,
+                bounds: QRect | None = None) -> None:
+        """Show `text` at a global point (a hover: below-right of it), or above (else below) a global rect. `bounds`
+        (a global rect, for a note shown on purpose) keeps it inside the window's own margins, not just the screen."""
         self._lay_out(text)
         ref = at if at is not None else (near.center() if near is not None else QPoint(0, 0))
         screen = QGuiApplication.screenAt(ref) or QGuiApplication.primaryScreen()
@@ -80,6 +100,8 @@ class TipWindow(QWidget):
                 y = ref.y() - h - 10
         x = max(area.left() + 4, min(x, area.right() - w - 4))
         y = max(area.top() + 4, min(y, area.bottom() - h - 4))
+        if bounds is not None and bounds.width() >= w:  # inside the window's margins: never past its edge
+            x = max(bounds.left(), min(x, bounds.right() + 1 - w))
         self.move(x, y)
         self._frost = None
         if window is not None and window.isVisible():
@@ -110,30 +132,89 @@ class TipWindow(QWidget):
         p.end()
 
 
+def _alive(obj) -> bool:
+    """False for a Qt object whose C++ side is gone (a widget deleted while its note was on show)."""
+    return obj is not None and shiboken6.isValid(obj)
+
+
+def _cursor() -> QPoint:
+    return QCursor.pos()
+
+
 class Hint:
-    """The glass shown on purpose (first-use hints, the Move-light note): over (else under) a global rect."""
+    """The glass shown on purpose (first-use hints, the Move-light note): over (else under) a global rect.
+
+    It stays until it is told to go or its time is up, but never past the window it is about: when that window is
+    hidden, not the active one, covered by a menu, or the optional `owner` widget is hidden or deleted, it goes."""
 
     def __init__(self, parent: QObject | None = None) -> None:
         self.win = TipWindow()
+        self._window: QWidget | None = None
+        self._owner: QWidget | None = None
         self._timer = QTimer(self.win)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self.hide)
+        self._watch = QTimer(self.win)
+        self._watch.setInterval(WATCH_MS)
+        self._watch.timeout.connect(self._check)
         app = QApplication.instance()
         if app is not None:  # a tooltip-level window floats over every app: it goes when this one is put away
             app.applicationStateChanged.connect(
                 lambda st: self.hide() if st != Qt.ApplicationState.ApplicationActive else None)
 
-    def show(self, text: str, window: QWidget, rect: QRect, seconds: float = 0.0) -> None:
-        self.win.present(text, window, near=rect)
+    def show(self, text: str, window: QWidget, rect: QRect, seconds: float = 0.0, owner: QWidget | None = None,
+             bounds: QRect | None = None) -> None:
+        self._window, self._owner = window, owner
+        self.win.present(text, window, near=rect, bounds=bounds)
+        self._watch.start()
         if seconds > 0:
             self._timer.start(int(seconds * 1000))
 
+    def _gone(self) -> bool:
+        """Is what the note is about no longer there (or no longer the thing in front)?"""
+        w = self._window
+        if not _alive(w) or not w.isVisible() or w.isMinimized():
+            return True
+        if self._owner is not None and (not _alive(self._owner) or not self._owner.isVisible()):
+            return True
+        app = QApplication.instance()
+        if app is None:
+            return False
+        if app.activePopupWidget() is not None:  # a menu is open: never over it
+            return True
+        return not w.isActiveWindow() and app.activeWindow() is not self.win
+
+    def _check(self) -> None:
+        if not self.win.isVisible() or self._gone():
+            self.hide()
+
     def hide(self) -> None:
         self._timer.stop()
+        self._watch.stop()
+        self._window = self._owner = None
         self.win.hide()
 
     def visible(self) -> bool:
         return self.win.isVisible()
+
+
+class _AnyInput(QObject):
+    """Application filter, alive only while a hover note is on show: a press, wheel, key or window change ends it."""
+
+    END = (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick, QEvent.Type.Wheel, QEvent.Type.KeyPress,
+           QEvent.Type.WindowDeactivate, QEvent.Type.Close)
+
+    def __init__(self, mgr: AppTipManager) -> None:
+        super().__init__(mgr)
+        self._mgr = mgr
+
+    def eventFilter(self, _obj, ev) -> bool:  # noqa: N802
+        try:
+            if ev.type() in self.END:
+                self._mgr.hide()
+        except RuntimeError:  # shutting down
+            pass
+        return False  # never swallows anything
 
 
 class AppTipManager(QObject):
@@ -151,9 +232,15 @@ class AppTipManager(QObject):
         super().__init__(app)
         self.win = TipWindow()
         self._src: QObject | None = None
+        self._text = ""
+        self._app = app
+        self._any = _AnyInput(self)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self.hide)
+        self._watch = QTimer(self)
+        self._watch.setInterval(WATCH_MS)
+        self._watch.timeout.connect(self._check)
         # a tooltip-level window floats over every app: it goes when this one is put away
         app.applicationStateChanged.connect(
             lambda st: self.hide() if st != Qt.ApplicationState.ApplicationActive else None)
@@ -162,12 +249,33 @@ class AppTipManager(QObject):
         if not widget.property("_apptip"):
             widget.setProperty("_apptip", True)
             widget.installEventFilter(self)
+            if isinstance(widget, QMenu):  # a menu that closes (a click, Esc, a click outside) takes its note along
+                widget.aboutToHide.connect(self.hide)
 
     def hide(self) -> None:
         self._timer.stop()
+        self._watch.stop()
+        self._app.removeEventFilter(self._any)
         self._src = None
+        self._text = ""
         if self.win.isVisible():
             self.win.hide()
+
+    def _stale(self) -> bool:
+        """The note on show no longer has an owner, or the pointer is no longer where it was asked for."""
+        src = self._src
+        if not isinstance(src, QWidget) or not _alive(src) or not src.isVisible():
+            return True
+        if not src.window().isActiveWindow() and self._app.activePopupWidget() is None:
+            return True
+        local = src.mapFromGlobal(_cursor())
+        if not src.rect().contains(local):
+            return True
+        return self.text_for(src, local) != self._text  # another place of the same owner: its own text (or none)
+
+    def _check(self) -> None:
+        if not self.win.isVisible() or self._stale():
+            self.hide()
 
     @staticmethod
     def text_for(obj: QWidget, pos: QPoint) -> str:
@@ -190,9 +298,12 @@ class AppTipManager(QObject):
             if not text:
                 self.hide()
                 return True  # nothing to say here: and no native box either
-            self._src = obj
+            self._src, self._text = obj, text
             self.win.present(text, obj.window(), at=ev.globalPos())
             self._timer.start(min(15000, 3500 + 55 * len(text)))
+            self._watch.start()
+            self._app.removeEventFilter(self._any)  # once, even if a note replaces a note
+            self._app.installEventFilter(self._any)
             return True
         if obj is self._src and t in self.HIDE_ON:
             self.hide()

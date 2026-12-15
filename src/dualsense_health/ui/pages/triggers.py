@@ -4,7 +4,6 @@ import time
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QComboBox,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -29,7 +28,7 @@ from ..cue_menu import CueMenu
 from ..design import Pill, fade_in
 from ..hub import ControllerHub
 from ..widgets.glyphs import TriggerGlyph
-from .common import actions_bar, flat_combo, label, menu_pill, status_slot, verdict_badge, why
+from .common import ChoicePill, actions_bar, label, menu_pill, status_slot, verdict_badge, why
 from .haptics import RESULT_WORDS, StatusFlash
 
 EFFECT_NAMES = {0: mark("none"), 1: mark("resistance"), 2: mark("gun trigger"), 3: mark("vibration")}
@@ -157,10 +156,9 @@ class TriggersPage(QWidget):
         fx = QHBoxLayout()
         fx.setSpacing(10)
         fx.addStretch(1)
-        self.preset = flat_combo(QComboBox())
+        self.preset = ChoicePill()
         _fill(self.preset, te.PRESETS)
-        self.preset.setMinimumWidth(190)
-        self.target = flat_combo(QComboBox())
+        self.target = ChoicePill()
         _fill(self.target, TARGETS)
         fx_label = label(tr("EFFECT"), "eyebrow")
         fx.addWidget(fx_label)
@@ -211,7 +209,7 @@ class TriggersPage(QWidget):
         top = QHBoxLayout()
         top.setSpacing(10)
         top.addStretch(1)
-        self.mode = flat_combo(QComboBox())
+        self.mode = ChoicePill()
         _fill(self.mode, CUSTOM)
         back = Pill(tr("Back"))
         back.setObjectName("secondary")

@@ -81,3 +81,10 @@ Keys stay Ctrl, Esc, Enter, ⌘.
   menu, the page, the notice, Help and Settings.
 - Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
   wants it. Adaptive triggers stay off in both modes: keep the term already used for them.
+
+## Added with Lite / guide / turn off
+- guide = guia; topic = tópico; edition = edição; "DualHealth Lite" kept as written.
+- Bin = Lixeira ("Mover para a Lixeira"); quit an app = fechar.
+- turn off (controller) = desligar ("Desligar controle"); keep it on = manter ligado; turn on again = ligar de novo.
+- reset hole (full reset) = orifício atrás, ao lado de SONY; "reset completo"; pin = alfinete.
+- Create location phrase: "Create (o botão pequeno à esquerda do touchpad)"; "Cmd" kept in shortcut text.

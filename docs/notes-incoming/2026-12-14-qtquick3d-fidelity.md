@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. Working log or brief for finished work; nothing in it is still open (checked against the code).**
+
 # Qt Quick 3D fidelity spike (2026-12-14), working notes
 
 Progress log (append-only while working; final verdicts at the bottom once done).

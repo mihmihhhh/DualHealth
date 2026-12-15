@@ -18,8 +18,8 @@ A = "AA:AA:AA:AA:AA:AA"
 def data(monkeypatch, tmp_path):
     monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
     stopped = []
-    # wipe stops everything the tracker runs, the translator included (§99): stop(everything=True)
-    monkeypatch.setattr(control, "stop", lambda everything=False: stopped.append(1 if everything else "tracking only"))
+    # stop(everything=True): also takes the start-at-login entry away (wipe.everything passes it)
+    monkeypatch.setattr(control, "stop", lambda **kw: stopped.append(kw.get("everything")))
     applog.reset_for_tests()
     applog.setup("app")
     yield tmp_path, stopped
@@ -51,7 +51,7 @@ def test_everything_goes_and_tracking_is_turned_off(data):
     try:
         res = wipe.everything(store)
         assert res.complete, res.failed
-        assert stopped == [1]
+        assert stopped == [True]  # tracking turned off, login entry included
         assert store.controllers() == [] and store.minutes(A) == [] and store.issues(A) == []
     finally:
         store.close()
@@ -73,7 +73,7 @@ def test_never_raises_when_the_tracker_cannot_be_stopped(data, monkeypatch):
     d, _ = data
     _fill(d).close()
 
-    def boom():
+    def boom(**_kw):
         raise OSError("access denied")
 
     monkeypatch.setattr(control, "stop", boom)

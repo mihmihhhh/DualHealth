@@ -304,8 +304,8 @@ class AudioLightsPage(QWidget):
         self.check_btn = Pill(tr("Check sound"))
         audio_menu = [(tr("Speaker tone"), self.test_speaker), (tr("Headphone tone"), self.test_headphones),
                       (tr("Microphone"), self.test_mic)]
-        light_menu = [(tr("Side light colours"), self.test_lightbar), (tr("Player LEDs"), self.test_players),
-                      (tr("Mute LED"), self.test_mute_led), ("-", None),
+        light_menu = [(tr("Test side lights"), self.test_lightbar), (tr("Test player lights"), self.test_players),
+                      (tr("Test mute light"), self.test_mute_led), ("-", None),
                       (tr("Battery on the lights"), self.show_battery), (tr("Reset lights"), self.reset_lights)]
         self.audio_btn = menu_pill(tr("Audio"), audio_menu)
         self.lights_btn = menu_pill(tr("Lights"), light_menu)
@@ -513,7 +513,7 @@ class AudioLightsPage(QWidget):
         key = self._ask_key
         self._clear_question()
         names = {"speaker": mark("Speaker"), "headphones": mark("Headphones"), "lightbar": mark("Side lights"),
-                 "players": mark("Player LEDs"), "mute": mark("Mute LED")}
+                 "players": mark("Player lights"), "mute": mark("Mute light")}
         problem = {"speaker": mark("You didn't hear the speaker."), "headphones": mark("You didn't hear both ears."),
                    "lightbar": mark("A colour was missing on a side light."),
                    "players": mark("One of the player lights stayed dark."),

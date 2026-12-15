@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. Working log or brief for finished work; nothing in it is still open (checked against the code).**
+
 # i18n extraction brief (stage 2): how to wrap strings
 
 Worktree `~/side-projects/dualsense-health-wt/i18n`, branch `mac-i18n`. Work ONLY on the files you were assigned (other

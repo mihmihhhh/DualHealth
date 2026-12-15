@@ -6,6 +6,9 @@ The story it tells: the left stick is steady (about 2.5 % off centre); the right
 5 % over the month; battery runtime falls from ~8.2 h to ~6.7 h; Cross starts to bounce in the last week; Circle
 registers two phantom presses while the controller lies still; one stick spike; one stuck button.
 
+`--calm` tells a quieter story for the README pictures: both sticks steady, the right one only a little higher, no
+bouncing, no phantom presses, no stuck button.
+
 It refuses to write into the real data folder unless --real is given.
 """
 
@@ -38,7 +41,8 @@ def real_data_dir() -> Path:
             os.environ["DSH_DATA_DIR"] = saved
 
 
-def minute_data(rng: random.Random, progress: float, in_hand: bool, level: int, last_week: bool) -> dict:
+def minute_data(rng: random.Random, progress: float, in_hand: bool, level: int, last_week: bool,
+                calm: bool = False) -> dict:
     """One synthetic minute. progress 0..1 across the month."""
     reports = rng.randint(14800, 15000)
     d: dict = {"reports": reports, "dropped": rng.choices([0, 1, 2, 5], [90, 6, 3, 1])[0], "transport": "bt",
@@ -49,7 +53,7 @@ def minute_data(rng: random.Random, progress: float, in_hand: bool, level: int, 
         for _ in range(rng.randint(0, 22)):
             b = rng.choices(BUTTONS, WEIGHT)[0]
             d["presses"][b] = d["presses"].get(b, 0) + 1
-        if last_week and d["presses"].get("cross") and rng.random() < 0.08:
+        if last_week and not calm and d["presses"].get("cross") and rng.random() < 0.08:
             d["chatter"]["cross"] = 1
         d["trig_max"] = [rng.choice([0, 255, 255, 200]), rng.choice([0, 255, 255, 230])]
         d["reach"] = [
@@ -60,7 +64,7 @@ def minute_data(rng: random.Random, progress: float, in_hand: bool, level: int, 
     if not in_hand or rng.random() < 0.55:
         n = rng.randint(40, 600)
         left_pct = 2.5 + rng.gauss(0, 0.35)
-        right_pct = 1.3 + 3.8 * progress + rng.gauss(0, 0.4)
+        right_pct = 1.3 + (0.9 if calm else 3.8) * progress + rng.gauss(0, 0.4)
         for i, pct in enumerate((left_pct, right_pct)):  # left rests a little low, right low and to the left
             off = max(0.0, pct) * 1.275
             x = round(128 + off * (0.35 if i == 0 else -0.6) + rng.gauss(0, 0.5))
@@ -69,7 +73,7 @@ def minute_data(rng: random.Random, progress: float, in_hand: bool, level: int, 
     return d
 
 
-def seed(path: Path, cid: str, days: int, seed_value: int = 7) -> dict:
+def seed(path: Path, cid: str, days: int, seed_value: int = 7, calm: bool = False) -> dict:
     rng = random.Random(seed_value)
     path.parent.mkdir(parents=True, exist_ok=True)
     store = HistoryStore(path)
@@ -78,7 +82,7 @@ def seed(path: Path, cid: str, days: int, seed_value: int = 7) -> dict:
                                                                                    microsecond=0)
     store.touch_controller(cid, PRODUCT_ID, start_day.timestamp())
     totals = {"sessions": 0, "minutes": 0, "events": 0, "runs": 0}
-    phantom_days = {days - 9, days - 3}
+    phantom_days = set() if calm else {days - 9, days - 3}
     for di in range(days):
         day = start_day + timedelta(days=di)
         if rng.random() < 0.22 and di not in phantom_days and di < days - 1:
@@ -108,7 +112,7 @@ def seed(path: Path, cid: str, days: int, seed_value: int = 7) -> dict:
                 store.add_transition(run, next_drop, level, level - 1)
                 level -= 1
                 next_drop += step_s * rng.uniform(0.9, 1.1)
-            row = minute_data(rng, progress, in_hand, level, di >= days - 7)
+            row = minute_data(rng, progress, in_hand, level, di >= days - 7, calm)
             store.add_minute(cid, sid, ts, row)
             totals["minutes"] += 1
         store.run_seen(run, ts, level)
@@ -119,10 +123,10 @@ def seed(path: Path, cid: str, days: int, seed_value: int = 7) -> dict:
         if di in phantom_days:
             store.add_event(cid, t_end + 1800, "phantom", {"input": "button", "button": "circle"})
             totals["events"] += 1
-        if di == days - 12:
+        if di == days - 12 and not calm:
             store.add_event(cid, t0 + 3000, "spike", {"axis": "ry", "value": 255})
             totals["events"] += 1
-        if di == days - 5:
+        if di == days - 5 and not calm:
             store.add_event(cid, t0 + 5400, "stuck", {"button": "r2", "held_s": 240})
             totals["events"] += 1
     store.close()
@@ -135,6 +139,7 @@ def main() -> None:
     ap.add_argument("--days", type=int, default=30)
     ap.add_argument("--id", default=DEFAULT_ID, help="controller id (MAC) to seed")
     ap.add_argument("--fresh", action="store_true", help="delete the file first if it exists")
+    ap.add_argument("--calm", action="store_true", help="a quieter story (no bounce, phantom or stuck button)")
     ap.add_argument("--real", action="store_true", help="allow writing into the real data folder")
     args = ap.parse_args()
     if args.path is None:
@@ -149,7 +154,7 @@ def main() -> None:
             sys.exit(f"{path} exists. Use --fresh to replace it.")
         for suffix in ("", "-wal", "-shm"):
             Path(str(path) + suffix).unlink(missing_ok=True)
-    totals = seed(path, args.id, args.days)
+    totals = seed(path, args.id, args.days, calm=args.calm)
     print(f"wrote {path}: {totals}")
 
 
