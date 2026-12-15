@@ -955,6 +955,13 @@ __all__ = ["Chip", "FadeStack", "Pill", "QPoint", "RoundButton", "Stage", "StepD
 _PLAIN_QUESTION = QMessageBox.question  # tests and tools patch this to answer for the user; ask() honours that
 
 
+def _pointing_buttons(box: QMessageBox) -> None:
+    """The answers show the pointing hand, like every other button in the app: a system box's buttons keep the
+    arrow, so on Windows they didn't look clickable (owner, 2026-12-15, the Turn off controller question)."""
+    for b in box.buttons():
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+
+
 def ask(parent: QWidget, title: str, text: str, yes: str, no: str | None = None) -> bool:
     """A calm confirmation (UX audit P2-9): the app's own colours, no "?" icon, buttons named for what they do, short
     text. The safe answer is the default, so Enter or Esc never confirms something permanent by accident."""
@@ -971,6 +978,7 @@ def ask(parent: QWidget, title: str, text: str, yes: str, no: str | None = None)
     no_b = box.addButton(no or tr("Not now"), QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(no_b)
     box.setEscapeButton(no_b)
+    _pointing_buttons(box)
     box.exec()
     return box.clickedButton() is yes_b
 
@@ -987,6 +995,7 @@ def ask_choice(parent: QWidget, title: str, text: str, choices: list[str], cance
     cancel_b = box.addButton(cancel, QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(cancel_b)
     box.setEscapeButton(cancel_b)
+    _pointing_buttons(box)
     box.exec()
     clicked = box.clickedButton()
     return buttons.index(clicked) if clicked in buttons else None
