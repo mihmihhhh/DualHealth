@@ -349,7 +349,7 @@ def test_light_nodes_and_touch_points_exist_in_the_glb():
 
 # ------------------------------------------------------------------------------------------------ assets
 def test_viewer_assets_are_local_and_complete():
-    html = (WEB / "viewer.html").read_text()
+    html = (WEB / "viewer.html").read_text(encoding="utf-8")
     assert "https://" not in html and "http://" not in html  # offline: no CDN
     for rel in ("vendor/three/three.module.min.js", "vendor/three/addons/loaders/GLTFLoader.js",
                 "vendor/three/addons/controls/OrbitControls.js", "vendor/three/addons/utils/BufferGeometryUtils.js",
@@ -357,9 +357,9 @@ def test_viewer_assets_are_local_and_complete():
                 "js/camera.js", "js/triggers.js", "js/credit.js", "js/colourway.js", "js/ink.js",
                 "colourways/white.json"):  # fmt: skip
         assert (WEB / rel).is_file(), rel
-    assert "MIT" in (WEB / "vendor/three/LICENSE").read_text()
+    assert "MIT" in (WEB / "vendor/three/LICENSE").read_text(encoding="utf-8")
     for js in (WEB / "js").glob("*.js"):
-        text = js.read_text()
+        text = js.read_text(encoding="utf-8")
         for url in view3d.MODEL_CREDIT_LINKS.values():  # the credit's links are text, never loaded
             text = text.replace(url, "")
         assert "https://" not in text and "http://" not in text, js.name
@@ -367,7 +367,7 @@ def test_viewer_assets_are_local_and_complete():
 
 # ------------------------------------------------------------------------------------------------ credit
 def test_model_credit_is_verbatim_from_credits_md():
-    credits = CREDITS.read_text()
+    credits = CREDITS.read_text(encoding="utf-8")
     assert view3d.MODEL_CREDIT in credits
     assert view3d.MODEL_CREDIT_MODIFIED in credits
     for url in view3d.MODEL_CREDIT_LINKS.values():
@@ -376,13 +376,13 @@ def test_model_credit_is_verbatim_from_credits_md():
 
 
 def test_the_viewer_shows_the_same_credit():
-    js = (WEB / "js/credit.js").read_text()
+    js = (WEB / "js/credit.js").read_text(encoding="utf-8")
     for url in view3d.MODEL_CREDIT_LINKS.values():
         assert url in js
     assert "AHarmlessPotato" in js and "CC BY 4.0" in js and "CC-BY-4.0" in js
     assert view3d.MODEL_CREDIT_MODIFIED in js
-    assert 'id="credit"' in (WEB / "viewer.html").read_text()
-    assert "credit.js" in (WEB / "js/main.js").read_text()
+    assert 'id="credit"' in (WEB / "viewer.html").read_text(encoding="utf-8")
+    assert "credit.js" in (WEB / "js/main.js").read_text(encoding="utf-8")
 
 
 # ------------------------------------------------------------------------------------------------ demo simulation
@@ -444,7 +444,7 @@ def test_v2_glow_meshes_carry_color0_and_render_additively():
         assert light in nodes and g in nodes
         prims = j["meshes"][nodes[g]["mesh"]]["primitives"]
         assert all("COLOR_0" in p["attributes"] and "TEXCOORD_0" in p["attributes"] for p in prims), g
-    js = (WEB / "js/lights.js").read_text()
+    js = (WEB / "js/lights.js").read_text(encoding="utf-8")
     block = js[js.index("function glowMeshFor"):]
     block = block[: block.index("\n}\n")]
     for needle in ("blendSrc: THREE.OneFactor", "blendDst: THREE.OneFactor", "depthWrite: false", "depthTest: true",
@@ -464,9 +464,9 @@ def test_arms_step_through_zones_deg_and_start_hidden():
         assert m["zones_deg"][9] == 0.0 and m["zones_deg"][0] == pytest.approx(m["max_deg"])  # zone 9 = parked = rest
         z = nodes[f"trigger_{side}"]["extras"]["zones"]
         assert z["count"] == 10 and len(z["zone_deg"]) == 10 and len(z["band_edges_deg"]) == 11
-    rig = (WEB / "js/rig.js").read_text()
+    rig = (WEB / "js/rig.js").read_text(encoding="utf-8")
     assert "zones_deg" in rig and "ms_per_zone" in rig and "visible_default" in rig
-    assert "zone_deg" in (WEB / "js/triggers.js").read_text()
+    assert "zone_deg" in (WEB / "js/triggers.js").read_text(encoding="utf-8")
 
 
 def test_contract_overrides_and_white_balance_flag_are_honoured():
@@ -483,15 +483,15 @@ def test_contract_overrides_and_white_balance_flag_are_honoured():
         want = 15 if node.startswith("stick") else 23
         assert m["max_deg"] == o["max_deg"] == want
     assert set(root["contract_overrides"]) >= {"btn_l1", "btn_r1", "trigger_l2", "trigger_r2"}
-    assert "contract_overrides" in (WEB / "js/rig.js").read_text()
-    main = (WEB / "js/main.js").read_text()
+    assert "contract_overrides" in (WEB / "js/rig.js").read_text(encoding="utf-8")
+    main = (WEB / "js/main.js").read_text(encoding="utf-8")
     assert "white_balanced === true" in main  # the viewer's white-balance hack only runs for older models
 
 
 def _colourway_groups() -> dict[str, tuple[list[str], list[str]]]:
     import re
 
-    js = (WEB / "js/colourway.js").read_text()
+    js = (WEB / "js/colourway.js").read_text(encoding="utf-8")
     consts = {k: re.findall(r'"(\w+)"', v) for k, v in re.findall(r"^const (FACE|DPAD) = \[([^\]]*)\];", js, re.M)}
     block = js[js.index("export const GROUPS = {"): js.index("};", js.index("export const GROUPS = {"))]
     out = {}
@@ -509,7 +509,7 @@ def test_colourway_groups_exist_in_the_glb_and_white_restates_every_group():
     for g, (nodes, mats) in groups.items():
         assert nodes and set(nodes) <= node_names, g
         assert mats and set(mats) <= mat_names, g
-    white = json.loads((WEB / "colourways/white.json").read_text())
+    white = json.loads((WEB / "colourways/white.json").read_text(encoding="utf-8"))
     assert white["name"] == "white" and set(white["groups"]) == set(groups)
     for spec in white["groups"].values():
         assert {"color", "texture", "roughness", "clearcoat"} <= set(spec)
@@ -572,7 +572,7 @@ def test_v4_lightbar_fades_out_after_the_top_corner():
 
 
 def test_v4_viewer_quiet_triggers_glass_caps_mute_and_led_fades():
-    trig = (WEB / "js/triggers.js").read_text()
+    trig = (WEB / "js/triggers.js").read_text(encoding="utf-8")
     # the hanging fan (v2/v3) and the open-air track are gone: a slim bar ON the paddle, a child of the trigger node
     assert "FAN_INNER" not in trig and "TRACK_IN_M" not in trig and "BAR_FROM" in trig
     assert "node.add(this.band)" in trig
@@ -580,12 +580,12 @@ def test_v4_viewer_quiet_triggers_glass_caps_mute_and_led_fades():
     assert "uWall.value" in trig and "this.wall = 1" in trig
     assert "stop" not in trig.split("class TriggerSide")[1].split("update(dt")[0].lower()
     assert "this.band.visible = false" in trig  # nothing drawn until an effect is on
-    main = (WEB / "js/main.js").read_text()
+    main = (WEB / "js/main.js").read_text(encoding="utf-8")
     assert "glassifyModel(model)" in main and "const AMBIENT_FPS = 15;" in main
     assert "slowMotion" in main  # slow motion frames skip the settle-AA pass
-    glass = (WEB / "js/glass.js").read_text()
+    glass = (WEB / "js/glass.js").read_text(encoding="utf-8")
     assert "premultipliedAlpha = true" in glass and "clearcoatSpecularDirect" in glass
-    lights = (WEB / "js/lights.js").read_text()
+    lights = (WEB / "js/lights.js").read_text(encoding="utf-8")
     assert "LED_FADE_S = 0.22" in lights and "perceptual: true" in lights
     # v5 (owner, §32.9): the v4 mute boost + blooms are gone; every light's peak channel sits at ~1 (no white core)
     assert "MUTE_EMISSION_BOOST" not in lights and "MUTE_BLOOM" not in lights

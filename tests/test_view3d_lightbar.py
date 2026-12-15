@@ -18,7 +18,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "src/dualsense_health/ui/view3d/web"
 GLB = ROOT / "src/dualsense_health/ui/assets/model/dualsense.glb"
-LIGHTS = (WEB / "js/lights.js").read_text()
+LIGHTS = (WEB / "js/lights.js").read_text(encoding="utf-8")
 CT = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 NC = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
@@ -278,7 +278,7 @@ def test_unlit_diffuser_is_the_slot_tone_in_every_colourway():
     presets = sorted((WEB / "colourways").glob("*.json"))
     assert len(presets) == 10
     for f in presets:
-        g = json.loads(f.read_text())["groups"]
+        g = json.loads(f.read_text(encoding="utf-8"))["groups"]
         core, lb = g["core"], g["lightbar_diffuser"]
         want = core["color"] if core.get("texture") == "none" else SLOT_TONE
         assert lb["color"].upper() == want.upper(), f.name
@@ -293,7 +293,7 @@ def test_unlit_strip_takes_the_slot_normals_and_tone():
     m = re.search(r'export const SLOT_TONE = \{ color: "(#[0-9A-F]{6})", roughness: ([0-9.]+), '
                   r'metalness: ([0-9.]+) \}', LIGHTS)
     assert m, "SLOT_TONE"
-    white = json.loads((WEB / "colourways" / "white.json").read_text())["groups"]["lightbar_diffuser"]
+    white = json.loads((WEB / "colourways" / "white.json").read_text(encoding="utf-8"))["groups"]["lightbar_diffuser"]
     assert white["color"].upper() == m.group(1) == SLOT_TONE
     assert white["roughness"] == pytest.approx(float(m.group(2))) and float(m.group(3)) == white["metalness"] == 0
     nrm = re.search(r"export const SLOT_NRM = \{ k: (\d+), full: ([0-9.e-]+), reach: ([0-9.e-]+)", LIGHTS)

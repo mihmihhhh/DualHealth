@@ -25,6 +25,7 @@ from pathlib import Path
 
 import psutil
 
+from ..storage.jsonfile import busy_retry
 from ..storage.paths import data_dir
 
 STATE_FRESH_S = 4.0  # the tracker writes at least every second; older than this = it is gone or stuck
@@ -52,12 +53,18 @@ def _write(name: str, data: dict | str) -> None:
     path = _path(name)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
-    os.replace(tmp, path)
+    busy_retry(lambda: os.replace(tmp, path))  # Windows: the other side may be reading it this very moment (§103)
+
+
+def _read_text(name: str) -> str:
+    """Windows: a file being replaced can't be opened for a moment; wait rather than take it for a missing one (a
+    missing state file means "no tracker": the window would plug in a second pad, §103)."""
+    return busy_retry(lambda: _path(name).read_text(encoding="utf-8"))
 
 
 def _read_json(name: str) -> dict | None:
     try:
-        data = json.loads(_path(name).read_text(encoding="utf-8"))
+        data = json.loads(_read_text(name))
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
@@ -107,7 +114,7 @@ def local_claim() -> None:
 
 def local_release() -> None:
     try:
-        if _path(LOCAL).read_text().split()[0] == str(os.getpid()):
+        if _read_text(LOCAL).split()[0] == str(os.getpid()):
             _remove(LOCAL)
     except (OSError, IndexError):
         pass
@@ -115,7 +122,7 @@ def local_release() -> None:
 
 def _live_other(name: str) -> bool:
     try:
-        parts = _path(name).read_text().split()
+        parts = _read_text(name).split()
         pid, stamp = int(parts[0]), (float(parts[1]) if len(parts) > 1 else None)
     except (OSError, ValueError, IndexError):
         return False

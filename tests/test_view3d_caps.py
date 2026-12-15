@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1] / "src" / "dualsense_health" / "ui"
-MAIN = (ROOT / "view3d" / "web" / "js" / "main.js").read_text()
+MAIN = (ROOT / "view3d" / "web" / "js" / "main.js").read_text(encoding="utf-8")
 GLB = ROOT / "assets" / "model" / "dualsense.glb"
 FACE = ("btn_circle", "btn_triangle", "btn_square", "btn_cross")
 

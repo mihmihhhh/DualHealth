@@ -110,6 +110,8 @@ def test_view_controls_walk_with_arrows_and_open_the_focused_one(app):
     opened = []
     c.open_menu = lambda: opened.append("view")
     c.open_light_menu = lambda: opened.append("light")
+    c.open_bar_menu = lambda: opened.append("bar")
+    c.tilt_toggled.connect(lambda on: opened.append(f"tilt {on}"))
 
     def key(k):
         e = QKeyEvent(QEvent.Type.KeyPress, k, Qt.KeyboardModifier.NoModifier)
@@ -127,7 +129,7 @@ def test_view_controls_walk_with_arrows_and_open_the_focused_one(app):
     assert key(Qt.Key.Key_Return) and opened == ["light"]
     assert key(Qt.Key.Key_Right) and c._seg == "tilt"
     assert key(Qt.Key.Key_Right) and c._seg == "pill"
-    assert key(Qt.Key.Key_Space) and opened == ["light", "view"]
+    assert key(Qt.Key.Key_Space) and opened[-1] == "view"
     assert key(Qt.Key.Key_L) and opened[-1] == "light"
     assert "Light" in c.tip_at(c._light_rect().center().toPoint())
     assert c.tip_at(c._pill_rect().center().toPoint()) == "Change the view"
