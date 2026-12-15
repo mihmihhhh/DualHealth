@@ -520,6 +520,7 @@ def test_background_tracker_switches_bluetooth_to_full_reports(monkeypatch, tmp_
     monkeypatch.setattr(tr.hid, "device", Dev)
     t = tr.Tracker.__new__(tr.Tracker)
     t.dev = None
+    t.translation = type("NoPad", (), {"attach": lambda *_a: None})()  # its translator (§99): no pad
     assert t._open() and 0x05 in asked
 
 

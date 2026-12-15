@@ -180,6 +180,8 @@ def test_the_smoke_test_is_wired_and_refuses_a_real_data_folder(monkeypatch, cap
 # ----------------------------------------------------------------------------------------------- frozen paths
 @pytest.fixture
 def frozen_mac(monkeypatch):
+    if sys.platform != "darwin":  # POSIX paths and os.getuid: a pretend Mac bundle only means something on a Mac
+        pytest.skip("macOS bundle paths (Windows PC, 2026-12-15: '\\Applications\\…' and no os.getuid)")
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", "/Applications/DualHealth.app/Contents/Frameworks", raising=False)
     monkeypatch.setattr(sys, "executable", APP_EXE)

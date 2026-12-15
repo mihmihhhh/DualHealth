@@ -58,7 +58,7 @@ def test_the_gate_is_round_and_no_direction_is_weaker(report):
 
 
 def test_rig_uses_the_shared_mapping():
-    js = (WEB / "js/rig.js").read_text()
+    js = (WEB / "js/rig.js").read_text(encoding="utf-8")
     assert "stickUnit(" in js and "tiltDegrees(" in js and "STICK_MAX_DEG" in js
     assert "|| 128" not in js  # the old falsy-zero fallback
 

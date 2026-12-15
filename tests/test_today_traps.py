@@ -116,6 +116,7 @@ def test_every_open_goes_through_share_with_games(monkeypatch):
     monkeypatch.setattr(tracker.Tracker, "_identify", staticmethod(lambda d, info: "cid"))
     t = tracker.Tracker.__new__(tracker.Tracker)
     t.dev = None
+    t.translation = type("NoPad", (), {"attach": lambda *_a: None})()  # its translator (§99): no pad
     t._open()
     assert calls == ["app", "tracker"]
 

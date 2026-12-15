@@ -110,6 +110,8 @@ def test_view_controls_walk_with_arrows_and_open_the_focused_one(app):
     opened = []
     c.open_menu = lambda: opened.append("view")
     c.open_light_menu = lambda: opened.append("light")
+    c.open_bar_menu = lambda: opened.append("bar")
+    c.tilt_toggled.connect(lambda on: opened.append(f"tilt {on}"))
 
     def key(k):
         e = QKeyEvent(QEvent.Type.KeyPress, k, Qt.KeyboardModifier.NoModifier)
@@ -117,12 +119,19 @@ def test_view_controls_walk_with_arrows_and_open_the_focused_one(app):
         c.keyPressEvent(e)
         return e.isAccepted()
 
+    # the row, right to left: view pill, tilt switch, light, light-bar colour (owner notes 1 and 3, 2026-12-14)
     assert c._seg == "pill"
-    assert key(Qt.Key.Key_Left) and c._seg == "light"  # the reset is not shown at the front view
+    assert key(Qt.Key.Key_Left) and c._seg == "tilt"
+    assert key(Qt.Key.Key_Left) and c._seg == "light"
+    assert key(Qt.Key.Key_Left) and c._seg == "bar"  # the reset is not shown at the front view
     assert not key(Qt.Key.Key_Left)  # at the end: passed on, so the controller's d-pad moves focus on
-    assert key(Qt.Key.Key_Return) and opened == ["light"]
+    assert key(Qt.Key.Key_Return) and opened == ["bar"]
+    assert key(Qt.Key.Key_Right) and c._seg == "light"
+    assert key(Qt.Key.Key_Return) and opened[-1] == "light"
+    assert key(Qt.Key.Key_Right) and c._seg == "tilt"
+    assert key(Qt.Key.Key_Space) and opened[-1] == f"tilt {not c.tilt_on}"
     assert key(Qt.Key.Key_Right) and c._seg == "pill"
-    assert key(Qt.Key.Key_Space) and opened == ["light", "view"]
+    assert key(Qt.Key.Key_Space) and opened[-1] == "view"
     assert key(Qt.Key.Key_L) and opened[-1] == "light"
     assert "Light" in c.tip_at(c._light_rect().center().toPoint())
-    assert c.tip_at(QPoint(c.width() // 2 + 20, 4)) == "Change the view"
+    assert c.tip_at(c._pill_rect().center().toPoint()) == "Change the view"

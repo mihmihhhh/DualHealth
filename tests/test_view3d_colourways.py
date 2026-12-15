@@ -24,7 +24,7 @@ SPEC_KEYS = {"color", "texture", *UNIT_KEYS, "metal_map", "ink", "ink_by_node", 
 
 
 def _groups() -> dict[str, tuple[list[str], list[str]]]:
-    js = (WEB / "js/colourway.js").read_text()
+    js = (WEB / "js/colourway.js").read_text(encoding="utf-8")
     consts = {k: re.findall(r'"(\w+)"', v) for k, v in re.findall(r"^const (FACE|DPAD) = \[([^\]]*)\];", js, re.M)}
     block = js[js.index("export const GROUPS = {"): js.index("};", js.index("export const GROUPS = {"))]
     return {name: (consts.get(nodes) or re.findall(r'"(\w+)"', nodes), re.findall(r'"(\w+)"', mats))
@@ -32,7 +32,7 @@ def _groups() -> dict[str, tuple[list[str], list[str]]]:
 
 
 def _presets() -> dict[str, dict]:
-    return {p.stem: json.loads(p.read_text()) for p in sorted(CW.glob("*.json"))}
+    return {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted(CW.glob("*.json"))}
 
 
 def test_every_official_colourway_ships():
@@ -83,9 +83,9 @@ def test_generator_and_preset_files_agree():
     spec = importlib.util.spec_from_file_location("build_colourways", ROOT / "tools/build_colourways.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    white = json.loads((CW / "white.json").read_text())
+    white = json.loads((CW / "white.json").read_text(encoding="utf-8"))
     for name, s in mod.PRESETS.items():
-        assert json.loads((CW / f"{name}.json").read_text()) == mod.build(name, s, white), name
+        assert json.loads((CW / f"{name}.json").read_text(encoding="utf-8")) == mod.build(name, s, white), name
     assert tuple(mod.ORDER) == OFFICIAL
     # factor maths: a target equal to the albedo is a white factor; a factor never exceeds 1
     assert mod.factor("#E7E7E7", 231) == "#FFFFFF"
@@ -104,7 +104,7 @@ def test_widget_lists_the_colourways_white_first_in_release_order():
 
 def test_demo_cycles_colourways():
     pytest.importorskip("PySide6.QtWebEngineCore")
-    src = (ROOT / "src/dualsense_health_dev/view3d/demo.py").read_text()
+    src = (ROOT / "src/dualsense_health_dev/view3d/demo.py").read_text(encoding="utf-8")
     assert '"--cycle-colourways"' in src and '"--colourway-shots"' in src and 'k == "w"' in src
 
 

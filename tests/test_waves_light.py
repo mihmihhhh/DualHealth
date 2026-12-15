@@ -200,6 +200,7 @@ def test_the_app_remembers_colour_light_and_camera_view(tmp_path, monkeypatch, q
     class Hub:
         state = type("S", (), {"connect": lambda *a: None})()
         disconnected = type("S", (), {"connect": lambda *a: None})()
+        connected = type("S", (), {"connect": lambda *a: None})()  # the hero listens for a (re)connect too
         output = None
 
         def latest(self):
