@@ -44,3 +44,8 @@ Merge plan: fit_fixes (main checkout: Compatibility page fit + catalogs) and lit
 | # | Item | Notes |
 |---|---|---|
 | P1 | **Compatibility on Mac** (DualSense as an Xbox / PS4 pad for games that only understand those) | Not in v1: Mac games mostly read the DualSense natively (GameController since macOS 11.3, Steam Input). Needs a DriverKit/HID virtual-device system extension → an Apple-granted entitlement (request + wait), a paid Developer ID, a user-approved System Extension, and no HidHide equivalent (games may see two pads). Research first: the entitlement request, Karabiner's DriverKit virtual HID as prior art, which Mac games actually fail without an Xbox pad. Start only with a real game that needs it. |
+
+## From the PC brief (2026-12-15)
+| # | Item | Where | Status |
+|---|---|---|---|
+| 7 | Windows fonts cut off translated text (welcome sheet at 900 x 600, Settings in Arabic at 1280 x 820, Bengali Help / Compatibility / History, Arabic "Check this computer") | worktree `final` (integrate-final) | done: welcome sheet scrolls only when needed; Pill hint measures the polished font + 8 % for Arabic/Bengali; shorter ar/bn/pt strings; audit `--wide` checks 10-20 % headroom |
