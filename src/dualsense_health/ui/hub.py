@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 import os
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 
-from .. import appnap
+from .. import appnap, bluetooth_off
 from ..device import DeviceError, DualSense, discover, other_pads
 from ..diagnostics.buttons import ButtonTracker
 from ..i18n import mark, tr
+from ..monitor import turnoff
 from ..protocol.constants import Transport
 from ..protocol.feature import FirmwareInfo, MotionCalibration
 from ..protocol.input_report import ControllerState
@@ -57,6 +60,7 @@ class ControllerHub(QObject):
     state = Signal(object)  # ControllerState, throttled to UI_HZ
     stats = Signal(object)  # LinkStats, 4 Hz
     error = Signal(str)
+    _turn_off_done = Signal(object)  # bluetooth_off.Result, from the thread that asked the system (queued to the UI)
 
     def __init__(self, parent: QObject | None = None, simulate: str | None = None) -> None:
         super().__init__(parent)
@@ -91,6 +95,9 @@ class ControllerHub(QObject):
         self._last_try = self._last_stats = 0.0
         self._last_error = ""
         self.other_pad: str | None = None  # a PS4/PS3 controller seen instead of a DualSense (name, for the UI)
+        self.holdoff = turnoff.Holdoff()  # after "Turn off controller": not reopened until PS is pressed again
+        self._turn_off_cb: Callable[[bluetooth_off.Result], None] | None = None
+        self._turn_off_done.connect(self._finish_turn_off)
 
     def start(self) -> None:
         self._timer.start(1000 // UI_HZ)
@@ -171,7 +178,10 @@ class ControllerHub(QObject):
         return self.reader.latest if self.reader else None
 
     def _try_connect(self) -> None:
-        if self.simulate is None and not discover():
+        found = bool(discover()) if self.simulate is None else True
+        if self.holdoff.blocks(found):  # just turned off from here: let the link go down, don't reopen it
+            return
+        if not found:
             self._say_other_pads()
             return
         ds = None
@@ -270,6 +280,42 @@ class ControllerHub(QObject):
                 calibration_values.remember(mac, values, "seen on connect")
             except Exception as exc:  # noqa: BLE001
                 self._report_error(tr("Couldn't save a calibration snapshot: {error}", error=exc))
+
+    # --- "Turn off controller" (bluetooth_off.py) ---
+    def turn_off(self, done: Callable[[bluetooth_off.Result], None], dry_run: bool = False) -> None:
+        """Drops the Bluetooth link so the controller switches itself off, and calls `done(result)` on the UI thread.
+
+        The app and the background tracker treat the controller as gone from then until PS is pressed (turnoff.py).
+        A cable can't be turned off (Outcome.USB): nothing is touched. The system call runs on a worker thread (it can
+        wait on a permission prompt); a failed call leaves the controller connected and the app as it was."""
+        info = self.info
+        if info is None or self.ds is None:
+            done(bluetooth_off.Result(bluetooth_off.Outcome.NO_CONTROLLER))
+            return
+        if info.transport is Transport.USB:
+            done(bluetooth_off.Result(bluetooth_off.Outcome.USB))
+            return
+        self._turn_off_cb = done
+        if not dry_run:
+            turnoff.mark(info.mac)  # before the link drops: the tracker polls on its own clock
+        if self.simulate is not None:  # the simulator has no radio: the same path, minus the system call
+            self._turn_off_done.emit(bluetooth_off.Result(bluetooth_off.Outcome.DRY_RUN if dry_run
+                                                          else bluetooth_off.Outcome.DONE, "simulated"))
+            return
+        mac = info.mac
+        threading.Thread(target=lambda: self._turn_off_done.emit(bluetooth_off.disconnect(mac, dry_run=dry_run)),
+                         name="turn-off", daemon=True).start()
+
+    def _finish_turn_off(self, result: bluetooth_off.Result) -> None:  # UI thread
+        cb, self._turn_off_cb = self._turn_off_cb, None
+        logging.getLogger(__name__).info("turn off: %s (%s)", result.outcome.value, result.detail)  # for the log file
+        if result.outcome is bluetooth_off.Outcome.DONE:
+            if self.ds is not None:
+                self._drop("Controller turned off")
+        elif result.outcome is not bluetooth_off.Outcome.DRY_RUN:
+            turnoff.clear()  # it is still on: nobody should be kept from it
+        if cb is not None:
+            cb(result)
 
     def _report_error(self, text: str) -> None:
         """The same error every half second (controller held by another app) is said once, not 2× a second."""
