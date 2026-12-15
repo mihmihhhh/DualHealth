@@ -5,3 +5,6 @@ ui/brand.py|LITE|the edition tag after the DualHealth wordmark is part of the pr
 ui/intro.py|Dual|the DualHealth wordmark is a product name, never translated
 ui/intro.py|Health|the DualHealth wordmark is a product name, never translated
 ui/pages/xbox.py|HidHide|HidHide is a product name, never translated
+ui/guide/art.py|PS|the controller's own button name (a label printed on it), as on the Buttons page
+ui/guide/art.py|Create|the controller's own button name (a label printed on it), as on the Buttons page
+ui/guide/art.py|SONY|the lettering printed on the back of the controller, drawn as the plain word (no logo)
