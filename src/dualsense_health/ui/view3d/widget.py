@@ -657,6 +657,21 @@ class DualSenseView3D(QWebEngineView):
         return False
 
 
+def gpu_surface_anchor(window):
+    """A hidden 1x1 QQuickWidget on `window`, made before its first show so Qt prepares the window for GPU composition
+    from the start and does not tear it down when this view arrives (main_window.prepare_3d_surface). Lives here, not in
+    main_window, because Lite leaves this module (and QtQuickWidgets) out of its build. None without Qt Quick."""
+    try:
+        from PySide6.QtQuickWidgets import QQuickWidget
+    except Exception:  # noqa: BLE001 - no Qt Quick: there is no 3D view to make room for either
+        return None
+    anchor = QQuickWidget(window)
+    anchor.setObjectName("gpu_surface_anchor")
+    anchor.setGeometry(0, 0, 1, 1)
+    anchor.hide()
+    return anchor
+
+
 __all__ = [
     "COLOURWAY_DIR",
     "DEFAULT_COLOURWAY",

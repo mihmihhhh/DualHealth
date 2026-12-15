@@ -1166,15 +1166,12 @@ def prepare_3d_surface(window: QWidget) -> QWidget | None:
 
     if sys.platform != "win32" or os.environ.get("DSH_NO_3D") == "1" or edition.lite():
         return None
-    try:
-        from PySide6.QtQuickWidgets import QQuickWidget
-    except Exception:  # noqa: BLE001 - no Qt Quick: there is no 3D view to make room for either
+    try:  # Lite leaves this module (and QtQuickWidgets) out: never reached there; no QtWebEngine: no 3D view either
+        from .view3d.widget import gpu_surface_anchor
+
+        return gpu_surface_anchor(window)
+    except Exception:  # noqa: BLE001
         return None
-    anchor = QQuickWidget(window)
-    anchor.setObjectName("gpu_surface_anchor")
-    anchor.setGeometry(0, 0, 1, 1)
-    anchor.hide()
-    return anchor
 
 
 def main() -> None:
