@@ -125,3 +125,12 @@ windows-phase before your next round.
       before. Tests: `tests/test_window_surface.py`.
     - **Please check whether the Mac has the same rebuild** (a flash when the 3D view first appears). If it does, the
       same anchor there would fix it. The PC left the Mac out because it can't test there.
+17. **From the owner: the UI comes in sooner after the intro** ("a 2 second thing instead of 4 seconds without UI").
+    Only the timing changed, not the animations.
+    - The UI used to wait for the controller's entrance to settle completely (the page's "entered" event, ~2 s plus
+      the 3D view's start-up on a skip). It now starts `CHROME_INTO_ENTRANCE_MS` = 1200 ms into the entrance
+      (`hero.entering` / `entrance_started_at`). `entered` still means what it did, and the give-up net stays.
+    - **Measured on the PC (real app, intro, simulator), titles gone → UI starts:** after a skip 3.5 s → 2.0 s; without
+      a skip 2.2 s → 1.1 s.
+    - Tests: `test_overview_hero.py::test_the_ui_starts_coming_in_during_the_entrance_not_after_it`. Please check the
+      feel on the Mac.
