@@ -6,6 +6,7 @@ Mac) has no `python -m`, so the background tracker and the games checker run as 
     DualHealth.exe --games-check   the "Will games see it?" layer check (a child process of the Games page)
     DualHealth.exe --smoke-test    self-check on the simulator for a build or CI (DSH_DATA_DIR required)
     DualHealth.exe --uninstall     clean-up for an uninstaller (add --remove-data to delete the history too)
+    DualHealth.exe --simulate NAME the app on a simulated controller (the "Try a demo" button: demo_command)
 
 From source they stay `python -m dualsense_health.monitor` / `… .diagnostics.system_detect`.
 """
@@ -32,6 +33,34 @@ def child_command(role: str, *args: str, executable: str | None = None) -> list[
     if frozen():
         return [exe, role, *args]
     return [exe, "-m", MODULES[role], *args]
+
+
+DEMO_SCENARIO = "healthy"
+
+
+def demo_command(executable: str | None = None) -> list[str]:
+    """The app again, on a simulated healthy controller: the "Try a demo" button on the no-controller screen."""
+    exe = executable or sys.executable
+    if frozen():
+        return [exe, "--simulate", DEMO_SCENARIO]
+    return [exe, "-m", "dualsense_health", "--simulate", DEMO_SCENARIO]
+
+
+def open_demo(popen=None) -> bool:
+    """Start the demo window: its own process, its own throwaway data folder (the person's history is never touched)
+    and no console window. True when it was started."""
+    import os
+    import subprocess
+    import tempfile
+
+    env = {k: v for k, v in os.environ.items() if k not in ("DSH_SIMULATE", "DSH_DATA_DIR")}
+    env["DSH_DATA_DIR"] = tempfile.mkdtemp(prefix="dualhealth-demo-")
+    flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW: no console behind a source run
+    try:
+        (popen or subprocess.Popen)(demo_command(), env=env, creationflags=flags, close_fds=True)
+    except OSError:
+        return False
+    return True
 
 
 def app_bundle() -> Path | None:

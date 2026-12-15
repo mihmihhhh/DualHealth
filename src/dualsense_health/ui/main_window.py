@@ -341,7 +341,8 @@ class MainWindow(QMainWindow):
         self.hub.connected.connect(self._on_connected)
         self.hub.disconnected.connect(
             lambda r: (self.subtitle.setText(tr("Not connected")), self._colour_status(False)))
-        self.offline = OfflineVeil(stage, lambda: self.go("Help"), lambda: self.hub.other_pad)
+        self.offline = OfflineVeil(stage, lambda: self.go("Help"), lambda: self.hub.other_pad,
+                                   on_demo=None if simulate else self.open_demo)
         from .hold_hint import HoldHint
 
         self.hold_hint = HoldHint(stage)  # "hold R1 to go to …" on the Buttons page (owner, 2026-12-13)
@@ -661,6 +662,13 @@ class MainWindow(QMainWindow):
             self.notice._reposition()
             QTimer.singleShot(0, self._settle_notice)  # the layout has its new rows only after this event
         self._update_veil()
+
+    def open_demo(self) -> None:
+        """"No DualSense? Try a demo": the app on a simulated healthy controller, in its own window and data folder."""
+        from .. import launch
+
+        if not launch.open_demo():
+            self.toast(tr("The demo couldn't start."))
 
     def go(self, name: str) -> None:
         i = PAGES.index(name)
@@ -1148,6 +1156,27 @@ def restart_with_scale(factor: float) -> None:
     os.execv(sys.executable, argv)
 
 
+def prepare_3d_surface(window: QWidget) -> QWidget | None:
+    """Windows: the window starts out ready for the 3D view's kind of drawing, so it is not torn down and built again
+    the moment the view arrives (owner, 2026-12-15: skipping the intro "closes the window and reopens it in the same
+    place"; without a skip the same rebuild happened under the titles). Qt rebuilds a shown window the first time a
+    child needs GPU composition; a hidden 1x1 QQuickWidget made before the first show gives it that from the start.
+    Only where the 3D view will be made: not Lite, not DSH_NO_3D, not without Qt Quick. None when nothing was done."""
+    import os
+
+    if sys.platform != "win32" or os.environ.get("DSH_NO_3D") == "1" or edition.lite():
+        return None
+    try:
+        from PySide6.QtQuickWidgets import QQuickWidget
+    except Exception:  # noqa: BLE001 - no Qt Quick: there is no 3D view to make room for either
+        return None
+    anchor = QQuickWidget(window)
+    anchor.setObjectName("gpu_surface_anchor")
+    anchor.setGeometry(0, 0, 1, 1)
+    anchor.hide()
+    return anchor
+
+
 def main() -> None:
     import os
 
@@ -1193,6 +1222,7 @@ def main() -> None:
         guard.on_show(lambda: single_instance.bring_to_front(w))
     # dying from an error: rumble and trigger effects off at once (not ~5 s of buzzing, not stiff triggers)
     applog.on_fatal(lambda: w.hub.ds.reset_outputs() if w.hub.ds else None)
+    prepare_3d_surface(w)  # before the first show: the 3D view's arrival must not rebuild the window
     w.show()
     applog.loop_started()
     code = app.exec()

@@ -97,3 +97,31 @@ windows-phase before your next round.
 13. **The translator crash: your test change is fine, and it's test-only.** A probe found 1,491 leftover top-level
     widgets in that process, including 44 MainWindows from earlier tests. The real app has one. A conftest teardown
     that closes and deletes leftover top-level widgets after each test would remove the cause for good.
+14. **New, from the owner: "No DualSense? Try a demo"** (Windows side, built and tested; please look it over, it's UI).
+    The owner wants people who find the app on GitHub without a controller to see it, the 3D model included. No
+    third download: the simulator was already there; only a way to reach it was missing.
+    - The no-controller screen (`ui/offline.py`) gets a second pill beside "Won't connect? Open Help". It isn't shown
+      in a simulated window.
+    - `launch.open_demo()` starts the app again with `--simulate healthy` (frozen: `DualHealth.exe --simulate
+      healthy`). It uses a throwaway `DSH_DATA_DIR` (`dualhealth-demo-*` in Temp), so the person's history is never
+      touched, and no console window. The simulator was already exempt from the one-window rule.
+    - README: one line under the download buttons.
+    - **Two new strings, translated on the PC** (glossary words kept, DualSense untouched). Please check them against
+      your glossaries: "No DualSense? Try a demo" and "The demo couldn't start."
+    - Checked on Windows as the normal user: the demo window opens ("DualHealth · simulated: healthy") with its own
+      data folder. Screenshots of both themes look right. Tests: `tests/test_demo.py`.
+    - Please check it on the Mac: `open_demo` on a frozen .app (sys.executable inside the bundle), and Lite (no 3D, same
+      demo).
+15. **Also from the owner: the confirmation boxes' buttons now show the pointing hand** (`design._pointing_buttons`,
+    in `ask` and `ask_choice`). On Windows the Turn off controller question didn't look clickable. Pushed (8f0b285).
+16. **Fixed on Windows: the window was torn down and rebuilt when the 3D view arrived** (owner: skipping the intro
+    "closes the window and reopens it in the same place").
+    - **Measured:** the window's Windows handle changes 0.3 s after a click on the titles. With no click, the same
+      rebuild happens at about 3.8 s, under the titles, where it's easy to miss. Qt rebuilds a shown window the first
+      time a child needs GPU composition (the QWebEngineView).
+    - **Fix:** `main_window.prepare_3d_surface(w)` runs before the first `show()`. It adds a hidden 1×1 QQuickWidget,
+      so the window has that kind of surface from the start. It's Windows only, and skipped for Lite and `DSH_NO_3D`.
+      With it, the handle stays the same through the intro, with and without a click, and the 3D view loads as
+      before. Tests: `tests/test_window_surface.py`.
+    - **Please check whether the Mac has the same rebuild** (a flash when the 3D view first appears). If it does, the
+      same anchor there would fix it. The PC left the Mac out because it can't test there.
