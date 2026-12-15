@@ -231,6 +231,7 @@ def test_switching_on_needs_the_notice_first(app_translator):
     assert ok and tr.engine.running and tr.engine.feed in hub._listeners
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="the tracker hand-over (and its ViGEmBus check) is Windows-only; a Mac plugs the pad in locally")
 def test_without_vigembus_switching_on_says_so_and_plugs_nothing_in(app_translator, monkeypatch):
     """A clean PC (and GitHub's runners): no ViGEmBus. The switch says so in plain words, nothing is plugged in, no
     tracker is asked, and the setting stays off."""
