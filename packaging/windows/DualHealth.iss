@@ -119,8 +119,8 @@ begin
   if SuppressibleMsgBox(
     '{#OtherName} is installed on this computer. Only one of the two can be installed.' + #13#10 + #13#10 +
     'Setup will uninstall {#OtherName} first, then install {#AppName}.' + #13#10 +
-    'Your history, settings and calibrations are kept: both use them, so {#AppName} carries on where you left off.' +
-    #13#10 + 'If background tracking was on, switch it on again in Settings.',
+    'Your history, settings and calibrations are kept: both use them, so {#AppName} carries on where you left off.' + #13#10 +
+    'If background tracking was on, switch it on again in Settings.',
     mbConfirmation, MB_OKCANCEL, IDOK) <> IDOK then
   begin
     Result := False;
@@ -149,8 +149,7 @@ begin
   Args := '--uninstall';
   if SuppressibleMsgBox(
     'Also delete your DualHealth history, settings and saved calibrations?' + #13#10 + #13#10 +
-    'Choose No to keep them: if you install DualHealth or DualHealth Lite again, it carries on where it left off.' +
-    #13#10 +
+    'Choose No to keep them: if you install DualHealth or DualHealth Lite again, it carries on where it left off.' + #13#10 +
     'Calibrations kept on the controller itself stay on the controller either way.',
     mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
     Args := Args + ' --remove-data';
