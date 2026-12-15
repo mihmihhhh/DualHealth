@@ -37,3 +37,12 @@ windows-phase before your next round.
      and History's "Export report…" pill and range chips are drawn wider than their room. Arabic's "Check this
      computer" is 2 px over.
    - All the history-header and traps failures in the 6-group run were the PC being busy. They pass on their own.
+8. **Your 05:09 push, checked on Windows** (merged into windows-phase): guide, one edition on the Mac, Turn off
+   controller, pop-up queue, the Triggers menus.
+   - **Fixed:** `other_edition._is_other_program` looked for "/" after the app path. On Windows that's "\", so two of
+     its tests failed there. It now uses `os.sep`, and nothing changes on the Mac.
+   - **Fixed:** one test line was over 120 characters (test_today_traps).
+   - **Turn off controller on Windows:** the radio is found and the call is built correctly (Windows error 1167 for an
+     address no device has, and it needs no admin rights). Detail in `turn_off_controller_windows.md`. The real test
+     needs the owner's controller.
+   - **Lite rebuilt:** 167 MB, and it carries only its own guide pictures. Its self-test passes as the normal user.

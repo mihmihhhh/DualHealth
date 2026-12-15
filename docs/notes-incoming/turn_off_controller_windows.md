@@ -24,7 +24,7 @@ decision logic, the app's button, the hold-off, the tracker) is covered by mocke
       `GetLastError`). Likely culprits: `ERROR_ACCESS_DENIED` (5), `ERROR_INVALID_PARAMETER` (87), `ERROR_NOT_FOUND`
       (1168), `ERROR_DEVICE_NOT_CONNECTED` (1167). Wrong byte order of `BTH_ADDR` would show as NOT_CONNECTED/NOT_FOUND:
       try the reversed address first.
-- [ ] `argtypes` of `DeviceIoControl` / `BluetoothFindFirstRadio` in `_WinApi.__init__` are right on 64-bit Python (the
+- [x] `argtypes` of `DeviceIoControl` / `BluetoothFindFirstRadio` in `_WinApi.__init__` are right on 64-bit Python (the
       handle type is `HANDLE`; the structure `BLUETOOTH_FIND_RADIO_PARAMS` is only `dwSize = 4`).
 - [ ] The **tracker** (background, app closed): turn off from the app, close the app straight away, watch
       `tracker.log`: it must not reopen the pad while it is still listed (≤10 s) and must follow PS at once afterwards.
@@ -32,7 +32,16 @@ decision logic, the app's button, the hold-off, the tracker) is covered by mocke
 - [ ] **HidHide** on: the app's own handle is closed before/while the link drops; no stuck "controller in use".
 - [ ] Over **USB** the button answers "A cable keeps it on…" and does nothing.
 - [ ] A PC with **two Bluetooth radios** (dongle + built-in): the loop tries each radio.
-- [ ] Optional: `hub.turn_off(done, dry_run=True)` from a console finds the radio and returns `DRY_RUN` without closing.
+- [x] Optional: `hub.turn_off(done, dry_run=True)` from a console finds the radio and returns `DRY_RUN` without closing.
 
 ## Not changed
 No pairing is added or removed, no registry key is touched, nothing is written to the controller.
+
+## What the PC checked without the controller (2026-12-15, 05:40, normal user, no admin)
+- The dry run finds the PC's one Bluetooth radio and closes it again: `DRY_RUN`, "1 radio(s) open; nothing sent".
+- The real call, sent for a made-up address that no device has (02:00:00:12:34:56), comes back with Windows error
+  **1167** (`ERROR_DEVICE_NOT_CONNECTED`). So the call is built correctly: the handle and the 8-byte address are
+  accepted, and it needs no admin rights (no 5 or 87). It shows as `FAILED`. "Not connected" could mean `NOT_FOUND`,
+  but that is your call.
+- Still owed, with the owner awake: the boxes above that need the real controller over Bluetooth (the light goes out,
+  PS brings it back, still paired, the tracker and translator follow).
