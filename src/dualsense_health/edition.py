@@ -6,9 +6,10 @@ ONE place decides, and everything else asks `lite()`:
   environment: a build is what it was built as.
 - from source (development, tests) `DSH_EDITION=lite` selects Lite; anything else is the full app.
 
-Lite has no Overview page and never imports QtWebEngine or the 3D viewer, so the bundle can leave them out. Both
-editions can be installed together: they share the data folder, the history, the settings, the background tracker and
-the login entry (see docs/RELEASE_LITE.md), and tell each other apart only by name, bundle id / AppId and taskbar group.
+Lite has no Overview page and never imports QtWebEngine or the 3D viewer, so the bundle can leave them out. Only one
+edition is meant to be installed (owner, 2026-12-15; the Windows setup replaces the other one). Both read the same data
+folder, history and settings, so switching edition carries on where the other left off. The tracker and login-entry
+code still copes with both being present (a Mac with both apps dragged in, or a copied folder): docs/RELEASE_LITE.md.
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ def app_name() -> str:
 
 
 def other_app_name() -> str:
-    """The sibling edition's name (they can be installed side by side)."""
+    """The sibling edition's name (only one is meant to be installed; the other is the one it replaces)."""
     return "DualHealth" if lite() else "DualHealth Lite"
 
 

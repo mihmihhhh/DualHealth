@@ -190,3 +190,26 @@ app. That covers:
      setting is on.
   9. CPU and memory of the tracker while translating, with `tools/background_bench.py --tracker`. It must stay light,
      because it runs while people play.
+
+**19. One edition installed at a time (owner, 2026-12-15).**
+- Lite and the full app are no longer installed side by side: both are free, and side by side was never tested.
+- On Windows, each Inno setup finds the other edition, asks, and uninstalls it quietly first. The history is kept, so
+  the new edition carries on (docs/RELEASE_LITE.md ▸ One edition at a time).
+- The README's Lite line now says "install one or the other".
+- **Mac: do the same (owner's decision, 2026-12-15; a task, not a suggestion).** Only one edition on a Mac too. A
+  dragged-in `.app` can't be blocked by an installer, so the app does it at launch:
+  - If the other edition's `.app` is found (`/Applications` and `~/Applications`, by bundle id
+    `app.dualhealth.DualHealth` / `app.dualhealth.DualHealthLite`, not by name), show a sheet that matches the
+    Windows wording: "*X* is also on this Mac. Only one of the two should be installed. Move *X* to the Bin? Your
+    history, settings and calibrations are kept: both use them."
+  - Before moving it: stop the shared tracker if the other edition's program started it, and remove its
+    LaunchAgent if it points at the other app. Then tell the person to switch background tracking on again, as
+    Windows does.
+  - If the other app is open, say to quit it first (the one-window lock already tells you).
+  - "Not now" is allowed, but ask again at the next launch. Never delete anything without a yes. Move to the Bin
+    (NSWorkspace recycle), never `rm`.
+  - Translate the new strings (12 languages) and fit-audit the sheet.
+  - Tests: found or not found, by bundle id; the yes, no and "it's open" answers; tracker and LaunchAgent handled;
+    data untouched.
+  - Then make RELEASE_LITE.md's "On the Mac" paragraph and the README's Lite line say it for the Mac too.
+- The tracker and login-entry code that copes with both present stays as a safety net. Don't remove it.

@@ -125,6 +125,16 @@ def test_a_program_belongs_to_the_edition_its_folder_names():
     assert launch.program_edition(r"C:\Users\x\AppData\Local\Programs\DualHealth\DualHealth.exe") == "full"
 
 
+def test_the_windows_lite_exe_is_lite_wherever_it_runs_from():
+    """Windows PC, 2026-12-15: the Lite exe is DualHealthLite.exe (no space). Run from its build folder or copied
+    anywhere, that name was read as the full app, so Lite took its own login entry for the other edition's."""
+    for path in (r"C:\Users\x\dualsense-health\dist\DualHealthLite\DualHealthLite.exe", r"D:\Apps\DualHealthLite.exe",
+                 r"C:\Users\x\AppData\Local\Programs\DualHealth Lite\DualHealthLite.exe"):
+        assert launch.program_edition(path) == "lite", path
+    assert launch.program_edition(r"C:\Users\x\dualsense-health\dist\DualHealth\DualHealth.exe") == "full"
+    assert launch.program_edition(r'"C:\Program Files\DualHealth Lite\DualHealthLite.exe"'.strip('"')) == "lite"
+
+
 def test_the_login_entry_is_read_the_same_on_both_systems():
     assert launch.entry_program([FULL_EXE, "--tracker"]) == FULL_EXE
     assert launch.entry_program(r'"C:\Program Files\DualHealth Lite\DualHealth.exe" --tracker') == \
@@ -247,3 +257,26 @@ def test_both_editions_share_one_data_folder_and_one_window_lock(tmp_path, monke
         monkeypatch.setenv("DSH_EDITION", who)
         seen.add((str(paths.data_dir()), single_instance.server_name()))
     assert len(seen) == 1, "same history and settings; opening the other edition brings the open window forward"
+
+
+def test_only_one_edition_is_ever_installed_on_windows():
+    """Owner, 2026-12-15: Lite and the full app never sit side by side (untested, and both are free). Each Inno setup
+    looks for the OTHER edition's uninstall entry ({AppId}_is1) and removes it first, keeping the shared data."""
+    import re
+
+    iss = (Path(__file__).resolve().parents[1] / "packaging" / "windows" / "DualHealth.iss").read_text(encoding="utf-8")
+    lite, full = iss.split("#else", 1)[0].split("#ifdef Lite", 1)[1], iss.split("#else", 1)[1].split("#endif", 1)[0]
+
+    def grab(block, name):
+        return re.search(rf'#define {name} "([^"]+)"', block).group(1)
+
+    for me, other in ((lite, full), (full, lite)):
+        assert grab(me, "OtherKey") == grab(other, "AppGuid").replace("{{", "{") + "_is1"
+        assert grab(me, "OtherName") == grab(other, "AppName")
+    assert grab(lite, "AppGuid") != grab(full, "AppGuid")
+    code = iss[iss.index("[Code]"):]
+    assert "function InitializeSetup(): Boolean;" in code
+    assert "'{#OtherKey}'" in code and "/VERYSILENT /SUPPRESSMSGBOXES" in code
+    assert "--remove-data" not in code.split("function InitializeUninstall")[0]  # replacing never deletes the history
+    # the other uninstaller keeps the history when silent: its question's default (what /SUPPRESSMSGBOXES picks) is No
+    assert "MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES" in code

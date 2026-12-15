@@ -73,8 +73,11 @@ def in_transient_location() -> bool:
 
 def program_edition(path: str | Path) -> str:
     """"lite" or "full": which edition's program a path belongs to. Each is installed under its own name (macOS
-    "DualHealth Lite.app" / "DualHealth.app", Windows a "DualHealth Lite" / "DualHealth" folder): the name says it."""
-    return "lite" if "dualhealth lite" in str(path).lower().replace("_", " ").replace("-", " ") else "full"
+    "DualHealth Lite.app" / "DualHealth.app", Windows a "DualHealth Lite" / "DualHealth" folder): the name says it.
+    Spaces don't count: the Windows exe is DualHealthLite.exe, and run from its build folder (dist\\DualHealthLite) or
+    copied elsewhere, that's the only place the name appears."""
+    squashed = str(path).lower().replace("_", "").replace("-", "").replace(" ", "")
+    return "lite" if "dualhealthlite" in squashed else "full"
 
 
 def entry_program(entry) -> str | None:

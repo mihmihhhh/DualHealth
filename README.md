@@ -38,7 +38,8 @@ Test every part, fix stick drift, and keep a record of how your controller is do
 </a>
 
 <sub><b>Lite</b>: the same features, without the 3D controller; much lighter (on the Mac a 32 MB download instead of 115 MB,
-and about a quarter of the memory). Both can be installed together.</sub><br>
+and about a quarter of the memory). Install one or the other: on Windows, each setup replaces the other edition and
+keeps your history.</sub><br>
 <sub>Windows 10 and 11 · Macs with Apple silicon (M1 and later) · <a href="../../releases">All releases</a></sub>
 
 <br><br>
@@ -97,9 +98,9 @@ default, so a reinstall carries on where you left off.
 
 **DualHealth Lite** is the same app without the 3D controller (and so without the Overview page): every test,
 calibration, the History, the known issues, light cues, Compatibility, the 12 languages and background tracking stay.
-Install **[DualHealth-Lite-setup.exe](../../releases/latest/download/DualHealth-Lite-setup.exe)** the same way. It can be
-installed next to the full app: they share your history and settings and the one background tracker, and only one window
-is open at a time.
+Install **[DualHealth-Lite-setup.exe](../../releases/latest/download/DualHealth-Lite-setup.exe)** the same way. Install one
+or the other, not both: they share your history and settings, so switching carries on where you left off. On Windows the
+setup replaces the other edition for you; on the Mac, the app offers to move the other one to the Bin the next time it opens.
 
 ### macOS
 

@@ -4759,7 +4759,7 @@ lines) were removed; the glossaries have the new terms (Compatibility, light bar
 **Fit audit** (`tools/i18n_audit.py`): 12 languages × 1280 × 820 and 900 × 600, plus History with data; new views: the
 Compatibility page's states (with its scroll range), the close-window question (both variants), and the cue menus.
 
-## 100. DualHealth Lite (owner, 2026-12-15): the same app without the 3D controller
+## 101. DualHealth Lite (owner, 2026-12-15): the same app without the 3D controller
 
 "For people who just want our features and not the aesthetics. Since we remove the 3D aspect, Lite doesn't need the
 Overview at all." One codebase, two build flavours; for Mac and Windows. The full story is `docs/RELEASE_LITE.md`.
@@ -4780,4 +4780,38 @@ Overview at all." One codebase, two build flavours; for Mac and Windows. The ful
 - **Side by side:** shared data folder, tracker, login entry and window lock; `autostart.repair` leaves an entry that points
   at the other edition's program; see RELEASE_LITE.md for what the uninstallers do.
 - **Measured (Mac):** `.app` 384 → 105 MB, `.dmg` 115 → 32 MB, running memory 943 → 221 MB.
+
+## 102. DualHealth Lite on Windows: built, self-tested, measured (Windows PC, 2026-12-15)
+
+The Mac agent wrote the Windows Lite build (§101, docs/RELEASE_LITE.md) without a Windows machine. On the owner's PC
+(Windows 10 Pro 19045), as the normal user:
+
+- **Builds:**
+  - `tools\windows\build.ps1 -Lite` and the full build both succeed, with no changes to the build files;
+  - **Lite: 164 MB folder; full: 625 MB.**
+- **Contents:**
+  - Lite has no QtWebEngine, no `ui\assets\model` and no `ui\view3d\web`;
+  - it keeps the licences, ViGEmClient.dll and libopus-0.dll;
+  - `edition.txt` says `lite`.
+  - The biggest parts left are PySide6 (94 MB), numpy.libs (21 MB) and SDL2 (9 MB).
+- **Self-tests** (`--smoke-test`, a scratch DSH_DATA_DIR):
+  - Lite: `"ok": true`, edition lite, no Overview, no web engine, starts on Sticks;
+  - the full app: `"ok": true`, 3D working, starts on the Overview;
+  - both switch to German and back, and quit with code 0.
+- **Memory** (simulator, window open, 25 s, private memory of every process the app started):
+  - **Lite 92 MB in one process; full 581 MB in two.**
+  - The Mac's Lite is 221 MB; Windows counts private memory (USS), so the two figures aren't directly comparable.
+- **A bug found and fixed:** `launch.program_edition` looked for "dualhealth lite" with a space.
+  - The Windows exe is `DualHealthLite.exe`. Run from `dist\DualHealthLite`, or copied anywhere outside the
+    installer's "DualHealth Lite" folder, Lite was taken for the full app, so it read its own login entry as the
+    other edition's and left it stale.
+  - Spaces no longer count. Trap: `test_the_windows_lite_exe_is_lite_wherever_it_runs_from`, which fails without
+    the fix.
+- **Not done here (Inno Setup isn't installed on this PC, and installing it changes the system):**
+  - building both installers (CI does it on a tag);
+  - RELEASE_LITE.md's Windows checks 4, 5, 7 and 8: both installed side by side, one shared tracker and login entry,
+    uninstalling one, SmartScreen.
+  - They need both installers on this PC, so they're done with the owner after the first CI build.
+- **Lint:** the Mac agent's tools break the 120-character limit, with a few unused imports and variables
+  (`uv run ruff check tools`: about 40 findings, all in tools, none in src or tests). That cleanup is the Mac agent's.
 
