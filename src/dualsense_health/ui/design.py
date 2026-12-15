@@ -25,11 +25,14 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainte
 from PySide6.QtWidgets import (
     QGraphicsOpacityEffect,
     QLabel,
+    QLayout,
+    QLayoutItem,
     QMessageBox,
     QPushButton,
     QSizePolicy,
     QStackedWidget,
     QWidget,
+    QWidgetItem,
 )
 
 from ..i18n import mark, tr
@@ -257,6 +260,132 @@ def contact_shadow(p: QPainter, centre: QPointF, width: float, height: float, st
 _COMPLEX_SCRIPT = (0x0590, 0x2000)
 
 
+class FlowLayout(QLayout):
+    """Widgets side by side, wrapping onto the next line when the row is too narrow: a row of buttons that cannot
+    overflow whatever their labels need (Bengali's Check this computer + Check a game… are wider than the column).
+    right_last: when everything fits on one line the last widget sits at the far end (Export beside the chips)."""
+
+    def __init__(self, parent: QWidget | None = None, spacing: int = 8, right_last: bool = False) -> None:
+        super().__init__(parent)
+        self._items: list[QLayoutItem] = []
+        self._gap = spacing
+        self._right_last = right_last
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item: QLayoutItem) -> None:  # noqa: N802
+        self._items.append(item)
+        self.invalidate()
+
+    def insertWidget(self, index: int, w: QWidget) -> None:  # noqa: N802
+        self.addChildWidget(w)
+        self._items.insert(index, QWidgetItem(w))
+        self.invalidate()
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, i: int) -> QLayoutItem | None:  # noqa: N802
+        return self._items[i] if 0 <= i < len(self._items) else None
+
+    def takeAt(self, i: int) -> QLayoutItem | None:  # noqa: N802
+        if 0 <= i < len(self._items):
+            item = self._items.pop(i)
+            self.invalidate()
+            return item
+        return None
+
+    def expandingDirections(self) -> Qt.Orientation:  # noqa: N802
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        return True
+
+    def heightForWidth(self, w: int) -> int:  # noqa: N802
+        return self._place(QRect(0, 0, w, 0), apply=False)
+
+    def minimumHeightForWidth(self, w: int) -> int:  # noqa: N802
+        return self.heightForWidth(w)
+
+    def setGeometry(self, rect: QRect) -> None:  # noqa: N802
+        super().setGeometry(rect)
+        self._place(rect, apply=True)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return self.minimumSize()
+
+    def minimumSize(self) -> QSize:  # noqa: N802
+        w = h = 0
+        for it in self._items:
+            if not it.isEmpty():
+                m = it.minimumSize()
+                w, h = max(w, m.width()), max(h, m.height())
+        mg = self.contentsMargins()
+        return QSize(w + mg.left() + mg.right(), h + mg.top() + mg.bottom())
+
+    def _place(self, rect: QRect, apply: bool) -> int:
+        mg = self.contentsMargins()
+        box = rect.adjusted(mg.left(), mg.top(), -mg.right(), -mg.bottom())
+        items = [it for it in self._items if not it.isEmpty()]
+        lines: list[list[QLayoutItem]] = [[]]
+        x = 0
+        for it in items:
+            w = it.sizeHint().width()
+            if lines[-1] and x + w > box.width():
+                lines.append([])
+                x = 0
+            lines[-1].append(it)
+            x += w + self._gap
+        rtl = self.parentWidget() is not None and self.parentWidget().isRightToLeft()
+        y = box.y()
+        for n, line in enumerate(lines):
+            lh = max((it.sizeHint().height() for it in line), default=0)
+            widths = [it.sizeHint().width() for it in line]
+            x = 0
+            for k, it in enumerate(line):
+                w = widths[k]
+                if apply:
+                    px = x
+                    if self._right_last and len(lines) == 1 and k == len(line) - 1 and k > 0:
+                        px = max(x, box.width() - w)  # the last one at the far end of a single line
+                    px = box.right() + 1 - px - w if rtl else box.x() + px
+                    it.setGeometry(QRect(px, y + (lh - it.sizeHint().height()) // 2, w, it.sizeHint().height()))
+                x += w + self._gap
+            y += lh + (self._gap if n < len(lines) - 1 else 0)
+        return y - rect.y() + mg.bottom()
+
+
+def fit_text(font: QFont, text: str, room: float, floor: float = 0.75) -> tuple[QFont, str]:
+    """`text` as it can be drawn in `room` px whatever the system's font does to it: the layout's hint is a measure, the
+    paint is the truth. Too wide: the type steps down (to `floor` of its size), then the end is cut with an ellipsis.
+    A custom-painted label (pill, row, chip) never reaches its neighbour, in any language or font."""
+    font = QFont(font)
+    adv = QFontMetrics(font).horizontalAdvance(text)
+    if adv <= room or room <= 0:
+        return font, text
+    px = font.pixelSize()
+    if px > 0:
+        font.setPixelSize(max(round(px * max(room / adv, floor)), 8))
+    fm = QFontMetrics(font)
+    if fm.horizontalAdvance(text) <= room:
+        return font, text
+    return font, fm.elidedText(text, Qt.TextElideMode.ElideRight, int(room))
+
+
+def script_width(text: str) -> float:
+    """How much wider than Qt measures a system draws this text. Bengali and Arabic are much wider in Windows' fonts
+    (the PC measured 1.5-1.9 x the Mac's figure for the same label); the other complex scripts a little."""
+    f = 1.0
+    for c in text:
+        o = ord(c)
+        if 0x0980 <= o <= 0x09FF:
+            return 1.6  # Bengali
+        if 0x0600 <= o <= 0x077F or 0xFB50 <= o <= 0xFEFF:
+            f = max(f, 1.3)  # Arabic
+        elif _COMPLEX_SCRIPT[0] <= o < _COMPLEX_SCRIPT[1]:
+            f = max(f, 1.08)  # Devanagari, Hebrew, Thai...
+    return f
+
+
 class Pill(QPushButton):
     """objectName '' → primary (solid ink); 'secondary' / 'ghost' → hairline outline. Hover and press ease."""
 
@@ -266,6 +395,8 @@ class Pill(QPushButton):
         self.clicked.connect(lambda: _sound('select') if self.objectName() == "" else None)
         self._hover = 0.0
         self._press = 0.0
+        self._height = 40
+        self._min_width = 0
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFont(theme.ui_font(13, QFont.Weight.Medium))
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
@@ -322,12 +453,20 @@ class Pill(QPushButton):
         # hint taken earlier (a layout built before the window is shown) was a size too small, so the label overran.
         self.ensurePolished()
         adv = self.fontMetrics().horizontalAdvance(self.text())
-        if any(_COMPLEX_SCRIPT[0] <= ord(c) < _COMPLEX_SCRIPT[1] for c in self.text()):
-            adv += round(adv * 0.08)  # Arabic, Bengali, Hindi...: some systems' fonts draw them wider than they measure
-        return QSize(adv + 48, 40)  # 40 px: a comfortable target
+        adv = round(adv * script_width(self.text()))  # Arabic, Bengali...: Windows draws them wider than it measures
+        return QSize(max(adv, 0) + 48, self._height)  # 40 px: a comfortable target
+
+    def set_pill_height(self, h: int, min_width: int = 0) -> None:
+        """A shorter pill for a line that must not grow (Settings' "Your controller" row). min_width: it may shrink to
+        this when its row is short of room (the label then steps down or is cut), instead of pushing its neighbour."""
+        self._height = h
+        self._min_width = min_width
+        self.setFixedHeight(h)
+        self.updateGeometry()
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return self.sizeHint()
+        hint = self.sizeHint()
+        return QSize(min(self._min_width, hint.width()), hint.height()) if self._min_width else hint
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
@@ -368,8 +507,13 @@ class Pill(QPushButton):
         focus_ring(p, r, r.height() / 2, self, solid=self.objectName() not in ("secondary", "ghost"))
         fg.setAlphaF(alpha)
         p.setPen(fg)
-        p.setFont(self.font())
-        p.drawText(r, Qt.AlignmentFlag.AlignCenter, self.text())
+        font, text = self._fitted(max(r.width() - 16, 1.0))
+        p.setFont(font)
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, text)
+
+    def _fitted(self, room: float) -> tuple[QFont, str]:
+        """The label that fits the pill (fit_text); the Turn off pill drew over its neighbour in Arabic on Windows."""
+        return fit_text(self.font(), self.text(), room)
 
 
 class RoundButton(QPushButton):

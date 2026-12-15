@@ -18,7 +18,7 @@ from ...protocol.output_report import OutputState
 from ...troubleshoot.battery import charging_verdict
 from ...troubleshoot.connection import LiveInfo, diagnose, pairing_steps, reset_steps
 from .. import theme
-from ..design import Pill, ask, fade_in, focus_ring, mix, note_focus
+from ..design import Pill, ask, fade_in, fit_text, focus_ring, mix, note_focus
 from ..hub import ControllerHub
 from ..keys import key_text
 from .common import hint, label, verdict_badge
@@ -84,14 +84,17 @@ class Row(QWidget):
         p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 16, 16)
         focus_ring(p, r, 16, self)
         p.setPen(QColor(theme.TEXT))
-        p.setFont(theme.ui_font(14, QFont.Weight.Medium))
+        room = r.width() - 80  # between the left inset and the chevron
+        font, title = fit_text(theme.ui_font(14, QFont.Weight.Medium), self.title, room)  # never wider than the row
+        p.setFont(font)
         if not self.subtitle:  # a one-line entry: the title in the middle
-            p.drawText(QRectF(22, r.top(), r.width() - 80, r.height()), Qt.AlignmentFlag.AlignVCenter, self.title)
+            p.drawText(QRectF(22, r.top(), room, r.height()), Qt.AlignmentFlag.AlignVCenter, title)
         else:
-            p.drawText(QRectF(22, r.top() + 9, r.width() - 80, 22), Qt.AlignmentFlag.AlignVCenter, self.title)
+            p.drawText(QRectF(22, r.top() + 9, room, 22), Qt.AlignmentFlag.AlignVCenter, title)
             p.setPen(QColor(theme.MUTED))
-            p.setFont(theme.ui_font(12))
-            p.drawText(QRectF(22, r.top() + 29, r.width() - 80, 18), Qt.AlignmentFlag.AlignVCenter, self.subtitle)
+            font, sub = fit_text(theme.ui_font(12), self.subtitle, room)
+            p.setFont(font)
+            p.drawText(QRectF(22, r.top() + 29, room, 18), Qt.AlignmentFlag.AlignVCenter, sub)
         # chevron
         p.setPen(QPen(QColor(theme.MUTED), 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         cx, cy = r.right() - 26, r.center().y()

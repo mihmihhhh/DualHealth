@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QFileDialog, QGraphicsOpacityEffect, QHBoxLayout, 
 
 from ... import launch
 from ...i18n import tr
-from ..design import EASE, Pill, fade_in
+from ..design import EASE, FlowLayout, Pill, fade_in
 from .common import VerdictDot, prose, prose_html
 
 LIVE_S = 12  # "press any button" window
@@ -136,13 +136,12 @@ class GamesCheck(QWidget):
         lay.setSpacing(14)
         lay.addWidget(help_prose(tr("Plug the controller in with a cable, then check. Each line below is one way "
                                     "games can see it."), "faint", 560))
-        buttons = QHBoxLayout()
+        buttons = FlowLayout(spacing=8)  # wraps under the first when a language's labels are wider than the column
         self.check_btn = Pill(tr("Check this computer"))
         self.game_btn = Pill(tr("Check a game…"))
         self.game_btn.setObjectName("secondary")
         buttons.addWidget(self.check_btn)
         buttons.addWidget(self.game_btn)
-        buttons.addStretch(1)
         lay.addLayout(buttons)
         self.rows = QVBoxLayout()
         self.rows.setSpacing(4)

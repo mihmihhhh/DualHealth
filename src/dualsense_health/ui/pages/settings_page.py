@@ -25,7 +25,8 @@ from ..page_menu import MenuPanel, PageMenu
 from ..view3d import hdmodel
 from .common import actions_bar, hint, label, prose_html
 
-ROW_PAD = 6  # px above and below a row: airy, but 13 rows still fit at 1280 × 820 (UX audit N-10; 8 before the HD row)
+ROW_PAD = 4  # px above and below a row: airy, but 13 rows still fit at 1280 × 820 with room for Windows' taller fonts
+# (UX audit N-10; 8 before the HD row, 6 until the Windows fit check found fr, ru and ar 23 px over)
 
 
 def _row_pad() -> int:
@@ -36,11 +37,11 @@ def _row_pad() -> int:
 
 def _gap() -> int:
     """The space between two groups of a column, and above and below the page."""
-    return 20
+    return 16
 
 
 def _margin() -> int:
-    return 12
+    return 8
 CUE_LEGEND = tr("White: get ready  ·  Blue: do it  ·  Red: stop, hands off  ·  Green: done")
 STATUS_CLEAR_MS = 6000  # a one-off message fades away on its own (brief rule 4)
 # "Turn off controller" (Your controller row): what people need when they change device, and what happened
@@ -90,6 +91,30 @@ def _title(text: str) -> QLabel:
     t = label(text, "", Qt.AlignmentFlag.AlignLeft, QFont.Weight.Medium)
     t.setStyleSheet("font-size: 16px;")
     return t
+
+
+class _ElidedTitle(QLabel):
+    """A title that never wraps and never overlaps its neighbours: shown in full when it fits, else cut with an
+    ellipsis (the full text stays in the tooltip and the accessible name). It asks for little width, so the pills
+    beside it keep theirs."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self._full = text
+        self.setAccessibleName(text)
+        self.setMinimumWidth(96)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(96, super().sizeHint().height())
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.ensurePolished()
+        shown = self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideRight, max(self.width(), 1))
+        if shown != self.text():
+            super().setText(shown)
+        self.setToolTip(self._full if shown != self._full else "")
 
 
 def _html(text: str, line: int = 120) -> str:
@@ -265,12 +290,24 @@ class PlainRow(QWidget):
         self.top.addLayout(self.text, 1)
         self.outer.addLayout(self.top)
         self.beside = 0  # width taken beside the text (a button); set by the row that has one
+        self.pills: list[QWidget] = []  # the buttons on the title line (add_pill): their real widths count too
         self.extra: list[WrapLabel] = []
         self.extra_beside = 0  # the same for the extra lines (a message beside the buttons)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
+    def add_pill(self, pill: QWidget) -> None:
+        """A button on the title line, right of the text. The text under the title is wrapped to what is left of the
+        row, so the room is the button's real width (its hint, which follows the script and the font), never a number
+        picked for English: a wider label in another language used to run under the text."""
+        self.top.addWidget(pill, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.pills.append(pill)
+
+    def _beside(self) -> int:
+        real = sum(p.minimumSizeHint().width() for p in self.pills if not p.isHidden()) + 16 * len(self.pills)
+        return max(self.beside, real)
+
     def fit(self, col: int) -> None:
-        self.sub.fit(col - self.beside)
+        self.sub.fit(col - self._beside())
         for lab in self.extra:
             lab.fit(col - self.extra_beside)
 
@@ -606,11 +643,23 @@ class SettingsPage(QWidget):
         # both pills sit on the title's line, and the registration line and the note use the row's whole width under it:
         # the note says where Create is, which is long, and Settings must not scroll at 1280 x 820. The note is about
         # switching devices; the button's answer takes its place for a while and then the note comes back.
-        row.top.addWidget(self.turn_off_btn, 0, Qt.AlignmentFlag.AlignVCenter)
-        row.top.addWidget(self.edit_controller, 0, Qt.AlignmentFlag.AlignVCenter)
+        # The title line must cost no height in any language: the pills are 32 px (not 40), the title is one line that
+        # keeps its width (it never wraps into a taller line) and the pills are the ones that give way: they shrink
+        # and their label steps down or is cut (Pill._fitted), so neither can overlap the other.
+        for pill in (self.turn_off_btn, self.edit_controller):
+            pill.set_pill_height(32, min_width=72)
+        old = row.text.itemAt(0).widget()
+        title = _ElidedTitle(old.text())  # one line that gives way (an ellipsis) instead of overlapping the pills
+        title.setStyleSheet(old.styleSheet())
+        title.setFont(old.font())
+        title.setAlignment(old.alignment())
+        row.text.replaceWidget(old, title)
+        old.deleteLater()
+        row.top.addWidget(self.turn_off_btn, 0, Qt.AlignmentFlag.AlignVCenter)  # (not add_pill: the sub under the
+        row.top.addWidget(self.edit_controller, 0, Qt.AlignmentFlag.AlignVCenter)  # line uses the row's full width)
         row.text.removeWidget(row.sub)
         row.outer.setSpacing(0)
-        row.outer.setContentsMargins(0, 0, 0, 0)  # the pills are 40 px tall: they are the row's own air
+        row.outer.setContentsMargins(0, 0, 0, 0)  # the pills are 32 px tall: they are the row's own air
         row.outer.addWidget(row.sub)
         self.switch_note = _sub("", min_h=20)
         self.switch_note.set_html(_html(tr(SWITCH_NOTE)))

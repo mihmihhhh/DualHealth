@@ -33,7 +33,7 @@ from ...i18n import mark, tr, trn
 from ...storage.history import HistoryStore
 from ...storage.paths import data_dir
 from .. import history_conclusion, issue_advice, theme
-from ..design import Pill, eased, fade_in, glow, mix, run
+from ..design import FlowLayout, Pill, eased, fade_in, glow, mix, run
 from ..hub import ControllerHub
 from .common import VerdictDot, actions_bar, hint, label, prose, prose_html, set_prose
 from .known_issues import Caption, KnownIssues
@@ -601,8 +601,7 @@ class HistoryPage(QWidget):
         self.switch = PeriodSwitch(self.period)
         self.switch.set_centred(False)
         self.switch.changed.connect(self._on_period)
-        self.range_row = QHBoxLayout()
-        self.range_row.setContentsMargins(0, 0, 0, 0)
+        self.range_row = FlowLayout(spacing=12, right_last=True)  # Export wraps under the chips when they don't fit
         self.empty_range = QHBoxLayout()
         self.empty_range.setContentsMargins(0, 0, 0, 0)
         self._switch_on_empty = False
@@ -699,8 +698,7 @@ class HistoryPage(QWidget):
         right = QVBoxLayout()
         right.setSpacing(14)
         self.range_row.addWidget(self.switch)
-        self.range_row.addStretch(1)
-        self.range_row.addWidget(self.export_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.range_row.addWidget(self.export_btn)
         right.addLayout(self.range_row)
         right.addSpacing(6)  # room between the chips and the first chart (14 + 6)
         self.drift = TrendChart(tr("Stick drift"))

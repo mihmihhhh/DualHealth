@@ -154,7 +154,7 @@ class XboxPage(QWidget):
             pill = Pill(label)
             pill.clicked.connect(lambda _=False, k=key: self._on_kind(k))
             self.kind_pills[key] = pill
-            self.kind_row.top.addWidget(pill, 0, Qt.AlignmentFlag.AlignVCenter)
+            self.kind_row.add_pill(pill)
         self.kind_row.beside = 2 * (72 + 8) + 16
 
         self.hide = Switch(False)
@@ -168,7 +168,7 @@ class XboxPage(QWidget):
         url = {k: u for k, _n, _w, u in notice.NEEDS}["hidhide"]
         self.get_hidhide.setToolTip(tr("Opens the maker's page in your browser. DualHealth installs nothing."))
         self.get_hidhide.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(url)))
-        self.get_row.top.addWidget(self.get_hidhide, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.get_row.add_pill(self.get_hidhide)
         self.get_row.beside = 120 + 16
 
         left.addWidget(_heading(tr("Translator")))
@@ -205,7 +205,7 @@ class XboxPage(QWidget):
         self.again = Pill(tr("Start again"))
         self.again.setObjectName("secondary")
         self.again.clicked.connect(self.reset)
-        self.count_row.top.addWidget(self.again, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.count_row.add_pill(self.again)
         self.count_row.beside = 120 + 16
         right.addWidget(self.count_row)
         self._space(right, _gap(), GAP_SNUG)

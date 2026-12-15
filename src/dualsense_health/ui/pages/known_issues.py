@@ -29,7 +29,7 @@ from ... import i18n
 from ...health import issues as issue_log
 from ...i18n import mark, tr, trn
 from .. import issue_advice, theme
-from ..design import focus_ring, note_focus
+from ..design import focus_ring, note_focus, script_width
 from .common import VerdictDot
 
 # the word next to each level's dot, so the colour is never the only signal (the same words as History's findings)
@@ -136,7 +136,7 @@ class _Level(QWidget):
         self.text = tr(LEVEL_WORDS.get(level, level))
         self._font = theme.ui_font(11, QFont.Weight.Medium, 0.4)
         self.setFixedHeight(16)
-        self.setFixedWidth(QFontMetrics(self._font).horizontalAdvance(self.text) + 4)
+        self.setFixedWidth(round(QFontMetrics(self._font).horizontalAdvance(self.text) * script_width(self.text)) + 4)
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
@@ -314,7 +314,8 @@ class IssueRow(QWidget):
         self.began = QLabel(tr("{day} · {began}", day=day(issue.resolved or issue.last_seen, now), began=began)
                             if self.resolved else began)
         self.began.setObjectName("faint")
-        meta.addWidget(self.began)
+        self.began.setWordWrap(True)  # a long "First noticed …" (Bengali) wraps under its level, not past the row
+        meta.addWidget(self.began, 0, Qt.AlignmentFlag.AlignTop)
         meta.addStretch(1)
         col.addLayout(meta)
         self.advice_kind = issue_advice.advice(issue.key).kind
@@ -334,6 +335,7 @@ class IssueRow(QWidget):
         col.addWidget(self.latest, 0, Qt.AlignmentFlag.AlignLeft)
         self.quiet_note = QLabel(tr("Not seen since {day}", day=day(issue.last_seen, now)))
         self.quiet_note.setObjectName("faint")
+        self.quiet_note.setWordWrap(True)
         if not self.quiet:
             self.quiet_note.hide()
         col.addWidget(self.quiet_note, 0, Qt.AlignmentFlag.AlignLeft)
@@ -376,6 +378,12 @@ class IssueRow(QWidget):
             lab.setMaximumSize(16777215, 16777215)
             lab.setFixedWidth(w)
             lab.setFixedHeight(lab.heightForWidth(w))
+        # the dated line beside its level word: it wraps in what is left of the row (heights are fixed like the others)
+        bw = max(80, w - self.level.sizeHint().width() - 8)
+        self.began.setFixedWidth(bw)
+        self.began.setFixedHeight(self.began.heightForWidth(bw))
+        self.quiet_note.setFixedWidth(w)
+        self.quiet_note.setFixedHeight(self.quiet_note.heightForWidth(w))
         self.timeline.fit(w)
 
 
