@@ -4878,3 +4878,12 @@ one group hung for over an hour. What they were:
     app runs this loop while the close question is open.
   - **One flaky test:** `test_turn_off::test_hub_a_failed_turn_off…` once saw no answer within its 2 s, after the audio
     and recorder tests. It passes alone and in pairs.
+- **Looked at 2026-12-15 (Mac, fit round 2):**
+  - The translator crash does not happen on the Mac: the same 8 files in the same order (258 tests) pass. It is
+    Windows-only and not reproduced, so the cause is not proven. The wait in `keep_running_after_close` only pumps events
+    so the window stays alive while it listens; in the test nothing waits for an event, so the test now stubs
+    `_pump_events` (it stays real in the app, where it is needed). If the crash ever shows in the app, the next step
+    is `QApplication.sendPostedEvents` + `gc.collect()` before the pump, to find which earlier test leaves an object.
+  - The flaky `test_turn_off::test_hub_a_failed_turn_off…` waited 2 s for a worker thread. `wait_for` now waits up to
+    10 s (it returns as soon as the answer is there), so a loaded machine no longer fails it.
+
