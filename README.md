@@ -4,8 +4,9 @@
 
 # DualHealth
 
-**A health check for your PS5 DualSense controller.**<br>
-Test every part, fix stick drift, and keep a record of how your controller is doing over time.
+**All-in-one for your PS5 DualSense controller.**<br>
+A health checker that tests every part and keeps a history. A calibrator for stick drift and range.
+And, on Windows, PS5-to-Xbox compatibility for games that don't know the DualSense.
 
 <br>
 
@@ -40,7 +41,7 @@ Test every part, fix stick drift, and keep a record of how your controller is do
 <sub><b>Lite</b>: the same features, without the 3D controller; much lighter (on the Mac a 32 MB download instead of 115 MB,
 and about a quarter of the memory). Install one or the other: on Windows, setup offers to remove the other edition and
 keeps your history; on a Mac, the app offers to move the other one to the Bin.</sub><br>
-<sub>Windows 10 and 11 · Macs with Apple silicon (M1 and later) · <a href="../../releases">All releases</a></sub>
+<sub>Windows 10 and 11 · Macs with Apple silicon (M1 and later), macOS 14 or later · <a href="../../releases">All releases</a></sub>
 
 <br><br>
 
@@ -55,17 +56,41 @@ keeps your history; on a Mac, the app offers to move the other one to the Bin.</
 
 ## What it does
 
+Three things in one app. Health and calibration come first; Compatibility is for Windows.
+
+### 1. Health checker
+
 | | |
 |---|---|
 | **Checkup** | A one-minute guided check that ends with a clear grade and what to do next. |
-| **Every part, tested live** | Sticks, buttons, adaptive triggers, vibration, speaker, microphone, lights, touchpad and motion. Every check ends with a plain answer: is it the hardware or not? |
-| **Stick drift, fixed** | Recalibrate the sticks. It's temporary until you choose to keep it, with undo and restore. |
+| **Every part, tested live** | Sticks, buttons, adaptive triggers (range, both motors, and every effect to feel), vibration, speaker, microphone, lights, touchpad and motion. Every check ends with a plain answer: is it the hardware or not? |
 | **History** | Follows drift, battery life, button bounces, phantom presses and knocks over weeks. It sums up in one calm line, such as "Controller is playable", and says if something is getting worse. Export a report to share. |
-| **Background tracking** | Optional. Keeps the history going while you play, using almost no power. |
-| **Controller translator** (the **Compatibility** page) | Windows, optional. Games that don't know the DualSense can see it as an **Xbox** or a **PS4** controller, and it keeps working after you close the window, until you turn it off. |
+| **Background tracking** | Optional. Keeps the history going while you play, using almost no power. It keeps running after you close the window. |
+
+### 2. Calibrator
+
+| | |
+|---|---|
+| **Stick drift, fixed** | Recalibrate the centre of the sticks, in three ways to suit what the stick does. It's temporary until you choose to keep it, with undo and restore. |
+| **Stick range** | Teach the controller where each stick's edge is, so a stick that stops short reaches 100% again. Same safety: temporary until you keep it. |
+
+### 3. Compatibility (Windows)
+
+| | |
+|---|---|
+| **PS5 to Xbox** | Games that don't know the DualSense see it as an **Xbox** controller, or a **PS4** one if you pick that. It needs the ViGEmBus driver, which you install yourself, and it keeps working after you close the window, until you turn it off. |
+| **HidHide** | Optional. For the few games that show two controllers, it hides the DualSense from them. |
+
+On a Mac this part isn't needed: Mac games already understand the DualSense, so the Compatibility page is Windows only.
+
+### And also
+
+| | |
+|---|---|
+| **Will games see it?** | Help ▸ Will games see it? checks how games see your controller on this computer, and reads a game's files to tell whether it supports the DualSense as it is. |
 | **Live 3D view** | The full app only. A 3D DualSense that mirrors yours: every press, tilt and trigger pull. |
 | **Lights** | Pick the light bar colour. Optional light cues use the light during a test: white means get ready, blue means go, red means hands off, green means done. |
-| **Turn off controller** | Settings ▸ Your controller. Over Bluetooth it switches the pad off without holding PS. Press PS to turn it on again. |
+| **Turn off controller** | Settings ▸ Your controller. Over Bluetooth it switches the controller off without holding PS. Press PS to turn it on again. |
 | **A guide inside the app** | Settings ▸ Guide: "How to use DualHealth", with pictures and arrows that show where to click. |
 | **12 languages** | English, Arabic, Bengali, Chinese, French, German, Hindi, Japanese, Polish, Portuguese, Russian and Spanish. Choose in Settings ▸ Language. |
 
@@ -136,7 +161,8 @@ It takes three commands.
 
 ## Your controller, your data
 
-- **Nothing leaves your computer.** No account, no analytics, no network code. Read [PRIVACY.md](PRIVACY.md).
+- **Nothing is sent anywhere.** No account, no analytics. The one download is optional: the sharper 3D textures
+  (full app only), fetched once from GitHub, and only if you switch them on. Read [PRIVACY.md](PRIVACY.md).
 - **Changes only what you ask for.** Tests and calibrations are temporary until you choose *Keep*. A permanent save
   happens only over the USB cable, and only after asking.
 - **Installs no drivers and changes no Windows settings.** The controller translator uses the ViGEmBus driver only
@@ -157,10 +183,10 @@ getting worse.
 </details>
 
 <details>
-<summary><b>Do I need the controller translator?</b></summary>
+<summary><b>Do I need Compatibility (the controller translator)?</b></summary>
 <br>
-Usually not. Most PC games and everything started from Steam already understand the DualSense. The translator is
-for the games that don't: it makes them see an Xbox controller, or a PS4 controller if you pick PS4. It needs the
+Usually not. Most PC games and everything started from Steam already understand the DualSense. Compatibility is
+for the games that don't: its translator makes them see an Xbox controller, or a PS4 controller if you pick PS4. It needs the
 free ViGEmBus driver, which you install yourself. Once it's on, it keeps working after you close the window, until
 you turn it off on the Compatibility page (a small background helper holds the virtual controller). Anti-cheat games
 weren't fully tested, so using it with them is up to you.
