@@ -598,6 +598,10 @@ class MainWindow(QMainWindow):
             if switch.on != on:
                 switch.set_on(on, emit=True)
 
+    def _settle_notice(self) -> None:
+        if self.notice.isVisible():
+            self.notice._reposition()
+
     def _offer_notice(self, cid: str, pending: list) -> None:
         """The health note never shows straight away: it waits for the intro to be over and a calm moment, and goes
         before any other unprompted pop-up (ui/popups.py). Nothing to say (or it was switched off) is not a pop-up."""
@@ -621,7 +625,8 @@ class MainWindow(QMainWindow):
 
     def _notice_anchor(self) -> tuple[float, float]:
         slot = self.notice_slot.mapTo(self.stage, self.notice_slot.rect().topLeft())
-        return self.stage.width() / 2, slot.y() + (NOTICE_ROW - self.notice.height()) / 2
+        row = self.notice_slot.height()  # the note is centred in its own row (short windows have a shorter one)
+        return self.stage.width() / 2, slot.y() + (row - self.notice.height()) / 2
 
     # ------------------------------------------------------------------------------------------ sizing
     def _needs(self, level: int) -> int:
@@ -654,6 +659,7 @@ class MainWindow(QMainWindow):
         super().resizeEvent(e)
         if self.notice.isVisible():
             self.notice._reposition()
+            QTimer.singleShot(0, self._settle_notice)  # the layout has its new rows only after this event
         self._update_veil()
 
     def go(self, name: str) -> None:

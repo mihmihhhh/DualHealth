@@ -232,3 +232,109 @@ def with_view_controls(d, hero) -> None:
     hero._sync_controls()
     d.window.activateWindow()
     d.pump(0.3)
+
+
+# ---------------------------------------------------------------------------------------------- where they sit
+def _global(widget) -> QRect:
+    return QRect(widget.mapToGlobal(widget.rect().topLeft()), widget.size())
+
+
+def _controls(w, hero) -> dict:
+    from dualsense_health.ui.design import Pill
+
+    page = w.pages[0]
+    found = {
+        "navigation pill": _global(w.nav),
+        "theme button": _global(w.theme_btn),
+        "brand and battery line": _global(w.brand_w),
+        "colour swatches": _global(hero.swatches),
+        "view controls (light buttons, camera menu)": _global(hero.controls),
+        "status chips": _global(page.chips_w),
+    }
+    for k, pill in enumerate(p for p in page.findChildren(Pill) if p.isVisible()):
+        found[f"bottom pill {k}"] = _global(pill)
+    return found
+
+
+@pytest.mark.parametrize("size", [(1280, 820), (900, 600)])
+@pytest.mark.parametrize("lang", ["en", "de", "ar"])
+def test_popups_on_the_overview_sit_clear_of_the_controls_and_each_other(window, lang, size):
+    from dualsense_health import i18n
+
+    i18n.set_language(lang)
+    try:
+        d = window(size)
+        w = d.window
+        page = d.page("Overview")
+        d.pump(0.4)
+        hero = page.hero
+        with_view_controls(d, hero)
+        assert hero.controls is not None and hero.controls.isVisible(), "the view controls are up"
+        w.notice.show_notices(CID, NEWS)
+        w.toast("Saved the report")
+        hero._hint_armed = True
+        assert hero._show_light_hint_now() is True
+        d.pump(0.6)
+        assert w.notice.isVisible() and hero._hint.visible() and w.toast_pill.isVisible()
+        shown = {"health note": _global(w.notice), "light hint": hero._hint.win.geometry(),
+                 "toast": _global(w.toast_pill)}
+        window_rect = _global(w)
+        for name, r in shown.items():
+            assert window_rect.contains(r), (name, r, window_rect)  # inside the window, never past an edge
+            assert r.left() - window_rect.left() >= 8 and window_rect.right() - r.right() >= 8, (name, r)
+        controls = _controls(w, hero)
+        for pname, pr in shown.items():
+            for cname, cr in controls.items():
+                if pname == "light hint" and cname.startswith("view controls"):
+                    assert pr.bottom() < cr.top(), "the hint sits above its button, not on it"
+                    continue
+                assert not pr.intersects(cr), (lang, size, pname, pr, cname, cr)
+        names = list(shown)
+        for i, a in enumerate(names):
+            for b in names[i + 1:]:
+                if {a, b} == {"light hint", "toast"}:
+                    continue  # never up together (the queue); forced here for the other rules only
+                assert not shown[a].intersects(shown[b]), (a, b)
+    finally:
+        i18n.set_language("en")
+
+
+def test_the_note_stays_centred_and_in_its_row_after_a_resize(window, quick):
+    d = window((1280, 820))
+    w = d.window
+    w.notice.show_notices(CID, NEWS)
+    d.pump(0.4)
+    for size in ((900, 600), (1500, 900), (1100, 700)):
+        w.resize(*size)
+        d.pump(0.5)
+        r = _global(w.notice)
+        stage = _global(w.stage)
+        assert abs(r.center().x() - stage.center().x()) <= 2, (size, r, stage)
+        slot = _global(w.notice_slot)
+        assert r.top() >= slot.top() - 1 and r.bottom() <= slot.bottom() + 1, (size, r, slot)
+
+
+@pytest.mark.parametrize("size", [(1280, 820), (900, 600)])
+def test_the_note_and_the_toast_sit_clear_of_the_chrome_on_every_page(window, size):
+    from dualsense_health.ui.main_window import PAGES
+
+    d = window(size)
+    w = d.window
+    w.notice.show_notices(CID, NEWS)
+    for name in PAGES:
+        d.page(name)
+        d.pump(0.25)
+        w.toast("Saved the report")
+        d.pump(0.25)
+        win = _global(w)
+        note, toast = _global(w.notice), _global(w.toast_pill)
+        for what, r in (("note", note), ("toast", toast)):
+            assert win.contains(r), (name, what, r)
+            assert r.left() - win.left() >= 8 and win.right() - r.right() >= 8, (name, what, r)
+        for cname in ("nav", "theme_btn", "brand_w"):
+            assert not note.intersects(_global(getattr(w, cname))), (name, "note", cname)
+        assert not toast.intersects(note), name
+        if w.actions.isVisible():
+            for pill in w.actions.currentWidget().findChildren(type(w.pages[0].checkup_btn)):
+                if pill.isVisible():
+                    assert not toast.intersects(_global(pill)), (name, "toast on a bottom pill")
