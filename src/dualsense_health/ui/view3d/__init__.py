@@ -3,8 +3,8 @@
 Modules
   state.py   ControllerState/OutputState -> compact payload (pure Python, no Qt; tested in tests/test_view3d_state.py)
   widget.py  DualSenseView3D (QWebEngineView + QWebChannel + the dsh3d:// scheme that serves web/ and the GLB)
-  demo.py    standalone demo with a simulated input loop; --shots / --bench for screenshots and CPU/GPU numbers
-             (demo_lights.py: --lights-shots / --lights-record, the lights + studio-light evidence)
+  (the demo / bench / evidence tools are dev-only and live OUTSIDE the shipped package, in
+   src/dualsense_health_dev/view3d/: `uv run python -m dualsense_health_dev.view3d.demo --bench`)
   web/       viewer.html, js/{main,rig,lights,stage,studio,camera,triggers,credit,colourway,ink,glass}.js,
              colourways/*.json (presets), vendor/three (r170, MIT)
 

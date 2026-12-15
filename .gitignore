@@ -7,11 +7,15 @@ venv/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+.coverage
+htmlcov/
 
 # Build
 build/
 dist/
 *.spec
+!packaging/macos/DualHealth.spec
+!packaging/windows/DualHealth.spec
 
 # Local data (never commit personal history/logs)
 *.db
@@ -29,6 +33,12 @@ reference/inspiration/
 reference/photos/
 .DS_Store
 
+# Secrets: never in git
+.env
+.env.*
+*.pem
+*.pfx
+
 # Owner's private device info (serial etc.)
 local/
 recordings/
@@ -44,3 +54,10 @@ platform-check.json
 *.exe
 *.msi
 installer/Output/
+
+# our own PyInstaller spec is source
+!packaging/windows/DualHealth.spec
+tools/_i18n_todo/
+
+# the PyInstaller specs are tracked (packaging/*/DualHealth.spec): the build depends on them
+!packaging/**/*.spec

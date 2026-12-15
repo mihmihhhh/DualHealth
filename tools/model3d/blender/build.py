@@ -1890,7 +1890,10 @@ def step_liner(ctx):
         M0 = lo.matrix_world.copy()
         ax_w = (M0.to_3x3() @ Vector(C.gl_to_bl(lm["axis"]))).normalized()
         piv = M0.translation.copy()
-        Mp = Matrix.Translation(piv) @ Matrix.Rotation(math.radians(lm["max_deg"]), 4, ax_w) @ Matrix.Translation(-piv) @ M0
+        if lm["type"] == "translate":   # v9: L1/R1 = a press button (1.2 mm inward, no tilt)
+            Mp = Matrix.Translation(ax_w * (lm["mm"] / 1000.0)) @ M0
+        else:
+            Mp = Matrix.Translation(piv) @ Matrix.Rotation(math.radians(lm["max_deg"]), 4, ax_w) @ Matrix.Translation(-piv) @ M0
         lpolys = [list(p_.vertices) for p_ in lo.data.polygons]
         lbs = [bvh_of([lo]), BVHTree.FromPolygons([Mp @ v.co for v in lo.data.vertices], lpolys)]
         x0, x1 = P[:, 0].min() - side, P[:, 0].max() + side

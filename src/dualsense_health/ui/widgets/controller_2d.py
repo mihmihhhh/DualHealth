@@ -47,6 +47,7 @@ def _core(body: QPainterPath) -> QPainterPath:
 class Controller2D(QWidget):
     def __init__(self, parent: QWidget | None = None, shadow: bool = True) -> None:
         super().__init__(parent)
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.state: ControllerState | None = None
         self.shadow = shadow
         self.setMinimumSize(320, 220)

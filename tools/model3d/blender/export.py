@@ -134,8 +134,103 @@ def patch(path, touch_map=os.path.join(C.WORK_DIR, "touch_map.json")):
             # Blender writes the fade map with emissiveFactor [1,1,1]: put the ship colour (PS blue) back
             m["emissiveFactor"] = [round(float(c), 4) for c in lspec["emissive"]]
     js.get("scenes", [{}])[0].pop("extras", None)  # glTF2ExportSettings etc.
+    rest = fix_tangents(js, rest)
+    rest = drop_unused_tangents(js, rest)
     write_glb(path, js, rest)
     return js, names
+
+
+def drop_unused_tangents(js, rest):
+    """v6 (s14b): TANGENT on a primitive whose material has no normal map is dead weight (validator info
+    UNUSED_MESH_TANGENT; the v6 dark liner/skins = 2.6 MB). Drop those attributes, then compact the BIN chunk:
+    unreferenced accessors and bufferViews are removed and every index is remapped (meshes, images)."""
+    mats = js.get("materials", [])
+    dropped = 0
+    for m in js.get("meshes", []):
+        for pr in m.get("primitives", []):
+            mi = pr.get("material")
+            if mi is None or "TANGENT" not in pr.get("attributes", {}):
+                continue
+            mat = mats[mi]
+            ext = mat.get("extensions", {}).get("KHR_materials_clearcoat", {})
+            if "normalTexture" not in mat and "clearcoatNormalTexture" not in ext:
+                pr["attributes"].pop("TANGENT")
+                dropped += 1
+    if not dropped:
+        return rest
+    # accessors still referenced
+    used_acc = []
+    for m in js.get("meshes", []):
+        for pr in m.get("primitives", []):
+            used_acc += list(pr.get("attributes", {}).values())
+            if "indices" in pr:
+                used_acc.append(pr["indices"])
+            for t in pr.get("targets", []):
+                used_acc += list(t.values())
+    amap = {old: new for new, old in enumerate(sorted(set(used_acc)))}
+    for m in js.get("meshes", []):
+        for pr in m.get("primitives", []):
+            pr["attributes"] = {k: amap[v] for k, v in pr["attributes"].items()}
+            if "indices" in pr:
+                pr["indices"] = amap[pr["indices"]]
+            if "targets" in pr:
+                pr["targets"] = [{k: amap[v] for k, v in t.items()} for t in pr["targets"]]
+    js["accessors"] = [js["accessors"][old] for old in sorted(amap)]
+    # bufferViews still referenced (accessors + images), rebuilt into a new BIN, 4-byte aligned
+    used_bv = sorted({a["bufferView"] for a in js["accessors"] if "bufferView" in a} |
+                     {im["bufferView"] for im in js.get("images", []) if "bufferView" in im})
+    clen, ctype = struct.unpack_from("<II", rest, 0)
+    old = rest[8:8 + clen]
+    new = bytearray()
+    bmap = {}
+    for nb, ob_ in enumerate(used_bv):
+        bv = js["bufferViews"][ob_]
+        new += b"\0" * ((-len(new)) % 4)
+        start = bv.get("byteOffset", 0)
+        chunk = old[start:start + bv["byteLength"]]
+        bv["byteOffset"] = len(new)
+        new += chunk
+        bmap[ob_] = nb
+    new += b"\0" * ((-len(new)) % 4)
+    js["bufferViews"] = [js["bufferViews"][o] for o in used_bv]
+    for a in js["accessors"]:
+        if "bufferView" in a:
+            a["bufferView"] = bmap[a["bufferView"]]
+    for im in js.get("images", []):
+        if "bufferView" in im:
+            im["bufferView"] = bmap[im["bufferView"]]
+    js["buffers"][0]["byteLength"] = len(new)
+    print(f"@@EXPORT dropped {dropped} unused TANGENT attributes; BIN {clen} -> {len(new)} bytes")
+    return struct.pack("<II", len(new), ctype) + bytes(new)
+
+
+def fix_tangents(js, rest):
+    """v6 (s14b): the exporter writes a ZERO tangent where a triangle's UVs are degenerate (the dark liner skins
+    have no real UV layout): validator ACCESSOR_VECTOR3_NON_UNIT = an error. Those materials have no normal map, so
+    the value is unused: write a valid unit tangent (1, 0, 0, w = +-1) there. Returns the patched BIN chunk."""
+    buf = bytearray(rest)
+    base = 8                                                      # BIN chunk header
+    fixed = 0
+    done = set()
+    for m in js.get("meshes", []):
+        for pr in m.get("primitives", []):
+            ai = pr.get("attributes", {}).get("TANGENT")
+            if ai is None or ai in done:
+                continue
+            done.add(ai)
+            acc = js["accessors"][ai]
+            bv = js["bufferViews"][acc["bufferView"]]
+            off = base + bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+            stride = bv.get("byteStride", 16)
+            for k in range(acc["count"]):
+                o = off + k * stride
+                x, y, z, w = struct.unpack_from("<4f", buf, o)
+                if abs(x * x + y * y + z * z - 1.0) > 0.01 or abs(abs(w) - 1.0) > 1e-3:
+                    struct.pack_into("<4f", buf, o, 1.0, 0.0, 0.0, 1.0 if w >= 0 else -1.0)
+                    fixed += 1
+    if fixed:
+        print(f"@@EXPORT fixed {fixed} non-unit tangents (degenerate UVs, no normal map)")
+    return bytes(buf)
 
 
 def polish_root_extras(names):

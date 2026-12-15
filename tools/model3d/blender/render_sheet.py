@@ -5,7 +5,7 @@
         2>&1 | tail -20
 
 Memory guard (ROUND-RULES + brief): refuses to render unless `memory_pressure` reports >= 35 % free (TRELLIS jobs
-share this Mac). One Blender at a time; run through render_lock.sh. Output: <local media folder>/dualsense3d/blender/
+share this Mac). One Blender at a time; run through render_lock.sh. Output: ~/dualhealth-media/dualsense3d/blender/
   sheet_<view>.png + check_sheet.png (3 columns). Views: front/back/side/top/rear-triggers + macros (face buttons,
   D-pad, stick, lights on, back label) + a pressed pose (cross, D-pad up, L2 100 %, L stick +X, touchpad).
 """

@@ -62,6 +62,7 @@ class InputConstellation(QWidget):
 
     def __init__(self, parent: QWidget | None = None, track_tested: bool = True) -> None:
         super().__init__(parent)
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.state: ControllerState | None = None
         self.track_tested = track_tested
         self.tested: set[str] = set()
@@ -222,6 +223,7 @@ class TriggerGlyph(QWidget):
 
     def __init__(self, name: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.name = name
         self.value = 0
         self.shown = 0.0
@@ -275,6 +277,7 @@ class OrbitView(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.pitch = 0.0
         self.roll = 0.0
         self._target = (0.0, 0.0)
@@ -294,7 +297,13 @@ class OrbitView(QWidget):
             self._watching = True
             activity().changed.connect(self._on_level)  # a bound slot: disconnected automatically with the widget
         if activity().level != AWAY:
-            self._timer.start(16)
+            self._timer.start(self._interval(activity().level))
+
+    @staticmethod
+    def _interval(level: str) -> int:
+        from ..activity import BEHIND
+
+        return 66 if level == BEHIND else 16  # another app in front: 15 fps, still alive, a quarter of the work
 
     def _on_level(self, level: str) -> None:
         from ..activity import AWAY
@@ -302,7 +311,7 @@ class OrbitView(QWidget):
         if level == AWAY:
             self._timer.stop()
         elif self.isVisible():
-            self._timer.start(16)
+            self._timer.start(self._interval(level))
 
     def hideEvent(self, e) -> None:  # noqa: N802
         self._timer.stop()

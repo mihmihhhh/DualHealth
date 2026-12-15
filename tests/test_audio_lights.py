@@ -46,7 +46,7 @@ def test_white_noise_is_not_a_tone():
 def test_silence_is_silent_not_detected():
     r = audio.analyse_tone(np.zeros(SR), SR, 1000)
     assert r.silent and not r.detected
-    assert "macOS" in r.summary()
+    assert r.summary() == audio.MIC_BLOCKED  # names this system's privacy switch (was "macOS" only; §70)
 
 
 def test_wrong_frequency_is_not_accepted():
@@ -643,8 +643,53 @@ def page(driver, monkeypatch):
     p.hide()
 
 
-def test_page_has_hint_and_actions(page):
-    assert page.hint.text() and page.actions is not None
+def test_page_has_actions_and_no_dead_hint(page):
+    assert page.actions is not None and not hasattr(page, "hint")  # the hint was never shown (Mac UX #17)
+
+
+def test_reset_lights_clears_the_open_question(page, driver):
+    page.test_mute_led()
+    driver.pump(0.6)
+    assert page.ask_row.isVisible()
+    page.reset_lights()
+    assert not page.ask_row.isVisible() and page._ask_key is None
+
+
+def test_a_new_test_drops_the_previous_question(page, driver):
+    page.test_players()
+    driver.pump(0.6)
+    assert page.ask_row.isVisible()
+    page.test_lightbar()
+    assert not page.ask_row.isVisible()
+
+
+def test_check_sound_is_hidden_when_it_can_never_work_and_greyed_with_a_reason_otherwise(page):
+    assert page.check_btn.isHidden()  # simulated controller: permanent
+    page.tester.unavailable_reason = lambda: audio.BT_MESSAGE  # needs the cable: shown, greyed, says why
+    page._refresh_availability()
+    assert not page.check_btn.isHidden() and not page.check_btn.isEnabled()
+    assert page.check_btn.toolTip() and page.idle.text() == "Tests need the USB cable" and page.idle.isVisible()
+
+
+def test_one_line_under_the_hero_and_the_question_takes_its_place(page, driver):
+    """Mac UX #17: status, idle line and question share ONE slot; never two of them at once."""
+    assert page.idle.isVisible() and not page.status.text()
+    page.test_mute_led()
+    assert page.status.text() and not page.idle.isVisible()  # progress replaces the idle line
+    driver.pump(0.6)
+    assert page.ask_row.isVisible() and not page.status.isVisible()  # the question replaces the line
+    page.no_btn.click()
+    assert not page.ask_row.isVisible() and page.status.isVisible()
+    assert "mute light" in page.status.text()  # the finding is said on the same line
+
+
+def test_the_three_icons_stay_in_one_centred_block():
+    from dualsense_health.ui.pages.audio_lights import ICONS_MAX_W, icon_xs
+
+    for w in (600, 900, 1400, 2560):
+        a, b, c = icon_xs(w)
+        assert b == w / 2 and abs((b - a) - (c - b)) < 1e-9
+        assert c - a <= ICONS_MAX_W
 
 
 def test_audio_tests_say_not_available_on_a_simulated_controller(page, driver):

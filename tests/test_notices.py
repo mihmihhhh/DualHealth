@@ -109,6 +109,10 @@ def window(data, monkeypatch):
 
     seed(data / "history.sqlite", "00:00:5E:00:53:01", 30)  # the simulator's MAC: a month with a drifting stick
     monkeypatch.setattr(notice_mod, "FIRST_CHECK_MS", 200)
+    from dualsense_health.ui import popups
+
+    monkeypatch.setattr(popups, "CALM_MS", 0)  # the calm moment before a pop-up has its own tests (test_popups.py)
+    monkeypatch.setattr(popups, "GAP_MS", 0)
     made = []
 
     def make():

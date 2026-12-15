@@ -57,7 +57,7 @@ def test_verdicts(tmp_path, files, verdict):
 def test_xinput_game_on_steam_points_to_steam_input(tmp_path):
     rep = gs.scan(game(tmp_path, {"game.exe": build_pe({"xinput1_4.dll": ["XInputGetState"]}),
                                   "steam_api64.dll": build_pe(K32, dll=True)}))
-    assert rep.verdict == "xinput" and "Steam Input is the easy route" in rep.tip
+    assert rep.verdict == "xinput" and "Steam Input (on by default)" in rep.tip
 
 
 def test_sdl_own_strings_dont_count_as_the_game_naming_the_dualsense(tmp_path):
@@ -109,8 +109,8 @@ def test_symlink_loops_and_deep_trees_never_hang(tmp_path):
     root = game(tmp_path, {"game.exe": build_pe({"xinput1_4.dll": ["X"]})})
     (root / "loop").symlink_to(root, target_is_directory=True)
     deep = root
-    for i in range(40):
-        deep = deep / f"d{i}"
+    for i in range(40):  # one-letter names: 40 deep stays under Windows' 260-character path limit (§70)
+        deep = deep / str(i % 10)
     deep.mkdir(parents=True)
     (deep / "hidden.exe").write_bytes(build_pe({"dinput8.dll": ["X"]}))
     t = time.monotonic()
@@ -226,3 +226,91 @@ def test_game_scan_in_the_app(page, tmp_path):
     while time.monotonic() < end and g.game_rows.count() < 2:
         d.pump(0.05)
     assert g.game_rows.count() == 2  # verdict + "Found: …"
+
+
+# ------------------------------------------------------------------------------------------ SDL library (Windows, §70)
+def test_bundled_sdl_is_used_when_the_path_is_empty(monkeypatch):
+    """An empty PYSDL2_DLL_PATH used to hide pysdl2-dll's copy: Windows then had no SDL at all."""
+    sdl2dll = pytest.importorskip("sdl2dll")
+    monkeypatch.setattr(sd.sys, "platform", "win32")
+    monkeypatch.setenv("PYSDL2_DLL_PATH", "")
+    sd.use_bundled_sdl()
+    assert os.environ["PYSDL2_DLL_PATH"] == sdl2dll.get_dllpath()
+    assert Path(os.environ["PYSDL2_DLL_PATH"]).is_dir()
+
+
+def test_a_path_set_by_the_user_is_kept(monkeypatch, tmp_path):
+    monkeypatch.setattr(sd.sys, "platform", "win32")
+    monkeypatch.setenv("PYSDL2_DLL_PATH", str(tmp_path))
+    sd.use_bundled_sdl()
+    assert os.environ["PYSDL2_DLL_PATH"] == str(tmp_path)
+
+
+@pytest.mark.parametrize("platform", ["darwin", "win32"])
+def test_bundled_sdl_is_the_default_everywhere(monkeypatch, platform):
+    """Owner, §71: the bundled copy first on both systems (a packaged Mac app needs it); pysdl2 itself falls back to
+    a system SDL2 after the given folder."""
+    sdl2dll = pytest.importorskip("sdl2dll")
+    monkeypatch.setattr(sd.sys, "platform", platform)
+    monkeypatch.delenv("PYSDL2_DLL_PATH", raising=False)
+    sd.use_bundled_sdl()
+    assert os.environ["PYSDL2_DLL_PATH"] == sdl2dll.get_dllpath()
+
+
+def test_without_pysdl2_dll_the_system_copy_is_used(monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def no_sdl2dll(name, *a, **k):
+        if name == "sdl2dll":
+            raise ImportError("not installed")
+        return real_import(name, *a, **k)
+
+    monkeypatch.setenv("PYSDL2_DLL_PATH", "")
+    monkeypatch.setattr(builtins, "__import__", no_sdl2dll)
+    sd.use_bundled_sdl()
+    assert "PYSDL2_DLL_PATH" not in os.environ  # unset: pysdl2 searches the system
+
+
+def test_sdl_loads_in_a_fresh_process():
+    """The games check's SDL layer must start on every system (fresh process: sdl2 caches its library on import)."""
+    code = ("import os; os.environ.pop('PYSDL2_DLL_PATH', None)\n"
+            "from dualsense_health.diagnostics.system_detect import _sdl\n"
+            "s = _sdl(); v = s.SDL_version(); s.SDL_GetVersion(v); print(v.major); s.SDL_Quit()")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip().splitlines()[-1] == "2"
+
+
+# ------------------------------------------------------------------------------------------ USB layer on Windows (§70)
+REAL_IDS = [  # the owner's Windows 10 PC with the DualSense on the cable (SetupAPI, present devices)
+    r"USB\ROOT_HUB30\4&1A2B3C4D&0&0",
+    r"USB\VID_054C&PID_0CE6&MI_00\6&11E10BF4&1&0000",
+    r"USB\VID_054C&PID_0CE6\5&260B46E3&0&1",
+    r"USB\VID_1532&PID_0084\5&1&0&2",
+    r"usb\vid_046d&pid_c52b\5&2&0&3",
+]
+
+
+def test_windows_ids_give_vendor_and_product():
+    found = sd.parse_windows_ids(REAL_IDS)
+    assert (0x054C, 0x0CE6) in found and (0x046D, 0xC52B) in found
+    assert len(found) == 4  # the root hub carries no VID/PID
+
+
+def test_windows_usb_layer_sees_the_cable(monkeypatch):
+    monkeypatch.setattr(sd.sys, "platform", "win32")
+    monkeypatch.setattr(sd, "_windows_usb_instance_ids", lambda: REAL_IDS)
+    assert sd.check_usb("usb").status == "good"
+    monkeypatch.setattr(sd, "_windows_usb_instance_ids", lambda: REAL_IDS[3:])
+    assert sd.check_usb(None).status == "bad"  # no DualSense on USB at all
+    monkeypatch.setattr(sd, "_windows_usb_instance_ids", lambda: None)
+    assert sd.check_usb(None).status == "info"  # SetupAPI couldn't be asked: no verdict
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the real SetupAPI call")
+def test_windows_setupapi_answers():
+    ids = sd._windows_usb_instance_ids()
+    assert isinstance(ids, list)
+    assert all(i.upper().startswith("USB\\") for i in ids)

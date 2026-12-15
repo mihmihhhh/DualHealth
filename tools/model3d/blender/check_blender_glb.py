@@ -11,7 +11,7 @@ Differences to check_model.py (which is tied to the SDF build):
   * contract checks: every REQUIRED node, pivots vs contract_sdf_v0.json (warn > 6 mm), extras.motion present and
     identical in schema, every light node has its OWN emissive material, gloss nodes have KHR_materials_clearcoat,
     bbox vs 160 x 66 x 106 mm, triangles within 50-150 k, node scale == 1 (glbview ignores node scale)
-Writes check_report.json to --out (default <local media folder>/dualsense3d/blender/). Exit code 1 on any failure.
+Writes check_report.json to --out (default ~/dualhealth-media/dualsense3d/blender/). Exit code 1 on any failure.
 Runs fine on the SDF GLB too (self-test: python check_blender_glb.py src/.../dualsense.glb).
 """
 
@@ -391,7 +391,12 @@ def main():
                 res["penetrating_verts"] = int(newpen.sum())
             ok = True
             if m["type"] == "translate":
-                ok = abs(dn.max() - m["mm"]) < 0.05 and d[k][1] < -0.85 * m["mm"]
+                # v9: the move must follow the DECLARED axis (face buttons [0,-1,0] = the old -Y test; L1/R1 press
+                # inward along [0,-0.529,0.849]); node rotation is identity in this model
+                ax = np.asarray(m.get("axis", [0, -1, 0]), float)
+                ax = ax / (np.linalg.norm(ax) + 1e-12)
+                ok = abs(dn.max() - m["mm"]) < 0.05 and float(d[k] @ ax) > 0.85 * m["mm"]
+                res["axis"] = np.round(ax, 3).tolist()
             elif nm.startswith("trigger"):
                 tip = int(np.argmin(P0[:, 1]))
                 res["tip_move_mm"] = np.round(d[tip], 2).tolist()

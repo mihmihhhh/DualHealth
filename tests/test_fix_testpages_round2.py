@@ -214,7 +214,7 @@ def test_bluetooth_explains_audio_limits_before_the_click(driver):
     assert not page.check_btn.isEnabled() and "USB cable" in page.check_btn.toolTip()
     acts = page.audio_btn.menu_.actions()
     assert acts and all(not a.isEnabled() and "USB cable" in a.toolTip() for a in acts)
-    assert "USB cable" in page.detail.accessibleDescription()
+    assert "USB cable" in page.idle.text()  # the detail line went with Mac UX #17: the line under the hero says it
     assert all(a.isEnabled() for a in page.lights_btn.menu_.actions()), "lights work over Bluetooth"
 
 

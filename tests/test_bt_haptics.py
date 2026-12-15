@@ -7,6 +7,7 @@ import time
 import zlib
 
 import numpy as np
+import pytest
 
 from dualsense_health.haptics import bt
 from dualsense_health.haptics import waveforms as w
@@ -113,6 +114,68 @@ def test_haptics_page_plays_over_bluetooth_only_on_a_working_link(tmp_path, monk
         d.pump(0.4)
         assert sent and sent[0][0] == 0x32, "HD haptics go out as Bluetooth report 0x32"
         page._bt_player.stop()
+    finally:
+        monkeypatch.undo()
+        d.close()
+
+
+def test_the_actuator_check_drives_hd_over_bluetooth(tmp_path, monkeypatch):
+    """The check's HD step played USB audio only: over Bluetooth nothing moved and it said "HD haptics weak" (§80).
+    Now it goes out as report 0x32, left step on the left channel only; never through the USB audio device."""
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    from dualsense_health.haptics import audio
+    from dualsense_health.protocol.constants import Transport
+    from dualsense_health.sim.driver import AppDriver
+
+    d = AppDriver("healthy")
+    try:
+        page = d.page("Haptics")
+        sent, usb = [], []
+
+        class FakeBt:
+            transport = Transport.BLUETOOTH
+
+            def write(self, data):
+                sent.append(bytes(data))
+
+        monkeypatch.setattr(audio, "play", lambda *a, **k: usb.append(a) or True)
+        monkeypatch.setattr(d.hub, "ds", FakeBt())
+        page._check_hd(np.ones(4800, "float32"), None)
+        d.pump(0.3)
+        assert sent and all(s[0] == 0x32 for s in sent) and not usb
+        page._bt_player.stop()
+
+        class FakeUsb:
+            transport = Transport.USB
+
+        sent.clear()
+        monkeypatch.setattr(d.hub, "ds", FakeUsb())
+        page._check_hd(None, np.ones(4800, "float32"))
+        assert usb and not sent  # the cable keeps the USB audio path
+    finally:
+        monkeypatch.undo()
+        d.close()
+
+
+def test_the_check_runs_its_hd_steps_over_bluetooth(tmp_path, monkeypatch):
+    """Whole check on a Bluetooth link: both HD steps run and reach the Bluetooth player."""
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    from dualsense_health.sim.driver import AppDriver
+
+    d = AppDriver("healthy")
+    try:
+        page = d.page("Haptics")
+        steps = []
+        monkeypatch.setattr(page, "_hd_ready", lambda: True)
+        monkeypatch.setattr(page, "_check_hd", lambda left, _right: steps.append("L" if left is not None else "R"))
+        page.start_check()
+        for _ in range(100):
+            d.pump(0.1)
+            if page.check_btn.isEnabled():
+                break
+        assert steps == ["L", "R"]
     finally:
         monkeypatch.undo()
         d.close()

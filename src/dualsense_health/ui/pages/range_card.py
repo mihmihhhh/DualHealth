@@ -13,12 +13,15 @@ import time
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
 
-from ...device import DeviceError
+from ... import i18n
+from ...device import DeviceError, bt_range_ok
 from ...diagnostics.sticks import SECTORS, analyse_circularity
+from ...i18n import mark, tr, trn
 from ...protocol.constants import Transport
 from ...protocol.input_report import ControllerState
 from ...storage import calibration_log
 from .. import theme
+from ..cue_flow import CueFlow
 from ..design import Pill, ask, fade_out
 from ..hub import ControllerHub
 from .common import Card, clear_badge, verdict_badge
@@ -51,18 +54,34 @@ def sector(x: int, y: int) -> tuple[int, float]:
 
 
 def worst_direction(sector_radius: tuple[float, ...]) -> str:
-    names = ["right", "up-right", "up", "up-left", "left", "down-left", "down", "down-right"]
+    names = [tr("right"), tr("up-right"), tr("up"), tr("up-left"), tr("left"), tr("down-left"), tr("down"),
+             tr("down-right")]
     i = min(range(len(sector_radius)), key=lambda k: sector_radius[k] or 9)
     return names[int(((i + 0.5) * 360 / SECTORS + 22.5) // 45) % 8]
+
+
+KEEP_NEEDS_CABLE = tr("Keeping it permanently needs the USB cable (safer than saving over the air). This range "
+                      "stays until the controller restarts or turns off.")
+RECENTRE_SKIPPED = tr("The sticks didn't rest, so the centre wasn't re-tuned (Quick fine-tune can do it later).")
+
+
+def side_name(side: str) -> str:
+    """'left' / 'right' (the code's ids) as the word to show."""
+    return tr("Left") if side == "left" else tr("Right")
+
+
+def circles_text(side: str, done: int) -> str:
+    return trn("{side} · {done} of {n} circle", "{side} · {done} of {n} circles", CIRCLES, side=side_name(side),
+               done=done)
 
 
 class RangeCard(Card):
     def __init__(self, hub: ControllerHub) -> None:
         super().__init__("")
         self.hub = hub
-        intro = QLabel("Teaches the controller where each stick's edge is, so a stick that stops short in some "
-                       "direction reaches 100% again. Do the centre calibration first. Like the centre fix, it is "
-                       "temporary until you keep it.")
+        intro = QLabel(tr("Teaches the controller where each stick's edge is, so a stick that stops short in some "
+                          "direction reaches 100% again. Do the centre calibration first. Like the centre fix, it is "
+                          "temporary until you keep it."))
         intro.setObjectName("muted")
         intro.setWordWrap(True)
         self.setToolTip(intro.text())
@@ -76,7 +95,7 @@ class RangeCard(Card):
         self.step.setMinimumHeight(self.step.fontMetrics().lineSpacing() + 4)
         self.lay.addWidget(self.step)
         # said on the card, not only in a tooltip (UX audit P2-1)
-        self.note = QLabel("Temporary until you press Keep. Unplugging undoes it.")
+        self.note = QLabel(tr("Temporary until you press Keep. Unplugging undoes it."))
         self.note.setObjectName("faint")
         self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
         # progress and result share one cell: the bars while circling, the numbers afterwards, nothing moves (P2-2).
@@ -91,15 +110,15 @@ class RangeCard(Card):
         prow.addStretch(1)
         self.prog = {}
         self.prog_text = {}
-        for side in ("left", "right"):
+        for side in i18n.visual(("left", "right")):
             col = QVBoxLayout()
             col.setSpacing(6)
-            text = QLabel(f"{side.capitalize()} · 0 of {CIRCLES} circles")
+            text = QLabel(circles_text(side, 0))
             text.setObjectName("muted")
             text.setAlignment(Qt.AlignmentFlag.AlignCenter)
             bar = QProgressBar()
             bar.setRange(0, CIRCLES * 100)
-            bar.setFormat(f"{side.capitalize()}: %v")
+            bar.setFormat(tr("{side}: %v", side=side_name(side)))
             bar.setTextVisible(False)  # the label above says it; the theme draws the text transparent
             col.addWidget(text)
             col.addWidget(bar)
@@ -117,12 +136,12 @@ class RangeCard(Card):
         mid.addWidget(self.prog_box, 0, 0, Qt.AlignmentFlag.AlignTop)
         mid.addWidget(self.result, 0, 0)
         self.lay.addLayout(mid)
-        self.go = Pill("Start")
-        self.keep = Pill("Keep")
-        self.undo = Pill("Undo")
+        self.go = Pill(tr("Start"))
+        self.keep = Pill(tr("Keep"))
+        self.undo = Pill(tr("Undo"))
         self.undo.setObjectName("secondary")
         self.badge = QLabel("")
-        self.cancel_btn = Pill("Cancel")  # while a flow runs (UX audit P2-8); Esc does the same
+        self.cancel_btn = Pill(tr("Cancel"))  # while a flow runs (UX audit P2-8); Esc does the same
         self.cancel_btn.setObjectName("secondary")
         self.cancel_btn.clicked.connect(self.cancel)
         self.cancel_btn.hide()
@@ -140,10 +159,19 @@ class RangeCard(Card):
         self._cancel_check = QTimer(self, interval=200)  # Cancel shows exactly while something can be cancelled
         self._cancel_check.timeout.connect(lambda: self.cancel_btn.setVisible(self.cancellable()))
         self._cancel_check.start()
+        from ..activity import activity
+
+        activity().park_while_away(self._cancel_check)  # UI only: rests while minimised (§95)
+        # optional light-bar guidance (Settings ▸ Light cues): follows the stage on the same 200 ms beat
+        self._cue = CueFlow(hub, "calibration")
+        self._cue_timer = QTimer(self, interval=200)
+        self._cue_timer.timeout.connect(self._sync_cue)
+        self._cue_timer.start()
+        activity().park_while_away(self._cue_timer, unless=lambda: self._cue.active)  # a light cue keeps following
         # the controller's range calibration also moves the centre (seen on the owner's right stick, 2026-12-12),
         # so we re-centre automatically right after it
         self._fine = FineCentreRunner(hub)
-        self._fine.status.connect(lambda t: self.step.setText("Re-centring… thumbs off."))
+        self._fine.status.connect(lambda t: self.step.setText(tr("Re-centring… thumbs off.")))
         self._fine.finished.connect(self._recentred)
         self._stage = "idle"
         self._persisting = False
@@ -173,10 +201,10 @@ class RangeCard(Card):
     def advance(self) -> None:
         ds = self.hub.ds
         if ds is None:
-            self.step.setText("Connect the controller first.")
+            self.step.setText(tr("Connect the controller first."))
             return
-        if ds.transport is not Transport.USB:
-            self.step.setText("Range calibration needs the USB cable for now.")
+        if ds.transport is not Transport.USB and not bt_range_ok():
+            self.step.setText(tr("Range calibration needs the USB cable for now."))
             return
         try:
             if self._stage in ("idle", "done"):
@@ -188,7 +216,7 @@ class RangeCard(Card):
                 self.badge.setStyleSheet("")
                 self.result.setText("")
                 self._reset_tracking()
-                self.step.setText("Circle both sticks slowly along the edge.")
+                self.step.setText(tr("Circle both sticks slowly along the edge."))
                 self.go.setEnabled(False)
                 self.timer.start(100)
             elif self._stage == "rotating":
@@ -202,13 +230,19 @@ class RangeCard(Card):
             self._fail(str(exc))
 
     def _recentred(self, ok: bool, before: dict, after: dict, original: dict) -> None:
-        self._recentre_note = (f" Centre re-tuned: right stick {before.get('RX', 128):.0f}/{before.get('RY', 128):.0f}"
-                               f" → {after.get('RX', 128):.0f}/{after.get('RY', 128):.0f}, left "
-                               f"{before.get('LX', 128):.0f}/{before.get('LY', 128):.0f} → "
-                               f"{after.get('LX', 128):.0f}/{after.get('LY', 128):.0f}." if before else "")
+        self._recentre_note = (" " + tr(
+            "Centre re-tuned: right stick {rx0:.0f}/{ry0:.0f} → {rx1:.0f}/{ry1:.0f}, left "
+            "{lx0:.0f}/{ly0:.0f} → {lx1:.0f}/{ly1:.0f}.",
+            rx0=before.get("RX", 128), ry0=before.get("RY", 128), rx1=after.get("RX", 128),
+            ry1=after.get("RY", 128), lx0=before.get("LX", 128), ly0=before.get("LY", 128),
+            lx1=after.get("LX", 128), ly1=after.get("LY", 128)) if before else "")
         self._stage = "measure_after"
         self._reset_tracking()
-        self.step.setText("Now circle both sticks once more, to compare.")
+        if before:
+            self.step.setText(tr("Now circle both sticks once more, to compare."))
+        else:  # the re-centre gave up and put its starting values back (§81): say so, then carry on
+            self._recentre_note = " " + RECENTRE_SKIPPED
+            self.step.setText(RECENTRE_SKIPPED + " " + tr("Now circle both sticks once more, to compare."))
         self.timer.start(100)
 
     def busy(self) -> bool:
@@ -230,15 +264,15 @@ class RangeCard(Card):
         self.hub.end_recording()
         self.prog_box.hide()
         self._stage = "idle"
-        self.go.setText("Start")
+        self.go.setText(tr("Start"))
         self.go.setObjectName("")
         self.go.setEnabled(True)
         self.result.setText("")
         if touched and self.hub.ds is not None:
             self.revert()
-            self.step.setText("Cancelled. Restarting the controller with its saved calibration…")
+            self.step.setText(tr("Cancelled. Restarting the controller with its saved calibration…"))
         else:
-            self.step.setText("Cancelled. Nothing was changed.")
+            self.step.setText(tr("Cancelled. Nothing was changed."))
             QTimer.singleShot(2500, self.close_quietly)
 
     def close_quietly(self) -> None:
@@ -246,8 +280,23 @@ class RangeCard(Card):
         if self.isVisible() and not self.busy() and self.keep.isHidden() and not self._undoing:
             fade_out(self)
 
+    def _cue_phase(self) -> str | None:
+        """Blue while circling (before, during, after), hands off while it re-centres."""
+        if getattr(self, "_paused", False) or self._persisting or self._undoing or not self.isVisible():
+            return None
+        if self._stage == "recentre":
+            return "stop"
+        if self._stage in ("measure_before", "rotating", "measure_after"):
+            return "go"
+        return None
+
+    def _sync_cue(self) -> None:
+        phase = self._cue_phase()
+        self._cue.follow(phase, finished=self.isVisible() and (self._stage == "done" or not self.keep.isHidden()))
+
     def hideEvent(self, e) -> None:  # noqa: N802
         """Leaving the page pauses the flow (UX audit P1-1): circles made elsewhere don't count."""
+        self._cue.end()
         super().hideEvent(e)
         if not self.busy() or getattr(self, "_paused", False) or self._persisting:
             return
@@ -265,7 +314,7 @@ class RangeCard(Card):
         self._fine.resume()
         if self._stage in ("measure_before", "measure_after"):
             self._reset_tracking()  # measure again from the start
-            self.step.setText("Circle both sticks slowly along the edge, again.")
+            self.step.setText(tr("Circle both sticks slowly along the edge, again."))
         else:
             self._t0 = time.monotonic() - getattr(self, "_elapsed_at_pause", 0.0)
         if self._was_ticking:
@@ -298,10 +347,10 @@ class RangeCard(Card):
             self._reset_tracking()
             for side, bar in self.prog.items():
                 bar.setValue(0)
-                self.prog_text[side].setText(f"{side.capitalize()} · 0 of {CIRCLES} circles")
+                self.prog_text[side].setText(circles_text(side, 0))
             self.prog_box.show()
-            self.step.setText("Keep circling both sticks along the edge.")
-            self.go.setText("Done")
+            self.step.setText(tr("Keep circling both sticks along the edge."))
+            self.go.setText(tr("Done"))
             self.timer.start(100)
             return
         if self._stage == "rotating":
@@ -311,10 +360,10 @@ class RangeCard(Card):
                 value = min(CIRCLES * 100, int((self._circles[side] + partial) * 100))
                 bar.setValue(value)
                 done = min(CIRCLES, self._circles[side])
-                bar.setFormat(f"{side.capitalize()}: {done}/{CIRCLES} circles")
-                name = side.capitalize()
-                self.prog_text[side].setText(f"{name} · done" if done >= CIRCLES
-                                             else f"{name} · {done} of {CIRCLES} circles")
+                bar.setFormat(trn("{side}: {done}/{n} circle", "{side}: {done}/{n} circles", CIRCLES,
+                                  side=side_name(side), done=done))
+                self.prog_text[side].setText(tr("{side} · done", side=side_name(side)) if done >= CIRCLES
+                                             else circles_text(side, done))
                 ready &= self._circles[side] >= CIRCLES
             def covered(sd: str) -> int:
                 return sum(1 for r in analyse_circularity(self._points[sd][-1500:]).sector_radius if r > 0)
@@ -331,7 +380,7 @@ class RangeCard(Card):
 
     def _finish(self) -> None:
         self._stage = "done"
-        self.go.setText("Again")
+        self.go.setText(tr("Again"))
         self.go.setObjectName("secondary")
         self.go.setEnabled(True)
         lines, ok, full = [], True, True
@@ -340,20 +389,24 @@ class RangeCard(Card):
             after = analyse_circularity(self._points[side]).sector_radius
             b_min = min((r for r in before if r > 0), default=0)
             a_min = min((r for r in after if r > 0), default=0)
-            edge = "  ·  reaches the edge" if a_min >= REACHES_EDGE else ""
-            lines.append(f"{side.capitalize()}: weakest {b_min * 100:.0f}% ({worst_direction(before)}) → "
-                         f"now {a_min * 100:.0f}% ({worst_direction(after)}){edge}")
+            line_args = {"side": side_name(side), "b": b_min * 100, "b_dir": worst_direction(before),
+                         "a": a_min * 100, "a_dir": worst_direction(after)}
+            lines.append(tr("{side}: weakest {b:.0f}% ({b_dir}) → now {a:.0f}% ({a_dir})  ·  reaches the edge",
+                            **line_args) if a_min >= REACHES_EDGE
+                         else tr("{side}: weakest {b:.0f}% ({b_dir}) → now {a:.0f}% ({a_dir})", **line_args))
             side_ok, side_full = range_verdict(b_min, a_min)
             ok &= side_ok
             full &= side_full
             self._log_before = {**getattr(self, "_log_before", {}), side: round(b_min * 100)}
             self._log_after = {**getattr(self, "_log_after", {}), side: round(a_min * 100)}
         self.result.setText("\n".join(lines))
-        self.result.setToolTip("Anything from ~95% reaches the edge in games." + getattr(self, "_recentre_note", ""))
+        self.result.setToolTip(tr("Anything from ~95% reaches the edge in games.")
+                               + getattr(self, "_recentre_note", ""))
         if ok:
-            self.step.setText("Range fixed. Keep it?" if full else "Range better, not full yet. Keep it, or try again.")
+            self.step.setText(tr("Range fixed. Keep it?") if full else
+                              tr("Range better, not full yet. Keep it, or try again."))
         else:
-            self.step.setText("No improvement. Undo, then circle more slowly.")
+            self.step.setText(tr("No improvement. Undo, then circle more slowly."))
         clear_badge(self.badge)  # the step line and the footnote say it all (UX explore #7)
         # the suggested answer is the filled pill: Keep after a good result, Undo after a worse one
         self.keep.setObjectName("" if ok else "secondary")
@@ -379,7 +432,8 @@ class RangeCard(Card):
             hide_fade(self.undo)
             clear_badge(self.badge)
             self.result.setText("")
-            self.step.setText("The controller restarted, so the temporary calibration is gone. Nothing was changed.")
+            self.step.setText(
+                tr("The controller restarted, so the temporary calibration is gone. Nothing was changed."))
             return
         if self._stage in ("idle", "done"):
             return
@@ -387,34 +441,37 @@ class RangeCard(Card):
                   if x is not None]:
             t.stop()
         self.hub.end_recording()
-        self._fail("the controller disconnected")
+        self._fail(tr("the controller disconnected"))
 
     def _fail(self, message: str) -> None:
         self.timer.stop()
         self._stage = "idle"
-        self.go.setText("Start")
+        self.go.setText(tr("Start"))
         self.go.setObjectName("")
         self.go.setEnabled(True)
         self.prog_box.hide()
-        self.step.setText(f"Stopped: {message}. Nothing was changed.")
+        self.step.setText(tr("Stopped: {message}. Nothing was changed.", message=message))
 
     def make_permanent(self) -> None:
         ds = self.hub.ds
         if ds is None:
             return
-        if not ask(self, "Keep this calibration permanently?",
-                   "The centre and range are written into the controller's memory, so PS5, PC and Steam all use "
-                   "them.\nLeave the USB cable in for a few seconds. The app then restarts the controller to check "
-                   "the save. You can always calibrate again later.",
-                   "Keep permanently"):  # a deliberate click; Enter/Esc mean "Not now"
+        if ds.transport is not Transport.USB:  # said before the question, not after a "Keep permanently" click
+            self.step.setText(KEEP_NEEDS_CABLE)
+            return
+        if not ask(self, tr("Keep this calibration permanently?"),
+                   tr("The centre and range are written into the controller's memory, so PS5, PC and Steam all use "
+                      "them.\nLeave the USB cable in for a few seconds. The app then restarts the controller to "
+                      "check the save. You can always calibrate again later."),
+                   tr("Keep permanently")):  # a deliberate click; Enter/Esc mean "Not now"
             return
         if self.hub.ds is not ds or not self.keep.isVisible():  # unplugged while the question was open
-            self.step.setText("The controller disconnected, so nothing was saved.")
+            self.step.setText(tr("The controller disconnected, so nothing was saved."))
             return
         try:
             ds.save_calibration_permanently()
         except (DeviceError, OSError, ValueError) as exc:
-            self.step.setText(str(exc) or "Saving failed. Nothing was changed.")
+            self.step.setText(str(exc) or tr("Saving failed. Nothing was changed."))
             return
         hide_fade(self.keep)
         hide_fade(self.undo)
@@ -434,26 +491,32 @@ class RangeCard(Card):
         self._persisting = False
         self.go.setEnabled(True)
         self.step.setText(msg)
-        verdict_badge(self.badge, "good" if ok else "watch", "Saved + verified" if ok else "Check again")
+        verdict_badge(self.badge, "good" if ok else "watch", tr("Saved + verified") if ok else tr("Check again"))
         if self.hub.info:
             try:
                 calibration_log.update_last(self.hub.info.mac, verified_after_restart=ok, rest_after=data)
             except OSError:
                 pass
+        if ok:  # a kept, verified calibration resolves the range issues; new evidence after it reopens them
+            from ...health import issues
+
+            for side in ("left", "right"):
+                issues.report_pass(self.hub, f"stick:{side}:range", "calibration",
+                                   mark("Range recalibrated and kept (verified after a restart)"))
 
     def _back_after_undo(self, _info) -> None:
         if not self._undoing:
             return
         self._undoing = False
         self.hub.connected.disconnect(self._back_after_undo)
-        self.step.setText("Back to the saved calibration. Nothing was changed.")
+        self.step.setText(tr("Back to the saved calibration. Nothing was changed."))
         QTimer.singleShot(4000, self.close_quietly)  # said it; then the card goes (no bare "Start" left behind)
 
     def revert(self) -> None:
         if self.hub.ds is None:
             return
         self.hub.ds.reboot()
-        self.step.setText("Restarting the controller…")
+        self.step.setText(tr("Restarting the controller…"))
         self.result.setText("")  # the undone calibration's numbers must not stay on screen (UX audit P1-4)
         clear_badge(self.badge)
         if not self._undoing:  # pressed twice before the controller is back: still one handler
@@ -462,5 +525,5 @@ class RangeCard(Card):
         hide_fade(self.keep)
         hide_fade(self.undo)
         self._stage = "idle"
-        self.go.setText("Start")
+        self.go.setText(tr("Start"))
         self.go.setObjectName("")

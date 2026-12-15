@@ -94,7 +94,7 @@ def test_model_v5_ships_the_notch_fix():
 def test_main_js_reports_a_missing_webgl_to_python():
     """fail("webgl") runs where the renderer is created; the bridge it emits through must already exist there
     (a later `let bridge` threw a ReferenceError and the app waited on a blank view: no view.failed)."""
-    src = (WEB / "js/main.js").read_text()
+    src = (WEB / "js/main.js").read_text(encoding="utf-8")
     i_bridge = src.index("let bridge")
     i_channel = src.index("new QWebChannel(")
     i_renderer = src.index("new THREE.WebGLRenderer(")
@@ -103,22 +103,23 @@ def test_main_js_reports_a_missing_webgl_to_python():
 
 
 def test_main_js_handles_a_lost_webgl_context():
-    src = (WEB / "js/main.js").read_text()
+    src = (WEB / "js/main.js").read_text(encoding="utf-8")
     assert '"webglcontextlost"' in src and '"webglcontextrestored"' in src
     assert 'fail("context"' in src
 
 
 def test_viewer_loads_nothing_from_the_network():
-    html = (WEB / "viewer.html").read_text()
+    html = (WEB / "viewer.html").read_text(encoding="utf-8")
     imap = json.loads(re.search(r'<script type="importmap">\s*(\{.*?\})\s*</script>', html, re.S).group(1))
     assert all(v.startswith("./") for v in imap["imports"].values())
     for f in [*WEB.glob("js/*.js"), WEB / "viewer.html"]:
-        code = f.read_text()
+        code = f.read_text(encoding="utf-8")
         assert not re.search(r"""(import\s[^;]*from\s*|import\(\s*|src\s*=\s*|fetch\(\s*)["']https?://""", code), f.name
 
 
 def test_every_viewer_module_is_used():
-    used = (WEB / "viewer.html").read_text() + "".join(f.read_text() for f in WEB.glob("js/*.js"))
+    used = (WEB / "viewer.html").read_text(encoding="utf-8")
+    used += "".join(f.read_text(encoding="utf-8") for f in WEB.glob("js/*.js"))
     for f in WEB.glob("js/*.js"):
         if f.name == "main.js":
             assert "./js/main.js" in used
@@ -127,8 +128,22 @@ def test_every_viewer_module_is_used():
 
 
 def test_licences_ship_with_the_viewer():
-    lic = (WEB / "vendor/three/LICENSE").read_text()
+    lic = (WEB / "vendor/three/LICENSE").read_text(encoding="utf-8")
     assert "MIT License" in lic and "three.js authors" in lic
-    credits = (ROOT / "src/dualsense_health/ui/assets/model/CREDITS.md").read_text()
+    credits = (ROOT / "src/dualsense_health/ui/assets/model/CREDITS.md").read_text(encoding="utf-8")
     assert "CC-BY-4.0" in credits or "CC BY 4.0" in credits
     assert "AHarmlessPotato" in credits
+
+
+def test_package_ships_only_what_the_3d_view_needs():
+    """Package clean-up (§32.19): the model folder holds the installed GLB + its credit only (backups live in
+    dualsense-3d-src/archive/model_backups), and the dev demo/bench tools live outside the shipped package."""
+    model_dir = GLB.parent
+    shipped = {p.name for p in model_dir.iterdir() if not p.name.startswith(".")}
+    assert shipped == {"dualsense.glb", "CREDITS.md"}, f"unexpected files in {model_dir}: {sorted(shipped)}"
+    assert not list(VIEW3D.glob("demo*.py")), "dev demo modules belong in src/dualsense_health_dev/view3d/"
+    pkg = ROOT / "src/dualsense_health"
+    imp = re.compile(r"^\s*(from|import)\s+dualsense_health_dev\b", re.M)
+    offenders = [str(p.relative_to(pkg)) for p in pkg.rglob("*.py") if imp.search(p.read_text(encoding="utf-8"))]
+    assert not offenders, f"the app must never import the dev package: {offenders}"
+    assert (ROOT / "src/dualsense_health_dev/view3d/demo.py").is_file()

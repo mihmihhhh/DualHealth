@@ -16,6 +16,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import tr
 from . import theme
 from .design import _sound, eased, focus_ring, glass, mix, note_focus, run
 
@@ -37,23 +38,42 @@ class PageMenu(QWidget):
         self.extras_from = len(sections)
         self.index = 0
         self.density = 0
+        self.badges: dict[str, int] = {}  # a small number at the end of a row ("History 2"): open known issues
         self._hover = 0.0
         self._ha = eased(self, lambda v: (setattr(self, "_hover", v), self.update()), theme.DURATION)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.setAccessibleName("Pages")
+        self.setAccessibleName(tr("Pages"))
         self.font_ = theme.label_font(11)
         self.panel: MenuPanel | None = None  # created by the window (it lives on the stage, above the pages)
+        self.caps = True  # page names are shown in capitals; a choice list (language names) keeps its own spelling
         self.setFixedSize(self.width_for(0), self.HEIGHT)
 
     # ------------------------------------------------------------------------------------------ old nav API
+    def shown(self, name: str) -> str:
+        """The name as painted: page names are English ids, translated here; a choice list (caps off) is verbatim."""
+        return tr(name) if self.caps and name else name
+
     def width_for(self, _level: int) -> int:
         """Wide enough for the longest page name, so the pill never changes size when the page changes."""
         fm = QFontMetrics(theme.label_font(11))
-        return max(fm.horizontalAdvance(t.upper()) for t in self.all_items) + 2 * CHEVRON_W
+        return max(fm.horizontalAdvance(self.shown(t).upper() if self.caps else t) for t in self.all_items) \
+            + 2 * CHEVRON_W
 
     def set_density(self, level: int) -> None:
         self.density = level
+
+    def set_badge(self, name: str, count: int) -> None:
+        """A quiet number at the right end of a page's row in the list (0 = none). Never on the pill itself."""
+        count = max(0, int(count))
+        if self.badges.get(name, 0) == count:
+            return
+        if count:
+            self.badges[name] = count
+        else:
+            self.badges.pop(name, None)
+        if self.panel is not None:
+            self.panel.update()
 
     def select(self, i: int, emit: bool = True, quiet: bool = False) -> None:
         if i == self.index and emit:
@@ -116,7 +136,7 @@ class PageMenu(QWidget):
         # letter, so the box is nudged by half of it to put the *ink* in the middle
         nudge = self.font_.letterSpacing() / 2
         text_r = r.adjusted(CHEVRON_W + nudge, 0, nudge - CHEVRON_W, 0)
-        p.drawText(text_r, Qt.AlignmentFlag.AlignCenter, name.upper())
+        p.drawText(text_r, Qt.AlignmentFlag.AlignCenter, self.shown(name).upper() if self.caps else name)
         # chevron: down when closed, up when open
         cx, cy = r.right() - CHEVRON_W / 2 - 4, r.center().y()
         d = -1 if self.is_open() else 1
@@ -142,7 +162,7 @@ class MenuPanel(QWidget):
         self._fade = eased(self, self._set_alpha, theme.DURATION_FAST)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setAccessibleName("Pages list")
+        self.setAccessibleName(tr("Pages list"))
         self.font_ = theme.ui_font(14)
         self.hide()
 
@@ -162,9 +182,13 @@ class MenuPanel(QWidget):
     def _panel_rect(self) -> QRectF:
         pill = self.menu.mapTo(self.parentWidget(), self.menu.rect().bottomLeft())
         n = len(self.menu.all_items)
-        h = 2 * PANEL_PAD + n * ROW_H + SEPARATOR_H
+        h = 2 * PANEL_PAD + n * ROW_H + (SEPARATOR_H if self.menu.extras_from < n else 0)
         x = pill.x() + self.menu.width() / 2 - PANEL_W / 2
-        return QRectF(x, pill.y() + 10, PANEL_W, h)
+        y = pill.y() + 10
+        stage = self.parentWidget()
+        if stage is not None and y + h > stage.height() - 8:  # a long choice list stays on the stage
+            y = max(8.0, stage.height() - 8 - h)
+        return QRectF(x, y, PANEL_W, h)
 
     # ------------------------------------------------------------------------------------------ open / close
     def open_menu(self) -> None:
@@ -306,7 +330,15 @@ class MenuPanel(QWidget):
             f = QFont(self.font_)
             f.setWeight(QFont.Weight.Medium if current else QFont.Weight.Normal)
             p.setFont(f)
-            p.drawText(r.adjusted(16, 0, -16, 0), Qt.AlignmentFlag.AlignCenter, self.menu.all_items[i])  # centred (#4)
-        sep_y = self._rows()[self.menu.extras_from][1].top() - SEPARATOR_H / 2
-        p.setPen(QPen(QColor(theme.HAIRLINE), 1))
-        p.drawLine(QPointF(pr.left() + 18, sep_y), QPointF(pr.right() - 18, sep_y))
+            p.drawText(r.adjusted(16, 0, -16, 0), Qt.AlignmentFlag.AlignCenter,
+                       self.menu.shown(self.menu.all_items[i]))  # centred (#4)
+            n = self.menu.badges.get(self.menu.all_items[i], 0)
+            if n:  # a small, quiet number at the row's end: no pill, no colour
+                p.setFont(theme.ui_font(12))
+                p.setPen(QColor(theme.MUTED))
+                p.drawText(r.adjusted(16, 0, -18, 0), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                           str(n) if n < 100 else "99+")
+        if self.menu.extras_from < len(self.menu.all_items):
+            sep_y = self._rows()[self.menu.extras_from][1].top() - SEPARATOR_H / 2
+            p.setPen(QPen(QColor(theme.HAIRLINE), 1))
+            p.drawLine(QPointF(pr.left() + 18, sep_y), QPointF(pr.right() - 18, sep_y))

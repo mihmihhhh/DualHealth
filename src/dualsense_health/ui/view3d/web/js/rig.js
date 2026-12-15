@@ -17,6 +17,7 @@
 import * as THREE from "three";
 import { glassify } from "./glass.js";
 import { inkify } from "./ink.js";
+import { STICK_MAX_DEG, stickUnit, tiltDegrees } from "./stick.js";
 
 // Test-mode highlight needs a material of its own per moving part (materials are shared with static parts). The clone
 // keeps the glass-cap / symbol-ink shaders and remembers its source (_hlSource): a colourway easing the source eases
@@ -86,6 +87,9 @@ export class Track {
     return s[0][1];
   }
   pending(t) { return t < this.s[this.s.length - 1][0]; } // still interpolating toward a newer sample
+  // a newer sample (after t) holds a value other than v: there is still motion to come. A stream of payloads with
+  // unchanged analog values (lights animating, §32.18) used to keep the loop at 60 fps for renderLag after each one.
+  changes(t, v) { const s = this.s; for (let i = s.length - 1; i >= 0 && s[i][0] > t; i--) if (s[i][1] !== v) return true; return false; }
 }
 
 // Critically damped spring, exact for any dt (frame-rate independent, no substeps).
@@ -100,7 +104,7 @@ class SmoothAnalog {
   push(t, v) { this.track.push(t, v); }
   update(dt, tRender) {
     const target = this.track.sample(tRender);
-    if (!this.track.pending(tRender) && Math.abs(target - this.x) < 2e-4 && Math.abs(this.v) < 2e-3) {
+    if (!(this.track.pending(tRender) && this.track.changes(tRender, target)) && Math.abs(target - this.x) < 2e-4 && Math.abs(this.v) < 2e-3) {
       if (this.x === target && this.v === 0) return false;
       this.x = target; this.v = 0;
       return true;
@@ -218,28 +222,26 @@ function makeDriver(node, overrides) {
       break;
     }
     case "stick": {
-      const ax = axisOf(m.tilt_x_axis), ay = axisOf(m.tilt_y_axis), max = (m.max_deg || 0) * D2R;
+      // the full lean comes from stick.js (a real DualSense: ~22 deg), not the model's 15 (a video's clamp)
+      const ax = axisOf(m.tilt_x_axis), ay = axisOf(m.tilt_y_axis), maxDeg = Math.max(m.max_deg || 0, STICK_MAX_DEG);
       const dist = (m.press_mm || 0) / 1000, down = new THREE.Vector3(0, -1, 0);
       const sx = new SmoothAnalog(STICK_OMEGA), sy = new SmoothAnalog(STICK_OMEGA), press = new Press();
       const tilt = new THREE.Vector3();
       const [fx, fy, fp] = m.fields;
       d.fields = m.fields.slice();
       d.input = (p, ts) => {
-        let x = ((+field(p, fx) || 128) - 128) / 127, y = ((+field(p, fy) || 128) - 128) / 127;
-        x = Math.max(-1, Math.min(1, x)); y = Math.max(-1, Math.min(1, y));
-        const r = Math.hypot(x, y);
-        if (r > 1) { x /= r; y /= r; } // the gate is round
+        const [x, y] = stickUnit(field(p, fx), field(p, fy)); // a raw 0 is full deflection, not "no data"
         sx.push(ts, x); sy.push(ts, y);
         press.set(!!field(p, fp));
       };
       d.step = (dt, tR) => {
         const c1 = sx.update(dt, tR), c2 = sy.update(dt, tR), c3 = press.update(dt);
         if (c1 || c2 || c3) {
-          const x = sx.out, y = sy.out, r = Math.min(1.15, Math.hypot(x, y));
+          const x = sx.out, y = sy.out, r = Math.hypot(x, y);
           node.quaternion.copy(rest.q);
           if (r > 1e-5) {
             tilt.copy(ax).multiplyScalar(x).addScaledVector(ay, y).normalize();
-            node.quaternion.multiply(_q.setFromAxisAngle(tilt, max * r));
+            node.quaternion.multiply(_q.setFromAxisAngle(tilt, tiltDegrees(x, y, maxDeg) * D2R));
           }
           offsetAlong(node, rest, down, dist * press.out);
         }

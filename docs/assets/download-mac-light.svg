@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="64" viewBox="0 0 320 64" role="img" aria-label="Download DualHealth for Mac">
+  <rect x="0.5" y="0.5" width="319" height="63" rx="32" fill="#FFFFFF" stroke="#52525B" stroke-opacity="0.35"/>
+  <g transform="translate(34 19)" fill="none" stroke="#0E0E10" stroke-width="2.2" stroke-linecap="round">
+    <rect x="1" y="1" width="22" height="15" rx="2.5"/><path d="M7 22h10M12 16v6"/>
+  </g>
+  <text x="74" y="30" fill="#0E0E10" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="18" font-weight="600">Download for Mac</text>
+  <text x="74" y="48" fill="#52525B" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5">Free · Apple Silicon Macs</text>
+</svg>

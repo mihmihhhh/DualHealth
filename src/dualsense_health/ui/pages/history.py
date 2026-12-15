@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QPointF, QRectF, QRunnable, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -26,38 +26,39 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...health import analysis, report
+from ... import i18n
+from ...health import analysis, issues, report
 from ...health.analysis import ORDER, Summary
+from ...i18n import mark, tr, trn
 from ...storage.history import HistoryStore
 from ...storage.paths import data_dir
-from .. import theme
+from .. import history_conclusion, issue_advice, theme
 from ..design import Pill, eased, fade_in, glow, mix, run
 from ..hub import ControllerHub
 from .common import VerdictDot, actions_bar, hint, label, prose, prose_html, set_prose
+from .known_issues import Caption, KnownIssues
 
 REFRESH_MS = 30_000
+BADGE_MS = 60_000  # how often the page menu's open-issue count is re-read, whichever page is showing (one small query)
 STALE_S = 10.0  # showing the page again within this time reuses what is on screen
 PAGE_MAX = 1100  # px: the page is centred and never wider than this (UX explore #13)
 COL_GAP = 56
 MARGIN = 18  # the same either side of the page (it used to be 14 on the right only)
-PERIOD_ITEMS = (("7d", "7 days"), ("30d", "30 days"), ("all", "All time"))
+PERIOD_ITEMS = (("7d", mark("7 days")), ("30d", mark("30 days")), ("all", mark("All time")))
 
 
 def _day(ts: float) -> str:
-    d = datetime.fromtimestamp(ts)
-    return f"{d.day} {d:%b}"  # no %-d: not supported on Windows
+    return i18n.fmt_datetime(ts, "d MMM")
 
 
 def _axis_day(ts: float, span_s: float) -> str:
     """Axis end labels: '13 Nov', or 'Dec 2025' once the chart spans most of a year."""
-    d = datetime.fromtimestamp(ts)
-    return f"{d:%b} {d.year}" if span_s > 250 * 86400 else f"{d.day} {d:%b}"
+    return i18n.fmt_datetime(ts, "MMM yyyy" if span_s > 250 * 86400 else "d MMM")
 
 
 def _when(ts: float) -> str:
     """One date-and-time format for the whole page: '11 Dec, 22:36' (UX audit P3-10; no %-d: not on Windows)."""
-    d = datetime.fromtimestamp(ts)
-    return f"{d.day}\u00a0{d:%b}, {d:%H:%M}"  # a no-break space: a line never splits "11" from "Dec"
+    return i18n.fmt_datetime(ts, "d\u00a0MMM, HH:mm")  # a no-break space: a line never splits "11" from "Dec"
 
 
 _WHEN_RE = re.compile(r"\b(Today|Yesterday|\d{1,2} [A-Z][a-z]{2}) (\d{2}:\d{2})\b")
@@ -71,14 +72,15 @@ def _absolute_times(text: str, now: float) -> str:
         word, hm = m.group(1), m.group(2)
         if word in ("Today", "Yesterday"):
             day = base - timedelta(days=0 if word == "Today" else 1)
-            return f"{day.day}\u00a0{day:%b}, {hm}"
+            return i18n.fmt_datetime(datetime(day.year, day.month, day.day).timestamp(), "d\u00a0MMM") + f", {hm}"
         return f"{word.replace(' ', chr(0xA0))}, {hm}"
 
     return _WHEN_RE.sub(fix, text)
 
 
 # the word that goes with each dot, so the colour is never the only signal (UX audit P2-14)
-SEVERITY_WORDS = {"good": "good", "watch": "worth a look", "bad": "needs attention"}
+SEVERITY_WORDS = {"good": mark("Good"), "watch": mark("Worth a look"),  # labels: sentence case
+                  "bad": mark("Needs attention")}
 
 
 def _motion_off() -> bool:
@@ -123,13 +125,59 @@ class _Word(QWidget):
         p.drawText(self.rect(), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text)
 
 
+class _Conclusion(QWidget):
+    """The calm line at the top of the page: a small dot in the level's colour and one sentence
+    (ui/history_conclusion.py). Painted dot, wrapping text; hidden when there is nothing true to say."""
+
+    DOT = 8
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.level = "info"
+        self.dot = QWidget()
+        self.dot.setFixedSize(self.DOT + 4, 20)
+        self.dot.paintEvent = self._paint_dot  # a tiny painted widget: no class of its own
+        self.text = QLabel("")
+        self.text.setFont(theme.ui_font(13))
+        self.text.setWordWrap(True)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 2, 0, 2)
+        lay.setSpacing(8)
+        lay.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignTop)
+        lay.addWidget(self.text, 1)
+        self.kind = ""
+        self.set(None)
+
+    def _paint_dot(self, _e) -> None:
+        p = QPainter(self.dot)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(theme.VERDICT_COLOURS.get(self.level, theme.MUTED)))
+        p.drawEllipse(QRectF(2, 7, self.DOT, self.DOT))
+
+    def set(self, c) -> None:
+        self.kind = c.kind if c else ""
+        self.level = c.level if c else "info"
+        self.text.setText(c.text if c else "")
+        self.setAccessibleName(self.text.text())
+        self.setVisible(bool(c))
+        self.dot.update()
+
+    def fit(self, width: int) -> None:
+        w = max(120, width)
+        self.text.setMinimumSize(0, 0)
+        self.text.setMaximumSize(16777215, 16777215)
+        self.text.setFixedWidth(max(60, w - self.DOT - 12 - 8))
+        self.text.setFixedHeight(max(0, self.text.heightForWidth(self.text.width())))
+
+
 class _Finding(QWidget):
     """Dot, then the severity word, the sentence and a quieter detail line. Unboxed, on the stage."""
 
     def __init__(self, level: str, text: str, detail: str = "", quiet: bool = False) -> None:
         super().__init__()
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 7, 0, 7)
+        lay.setContentsMargins(0, 6, 0, 6)
         lay.setSpacing(10)
         lay.addWidget(VerdictDot(level, top=9), 0, Qt.AlignmentFlag.AlignTop)
         self.labels: list[QLabel] = []  # the text is left-aligned right next to its dot, whatever the width (#13)
@@ -137,7 +185,7 @@ class _Finding(QWidget):
         col.setSpacing(3)
         word = SEVERITY_WORDS.get(level)
         if word:
-            col.addWidget(_Word(level, word), 0, Qt.AlignmentFlag.AlignLeft)
+            col.addWidget(_Word(level, tr(word)), 0, Qt.AlignmentFlag.AlignLeft)
         t = QLabel(text)
         t.setWordWrap(True)
         t.setFont(theme.ui_font(13 if quiet else 14))
@@ -166,7 +214,24 @@ class _Finding(QWidget):
             lab.setMinimumSize(0, 0)  # an earlier fixed size would clamp heightForWidth to itself
             lab.setMaximumSize(16777215, 16777215)
             lab.setFixedWidth(w)
+            lab.ensurePolished()  # the stylesheet's font first: measured before it, the line came out 2 px short
             lab.setFixedHeight(lab.heightForWidth(w))
+
+
+class _Head(QWidget):
+    """A section heading of the page: the same tracked small caps as a chart's title, in a row as tall as the range
+    chips so that the left column's heading and the right column's chips share one line."""
+
+    HEIGHT = 40
+
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.setFixedHeight(self.HEIGHT)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.label = Caption(text.upper())
+        lay.addWidget(self.label, 0, Qt.AlignmentFlag.AlignVCenter)
+        lay.addStretch(1)
 
 
 class PeriodSwitch(QWidget):
@@ -179,12 +244,14 @@ class PeriodSwitch(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
-        lay.addStretch(1)  # centred under the navigation, not tucked under the brand line (UX audit P3-9)
+        lay.addStretch(1)  # a leading spacer centres the chips (the empty page); set_centred(False) removes it
+        self._lay = lay
+        self._centred = True
         self.pills: dict[str, Pill] = {}
         for key, text in PERIOD_ITEMS:
-            pill = Pill(text)
+            pill = Pill(tr(text))
             pill.setFont(theme.ui_font(12, QFont.Weight.Medium))
-            pill.setFixedHeight(40)  # a 40 px target like the other pills (UX audit P2-18)
+            pill.set_pill_height(40, min_width=56)  # 40 px target (UX audit P2-18); shrinks if the row is short
             pill.clicked.connect(lambda _=False, k=key: self.select(k))
             self.pills[key] = pill
             lay.addWidget(pill)
@@ -194,6 +261,13 @@ class PeriodSwitch(QWidget):
         self.setSizePolicy(sp)
         self.current = current
         self._paint()
+
+    def set_centred(self, on: bool) -> None:
+        if on and not self._centred:
+            self._lay.insertStretch(0, 1)
+        elif not on and self._centred:
+            self._lay.takeAt(0)  # the leading spacer: the chips start at the left edge of the charts
+        self._centred = on
 
     def select(self, key: str, emit: bool = True) -> None:
         if key == self.current:
@@ -217,9 +291,10 @@ class _Chart(QWidget):
 
     def __init__(self, title: str, height: int = 150) -> None:
         super().__init__()
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.title = title
         self.legend: list[tuple[str, str]] = []  # (text, colour key: "text" ink | "grey" | "soft" light grey | hex)
-        self.empty_text = "Not enough data yet"
+        self.empty_text = tr("Not enough data yet")
         self.hover_text = ""
         self._reveal = 1.0
         self._sig: object = None
@@ -244,7 +319,7 @@ class _Chart(QWidget):
         self.update()
 
     def plot(self) -> QRectF:
-        return QRectF(self.PAD_L, self.PAD_T, self.width() - self.PAD_L - self.PAD_R,
+        return QRectF(self.pad_l(), self.PAD_T, self.width() - self.pad_l() - self.PAD_R,
                       self.height() - self.PAD_T - self.PAD_B)
 
     @staticmethod
@@ -258,6 +333,16 @@ class _Chart(QWidget):
             c.setAlphaF(0.28)
             return c
         return QColor(key)
+
+    def pad_l(self) -> int:
+        """The left margin holds the value labels: 34 px, more when a language writes "10 h" wider (zh_CN "10 小时")."""
+        unit = getattr(self, "unit", " h")
+        wide = QFontMetrics(theme.ui_font(10)).horizontalAdvance(self._axis_label(10, unit)) + 8
+        return max(self.PAD_L, wide)
+
+    @staticmethod
+    def _axis_label(v: float, unit: str) -> str:
+        return tr("{v:g} h", v=float(v)) if unit == " h" else f"{v:g}{unit}"
 
     def has_data(self) -> bool:
         return False
@@ -294,8 +379,9 @@ class _Chart(QWidget):
             p.setPen(QPen(QColor(theme.HAIRLINE), 1))
             p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
             p.setPen(QColor(theme.MUTED))
-            p.drawText(QRectF(0, y - 8, self.PAD_L - 6, 16),
-                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{ymax * k / 2:g}{unit}")
+            p.drawText(QRectF(0, y - 8, self.pad_l() - 6, 16),
+                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                       self._axis_label(ymax * k / 2, unit))
         p.setPen(QColor(theme.MUTED))
         p.drawText(QRectF(r.left(), r.bottom() + 4, 80, 14), Qt.AlignmentFlag.AlignLeft, _axis_day(t0, t1 - t0))
         p.drawText(QRectF(r.right() - 80, r.bottom() + 4, 80, 14), Qt.AlignmentFlag.AlignRight,
@@ -324,21 +410,25 @@ class _Chart(QWidget):
 class TrendChart(_Chart):
     """Resting distance from centre over time, one line per stick, with the 5 % 'games hide this' line."""
 
-    def __init__(self, title: str = "Stick drift") -> None:
-        super().__init__(title)
+    def __init__(self, title: str | None = None) -> None:
+        super().__init__(title or tr("Stick drift"))
         self.series: list[tuple[str, str, list[tuple[float, float]]]] = []
         self.now: dict[str, float | None] = {}
-        self.empty_text = "Needs a few days of rest data"
-        self.setToolTip("How far each stick rests from centre (median per day).\n"
-                        "Under the dashed 5% line, most games ignore it.")
+        self.empty_text = tr("Needs a few days of rest data")
+        self.setToolTip(tr("How far each stick rests from centre (median per day).\n"
+                           "Under the dashed 5% line, most games ignore it."))
 
     def set_series(self, series: list[tuple[str, str, list[tuple[float, float]]]],
                    now: dict[str, float | None] | None = None) -> None:
         """now = the figure the verdict uses (median of the last week), shown in the legend."""
         self.series = [s for s in series if len(s[2]) >= 2]
         self.now = now or {}
-        self.legend = [(f"{n} {(self.now.get(n) if self.now.get(n) is not None else pts[-1][1]):.1f}%", c)
-                       for n, c, pts in self.series]
+
+        def level(n: str, pts) -> float:
+            v = self.now.get(n)
+            return float(v if v is not None else pts[-1][1])
+
+        self.legend = [(tr("{name} {value:.1f}%", name=n, value=level(n, pts)), c) for n, c, pts in self.series]
         self._changed([(n, tuple(pts)) for n, _, pts in self.series])
 
     def has_data(self) -> bool:
@@ -408,7 +498,7 @@ class TrendChart(_Chart):
         bits = []
         for name, _c, pts in self.series:
             t, v = min(pts, key=lambda tv: abs(tv[0] - ts))
-            bits.append(f"{name.split()[0]} {v:.1f}%")
+            bits.append(tr("{name} {value:.1f}%", name=name.split()[0], value=float(v)))
         self.hover_text = f"{_day(ts)}   " + "   ".join(bits)
         self.update()
 
@@ -467,7 +557,7 @@ class BarChart(_Chart):
             p.setFont(theme.ui_font(10))
             p.setPen(QColor(theme.MUTED))
             p.drawText(QRectF(r.right() - 120, y - 15, 120, 13), Qt.AlignmentFlag.AlignRight,
-                       f"at the start {self.baseline:g} h")
+                       tr("At the start {h:g} h", h=float(self.baseline)))
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
         if not self.bars:
@@ -487,6 +577,8 @@ class BarChart(_Chart):
 
 # ---------------------------------------------------------------------------------------------- the page
 class HistoryPage(QWidget):
+    issues_open = Signal(int)  # how many known issues the connected controller has open: the page menu shows it
+
     def __init__(self, hub: ControllerHub, store_path: Path | None = None) -> None:
         super().__init__()
         self.hub = hub
@@ -502,11 +594,43 @@ class HistoryPage(QWidget):
         self._note_until = 0.0
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 22, 0, 0)  # air above the period switch: the health note never crowds it (#14/#30)
-        outer.setSpacing(12)
+        outer.setContentsMargins(0, 10, 0, 0)  # air above the chips / headings (#14/#30)
+        outer.setSpacing(8)
+        # the range chips belong to the charts: they sit in the right column's header (range_row), above the first
+        # chart, with room below. On the empty page ("Nothing in this period") they stand centred above the message.
         self.switch = PeriodSwitch(self.period)
+        self.switch.set_centred(False)
         self.switch.changed.connect(self._on_period)
-        outer.addWidget(self.switch)
+        self.range_row = QHBoxLayout()
+        self.range_row.setContentsMargins(0, 0, 0, 0)
+        self.empty_range = QHBoxLayout()
+        self.empty_range.setContentsMargins(0, 0, 0, 0)
+        self._switch_on_empty = False
+
+        # the header: the conclusion, above the scrolling page. Export sits at the right end of the chips' row, on the
+        # same line as 7 days / 30 days / All time (owner, 2026-12-14); both are hidden on the empty page.
+        self.conclusion = _Conclusion()
+        self.export_btn = Pill(tr("Export report…"))
+        self.export_btn.setEnabled(False)
+        sp = self.export_btn.sizePolicy()
+        sp.setRetainSizeWhenHidden(True)
+        self.export_btn.setSizePolicy(sp)
+        self.export_btn.setObjectName("secondary")
+        self.export_btn.set_pill_height(40, min_width=96)  # a short row shrinks it (label fitted), never overlaps
+        self.export_btn.clicked.connect(self.export)
+        self.head = QWidget()
+        head_row = QHBoxLayout(self.head)
+        head_row.setContentsMargins(MARGIN, 0, MARGIN, 0)
+        self.head_inner = QWidget()
+        self.head_inner.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        hi = QHBoxLayout(self.head_inner)
+        hi.setContentsMargins(0, 0, 0, 0)
+        hi.setSpacing(16)
+        hi.addWidget(self.conclusion, 1, Qt.AlignmentFlag.AlignVCenter)
+        head_row.addWidget(self.head_inner)  # (its margins follow the page's content box: _fit_head)
+        self.head.setVisible(False)
+        outer.addWidget(self.head)
+        self._items: list = []
 
         self.stack = QStackedWidget()
         outer.addWidget(self.stack, 1)
@@ -515,19 +639,28 @@ class HistoryPage(QWidget):
         el = QVBoxLayout(empty)
         el.setSpacing(14)
         el.addStretch(2)
+        el.addLayout(self.empty_range)
         # one calm message and one thing to do; no controls that have nothing to act on (UX audit P3-9)
-        self.empty_title = label("No history yet", "instruction")
+        self.empty_title = label(tr("No history yet"), "instruction")
         self.empty_sub = prose("", "muted", 460, Qt.AlignmentFlag.AlignHCenter)
         self.empty_sub.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
         self.empty_sub.setFixedWidth(460)  # centred block: a fixed measure, or the wrap is computed too narrow
-        self.empty_open = Pill("Open Settings")
+        self.empty_open = Pill(tr("Open Settings"))
         self.empty_open.setObjectName("secondary")
-        self.empty_open.setToolTip("Settings → Track in the background")
+        self.empty_open.setToolTip(tr("Settings ▸ Track in the background"))
         self.empty_open.clicked.connect(self._open_settings)
         el.addWidget(self.empty_title)
         el.addWidget(self.empty_sub, 0, Qt.AlignmentFlag.AlignHCenter)
         el.addSpacing(6)
         el.addWidget(self.empty_open, 0, Qt.AlignmentFlag.AlignHCenter)
+        # a controller can have known issues before History has a minute for it (a test found something): they are
+        # not hidden behind "No history yet"
+        self.empty_issues = KnownIssues()
+        self.empty_issues.setFixedWidth(460)
+        self.empty_issues.fit(460)
+        self.empty_issues.setVisible(False)
+        el.addSpacing(18)
+        el.addWidget(self.empty_issues, 0, Qt.AlignmentFlag.AlignHCenter)
         el.addStretch(3)
         self._set_empty(False)
         self.stack.addWidget(empty)
@@ -555,40 +688,37 @@ class HistoryPage(QWidget):
         cols.setSpacing(COL_GAP)
         self.left = QVBoxLayout()
         self.left.setSpacing(2)
+        self.left.addWidget(_Head(tr("Findings")))
+        self.left.addSpacing(6)
         self.findings_box = QVBoxLayout()
         self.findings_box.setSpacing(2)
         self.left.addLayout(self.findings_box)
+        self.left.addSpacing(22)
+        self.issues = KnownIssues()  # the lasting record: what went wrong with this controller, and since when
+        self.left.addWidget(self.issues)
         self.left.addStretch(1)
         right = QVBoxLayout()
         right.setSpacing(14)
-        self.drift = TrendChart("Stick drift")
-        self.runs = BarChart("Battery per charge")
-        self.usage = BarChart("Time connected")
+        self.range_row.addWidget(self.switch)
+        self.range_row.addStretch(1)
+        self.range_row.addWidget(self.export_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        right.addLayout(self.range_row)
+        right.addSpacing(6)  # room between the chips and the first chart (14 + 6)
+        self.drift = TrendChart(tr("Stick drift"))
+        self.runs = BarChart(tr("Battery per charge"))
+        self.usage = BarChart(tr("Time connected"))
         for c in (self.drift, self.runs, self.usage):
             right.addWidget(c, 1)
         right.addStretch(0)
         cols.addLayout(self.left, 1)
         cols.addLayout(right, 1)
         flow.addLayout(cols)
-        # Export closes the page, in the flow: no floating pill over a chart, nothing in a corner (UX explore #14)
-        self.export_btn = Pill("Export report…")
-        self.export_btn.setEnabled(False)
-        sp = self.export_btn.sizePolicy()
-        sp.setRetainSizeWhenHidden(True)
-        self.export_btn.setSizePolicy(sp)
-        self.export_btn.setObjectName("secondary")
-        self.export_btn.clicked.connect(self.export)
-        export_row = QHBoxLayout()
-        export_row.addStretch(1)
-        export_row.addWidget(self.export_btn)
-        export_row.addStretch(1)
-        flow.addLayout(export_row)
         scroll.setWidget(body)
         self.stack.addWidget(scroll)
         self.content = scroll
         self._body = body
 
-        self.actions = actions_bar()  # nothing in the corner: Export lives at the end of the page
+        self.actions = actions_bar()  # nothing in the corner: Export sits at the end of the chips' row
         self.hint = hint("")
         self.hint.setText(self._default_hint())
 
@@ -598,23 +728,52 @@ class HistoryPage(QWidget):
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(1)
         self._seen_print: tuple = ()
+        self._issue_cid: str | None = None
+        self._badge_sig = _Signals()
+        self._badge_sig.done.connect(self._on_badge)
+        self._badge_sig.failed.connect(lambda _t, _m: setattr(self, "_badge_busy", False))
+        self._badge_busy = False
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
+        # the open-issue count is read even while History is hidden (it is one COUNT over a tiny table)
+        self._badge_timer = QTimer(self)
+        self._badge_timer.timeout.connect(self.refresh_badge)
+        self._badge_timer.start(BADGE_MS)
+        QTimer.singleShot(1500, self.refresh_badge)
+        hub.disconnected.connect(lambda *_: self._update_conclusion())  # "not connected": no verdict either way
         hub.connected.connect(lambda _i: self.refresh(force=True) if self.isVisible() else None)
+        hub.connected.connect(lambda _i: QTimer.singleShot(800, self.refresh_badge))
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
         self._fit_findings()
+        QTimer.singleShot(0, self._refit_head)  # the scroll area has its new width by then
 
     def _fit_findings(self) -> None:
         """The findings column is half of the centred page (two even columns)."""
         vw = self.content.viewport().width() or self.width()
         inner_w = min(PAGE_MAX, vw - 2 * MARGIN)
+        self._fit_head(min(PAGE_MAX, (self.width() or vw) - 2 * MARGIN))
         left_w = (inner_w - COL_GAP) // 2
         for i in range(self.findings_box.count()):
             w = self.findings_box.itemAt(i).widget()
             if isinstance(w, _Finding):
                 w.fit(left_w)
+        self.issues.fit(left_w)
+
+    def _refit_head(self) -> None:
+        self._fit_head(min(PAGE_MAX, self.width() - 2 * MARGIN))
+
+    def _fit_head(self, inner_w: int) -> None:
+        """The header lines up with the page under it: the scroll bar's width comes off its right side. The conclusion
+        takes the header's full width (a wrapping label needs its real width)."""
+        left, right = MARGIN, MARGIN
+        if self.stack.currentIndex() == 1 and self.inner.width() > 100:  # the page's own content box, exactly
+            left = max(0, self.inner.mapTo(self, QPoint(0, 0)).x())
+            right = max(0, self.width() - left - self.inner.width())
+            inner_w = self.inner.width()
+        self.head.layout().setContentsMargins(left, 0, right, 0)
+        self.conclusion.fit(min(inner_w, self.width() - left - right))
 
     # ------------------------------------------------------------------------------------- visibility
     def showEvent(self, e) -> None:  # noqa: N802
@@ -663,7 +822,25 @@ class HistoryPage(QWidget):
         self._token += 1
         self._last_refresh = time.monotonic()
         path, pref, period = self._store_path(), self._preferred_id(), self.period
-        self._pool.start(_Job(self._token, lambda: self._compute(path, pref, period), self._sig))
+        self._pool.start(_Job(self._token, lambda: self._compute_all(path, pref, period), self._sig))
+
+    @classmethod
+    def _compute_all(cls, path: Path, pref: str | None, period: str) -> tuple[Summary | None, bool, tuple]:
+        """What the page shows, plus the known issues. Issues are the CONNECTED controller's (a new controller never
+        shows another's); with nothing connected, the controller whose History is on screen."""
+        s, anything = cls._compute(path, pref, period)
+        cid = pref or (s.controller_id if s is not None else None)
+        return s, anything, (cid, cls._read_issues(path, cid))
+
+    @staticmethod
+    def _read_issues(path: Path, cid: str | None) -> list:
+        if not cid or not path.exists():
+            return []
+        store = HistoryStore(path)
+        try:
+            return issues.known(store, cid)
+        finally:
+            store.close()
 
     @staticmethod
     def _compute(path: Path, pref: str | None, period: str) -> tuple[Summary | None, bool]:
@@ -694,9 +871,31 @@ class HistoryPage(QWidget):
 
     def _on_failed(self, token: int, message: str) -> None:
         self._busy = False
-        self._flash("History couldn't be read.")
+        self._flash(tr("History couldn't be read."))
         if self._dirty:
             self.refresh()
+
+    def refresh_badge(self) -> None:
+        """Re-read how many issues the connected controller has open, off the UI thread, and say so (issues_open)."""
+        if self._badge_busy:
+            return
+        path, cid = self._store_path(), self._preferred_id()
+        if not cid or not path.exists():
+            return
+        self._badge_busy = True
+
+        def work() -> int:
+            store = HistoryStore(path)
+            try:
+                return issues.open_count(store, cid)
+            finally:
+                store.close()
+
+        self._pool.start(_Job(0, work, self._badge_sig))
+
+    def _on_badge(self, _token: int, n: int) -> None:
+        self._badge_busy = False
+        self.issues_open.emit(int(n))
 
     def _on_period(self, key: str) -> None:
         self.period = key
@@ -706,13 +905,15 @@ class HistoryPage(QWidget):
     def _set_empty(self, other_periods: bool) -> None:
         """The empty page: say what is missing and what to do (UX audit P3-9)."""
         if other_periods:
-            self.empty_title.setText("Nothing in this period")
-            set_prose(self.empty_sub, "Nothing was recorded in this time.\n\nTry All time to see everything so far.")
+            self.empty_title.setText(tr("Nothing in this period"))
+            set_prose(self.empty_sub,
+                      tr("Nothing was recorded in this time.\n\nTry All time to see everything so far."))
             self.empty_open.setVisible(False)
         else:
-            self.empty_title.setText("No history yet")
-            set_prose(self.empty_sub, "Nothing has been recorded yet.\n\nTurn on Track in the background in "
-                      "Settings, or keep the app open while you play. This page fills in by itself.")
+            self.empty_title.setText(tr("No history yet"))
+            set_prose(self.empty_sub, tr("Nothing has been recorded yet.\n\nTurn on Track in the background in "
+                                         "Settings, or keep the app open while you play. This page fills in by "
+                                         "itself."))
             self.empty_open.setVisible(True)
         self.empty_sub.setMinimumHeight(0)  # a fixed measure needs its own height
         self.empty_sub.setMaximumHeight(16777215)
@@ -723,12 +924,23 @@ class HistoryPage(QWidget):
         if callable(go):
             go("Settings")
 
-    def _apply(self, s: Summary | None, anything: bool = False) -> None:
+    def _apply(self, s: Summary | None, anything: bool = False, known: tuple | None = None) -> None:
         self.summary = s
+        if known is not None:
+            self._issue_cid, items = known
+            self._items = items
+            self.issues.set_issues(items)
+            self.empty_issues.set_issues(items)
+            self.issues_open.emit(sum(1 for i in items if i.active))
+        else:
+            items = []
         empty = s is None or s.empty
         # period pills and Export only when they can do something (UX audit P3-9)
+        self._seat_switch(empty)
         self.switch.setVisible(not empty or anything)
         self.export_btn.setVisible(not empty)
+        self.empty_issues.setVisible(empty and bool(items))
+        self._update_conclusion()
         if empty:
             self._set_empty(anything)
             self.stack.setCurrentIndex(0)
@@ -744,6 +956,31 @@ class HistoryPage(QWidget):
         self._update_hint()
         if first_time:
             fade_in(self.content, theme.DURATION)
+
+    def _update_conclusion(self) -> None:
+        """The line at the top: what everything adds up to (history_conclusion.conclude), or none. The header row,
+        with Export, shows while either has something to do."""
+        info = getattr(self.hub, "info", None)
+        connected = getattr(self.hub, "ds", None) is not None
+        c = history_conclusion.conclude(self.summary, self._items, connected=connected,
+                                        cid=info.mac if info is not None else None)
+        self.conclusion.set(c)
+        empty = self.summary is None or self.summary.empty
+        self.head.setVisible(not empty or c is not None)
+        self._fit_head(min(PAGE_MAX, self.width() - 2 * MARGIN))
+        QTimer.singleShot(0, self._refit_head)
+
+    def _seat_switch(self, empty: bool) -> None:
+        """The chips live in the charts' header; on the empty page they are centred above the message instead."""
+        if empty == self._switch_on_empty:
+            return
+        self._switch_on_empty = empty
+        (self.range_row if not empty else self.empty_range).removeWidget(self.switch)
+        if empty:
+            self.empty_range.addWidget(self.switch)
+        else:
+            self.range_row.insertWidget(0, self.switch)  # the chips first, Export stays at the row's right end
+        self.switch.set_centred(empty)
 
     @staticmethod
     def _clear(layout: QVBoxLayout) -> None:
@@ -764,12 +1001,17 @@ class HistoryPage(QWidget):
         latest: dict[str, str] = {}
         for e in s.events:  # newest first
             latest.setdefault(e.kind, _when(e.ts))
-        problems = sorted((f for f in s.findings if f.level in ("bad", "watch")), key=lambda f: -ORDER[f.level])
+        def shown(f) -> str:  # how loudly this one reads (issue_advice): the same rule as Known issues and the summary
+            if f.level not in ("bad", "watch"):
+                return f.level
+            return issue_advice.display_level(f.key, f.level, source="tracking")
+
+        problems = sorted((f for f in s.findings if f.level in ("bad", "watch")), key=lambda f: -ORDER[shown(f)])
         for f in [f for f in s.findings if f.level == "info"] + problems:
             detail = _absolute_times(f.detail, s.until)
             if f.key in latest:
-                detail = f"{detail} Last: {latest[f.key]}.".strip()
-            self.findings_box.addWidget(_Finding(f.level, _absolute_times(f.text, s.until), detail))
+                detail = f"{detail} {tr('Last: {when}.', when=latest[f.key])}".strip()
+            self.findings_box.addWidget(_Finding(shown(f), _absolute_times(f.text, s.until), detail))
         fine = [_absolute_times(f.text, s.until) for f in s.findings if f.level == "good"]
         if fine:
             if problems:
@@ -785,10 +1027,12 @@ class HistoryPage(QWidget):
         b = s.battery
         bars = [(r.ts, r.hours, None, 1.0 if r.confidence in ("high", "measured") or r.complete else 0.65
                  if r.confidence == "medium" else 0.4,
-                 f"{_day(r.ts)}   {r.hours:g} h · {r.steps} steps") for r in b.runs]
+                 tr("{day}   {hours:g} h · {steps} steps", day=_day(r.ts), hours=float(r.hours), steps=r.steps))
+                for r in b.runs]
         lasts = b.recent_h or b.hours
-        self.runs.set_bars(bars, b.baseline_h, [(f"lasts about {lasts:g} h", "text")] if bars and lasts else [])
-        self.runs.empty_text = "Needs a few runs over Bluetooth"
+        self.runs.set_bars(bars, b.baseline_h, [(tr("Lasts about {h:g} h", h=float(lasts)), "text")]
+                          if bars and lasts else [])
+        self.runs.empty_text = tr("Needs a few runs over Bluetooth")
         # use: fill the days without play, so gaps look like gaps
         step = timedelta(days=7 if s.bucket == "week" else 1)
         by_ts = {datetime.fromtimestamp(u.ts).date(): u for u in s.usage}
@@ -799,18 +1043,21 @@ class HistoryPage(QWidget):
                 u = by_ts.get(d)
                 ts = datetime(d.year, d.month, d.day).timestamp()
                 conn, hand = (u.connected_h, u.hand_h) if u else (0.0, 0.0)
-                use.append((ts, conn, hand, 1.0, f"{_day(ts)}   {conn:.1f} h · {hand:.1f} h in hand"))
+                use.append((ts, conn, hand, 1.0, tr("{day}   {conn:.1f} h · {hand:.1f} h in hand",
+                                                    day=_day(ts), conn=float(conn), hand=float(hand))))
                 d += step
-        self.usage.set_bars(use, None, [("In hand", "text"), ("Connected", "soft")] if use else [])
-        self.usage.empty_text = "No use recorded yet"
+        self.usage.set_bars(use, None, [(tr("In hand"), "text"), (tr("Connected"), "soft")] if use else [])
+        self.usage.empty_text = tr("No use recorded yet")
 
     # ------------------------------------------------------------------------------------- hint + export
     def _default_hint(self) -> str:
         s = self.summary
         if s is None or s.empty:
             return ""  # the page itself already says what to do
-        who = "Controller …" + s.controller_id[-8:]
-        return f"{who} · {s.connected_h:.0f} h over {s.days} days\nTrends need about two weeks of data."
+        who = trn("Controller …{id} · {h:.0f} h over {n} day",
+                  "Controller …{id} · {h:.0f} h over {n} days", s.days,
+                  id=s.controller_id[-8:], h=float(s.connected_h))
+        return who + "\n" + tr("Trends need about two weeks of data.")
 
     def _update_hint(self) -> None:
         if time.monotonic() >= self._note_until:
@@ -831,7 +1078,7 @@ class HistoryPage(QWidget):
         base = Path.home() / "Documents"
         folder = base if base.is_dir() else Path.home()
         start = str(folder / (report.default_name(s.controller_id) + ".html"))
-        chosen, _ = QFileDialog.getSaveFileName(self, "Export report", start, "HTML report (*.html)")
+        chosen, _ = QFileDialog.getSaveFileName(self, tr("Export report"), start, tr("HTML report (*.html)"))
         if not chosen:
             return
         target = Path(chosen)
@@ -839,7 +1086,7 @@ class HistoryPage(QWidget):
             target = target.with_suffix(".html")
         path, cid, period = self._store_path(), s.controller_id, s.period
         self.export_btn.setEnabled(False)
-        self._flash("Saving the report…", 60)
+        self._flash(tr("Saving the report…"), 60)
 
         def work():
             store = HistoryStore(path)
@@ -856,11 +1103,11 @@ class HistoryPage(QWidget):
 
     def _exported(self, files, _sig) -> None:
         self.export_btn.setEnabled(True)
-        self._flash(f"Saved {files[0].name}\nand a CSV of the per-minute data next to it.")
+        self._flash(tr("Saved {name}\nand a CSV of the per-minute data next to it.", name=files[0].name))
         self.last_export = list(files)
 
     def _export_failed(self, message: str, _sig) -> None:
         self.export_btn.setEnabled(True)
-        self._flash("Couldn't save the report. Check the folder is writable.")
+        self._flash(tr("Couldn't save the report. Check the folder is writable."))
 
     last_export: list[Path] = []

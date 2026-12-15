@@ -85,62 +85,73 @@
    "_target": "#1B1C20"
   },
   "face_buttons": {
-   "color": "#222329",
+   "color": "#AA1E23",
    "texture": "model",
    "roughness": 0.06,
    "metalness": 0,
    "clearcoat": 1,
    "clearcoat_roughness": 0,
    "opacity": 1,
-   "_target": "#1E1F24"
+   "_target": "#9A1A1F"
   },
   "face_symbols": {
-   "color": "#1E1F24",
+   "color": "#9A1A1F",
    "texture": "model",
    "roughness": 0.38,
    "metalness": 0,
    "clearcoat": 0,
    "clearcoat_roughness": 0,
    "opacity": 1,
-   "ink": "#B4B8C1"
+   "ink": "#F2C3C8"
   },
   "face_caps": {
-   "color": "#2C2E35",
+   "color": "#F7F8FA",
    "texture": "none",
    "roughness": 0.04,
    "metalness": 0,
    "clearcoat": 1,
    "clearcoat_roughness": 0.02,
-   "opacity": 0.14
+   "opacity": 0.1
   },
   "dpad": {
-   "color": "#222329",
+   "color": "#AA1E23",
    "texture": "model",
    "roughness": 0.07,
    "metalness": 0,
    "clearcoat": 1,
    "clearcoat_roughness": 0.04,
    "opacity": 1,
-   "_target": "#1E1F24"
+   "_target": "#9A1A1F"
   },
   "dpad_symbols": {
-   "color": "#1E1F24",
+   "color": "#9A1A1F",
    "texture": "model",
    "roughness": 0.38,
    "metalness": 0,
    "clearcoat": 0,
    "clearcoat_roughness": 0.04,
    "opacity": 1,
-   "ink": "#B4B8C1"
+   "ink": "#F2C3C8"
   },
   "dpad_caps": {
-   "color": "#2C2E35",
+   "color": "#F7F8FA",
    "texture": "none",
    "roughness": 0.04,
    "metalness": 0,
    "clearcoat": 1,
    "clearcoat_roughness": 0.02,
-   "opacity": 0.14
+   "opacity": 0.1
+  },
+  "create_options": {
+   "color": "#AA1E23",
+   "texture": "model",
+   "roughness": 0.9,
+   "metalness": 0.7,
+   "clearcoat": 0.6,
+   "clearcoat_roughness": 0.08,
+   "opacity": 1,
+   "_target": "#9A1A1F",
+   "metal_map": "none"
   },
   "small_buttons": {
    "color": "#FFFFFF",
@@ -161,9 +172,9 @@
    "opacity": 1
   },
   "lightbar_diffuser": {
-   "color": "#9EA3AD",
+   "color": "#32333E",
    "texture": "none",
-   "roughness": 0.35,
+   "roughness": 0.47,
    "metalness": 0,
    "clearcoat": 0,
    "clearcoat_roughness": 0,

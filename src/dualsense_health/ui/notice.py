@@ -11,6 +11,7 @@ from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import QWidget
 
 from ..health import notices
+from ..i18n import tr, trn
 from ..sound import play
 from . import theme
 from .design import eased, focus_ring, glass, glow, note_focus, run
@@ -98,7 +99,7 @@ class NoticeBar(QWidget):
         self._font = theme.ui_font(13)
         self._link = theme.ui_font(13, QFont.Weight.Medium)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.setAccessibleName("Health note. Enter opens History, Escape puts it away.")
+        self.setAccessibleName(tr("Health note. Enter opens History, Escape puts it away."))
         self.hide()
 
     def _set_alpha(self, v: float) -> None:
@@ -117,7 +118,7 @@ class NoticeBar(QWidget):
         self.cid, self.shown = cid, list(pending)
         self.level = line[1]
         self.text = pending[0].title
-        self.more = f"{len(pending) - 1} more" if len(pending) > 1 else ""
+        self.more = trn("{n} more", "{n} more", len(pending) - 1) if len(pending) > 1 else ""
         self.setFont(self._font)
         fm = self.fontMetrics()
         text_w = fm.horizontalAdvance(self.text) + (fm.horizontalAdvance(self.more) + 22 if self.more else 0)
@@ -152,11 +153,22 @@ class NoticeBar(QWidget):
             self.move(round(x - self.width() / 2), round(y))
 
     # ---------------------------------------------------------------------------------------- input
-    def _zones(self) -> tuple[QRectF, QRectF]:
+    def _m(self, r: QRectF) -> QRectF:
+        """A rectangle laid out for left-to-right, mirrored across the bar in a right-to-left language (the dot and the
+        message start at the right, View and × sit at the left)."""
+        if not self.isRightToLeft():
+            return r
+        return QRectF(self.width() - r.right(), r.top(), r.width(), r.height())
+
+    def _zones_ltr(self) -> tuple[QRectF, QRectF]:
         w, h = self.width(), self.height()
         close = QRectF(w - 42, 0, 40, h)  # 40 px wide targets
         view = QRectF(w - 98, 0, 56, h)
         return view, close
+
+    def _zones(self) -> tuple[QRectF, QRectF]:
+        view, close = self._zones_ltr()
+        return self._m(view), self._m(close)
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
         view, close = self._zones()
@@ -208,23 +220,27 @@ class NoticeBar(QWidget):
         focus_ring(p, r, r.height() / 2, self)
         cy = r.center().y()
         col = QColor(theme.VERDICT_COLOURS.get(self.level, theme.MUTED))
-        glow(p, QPointF(18, cy), 8, col, 0.35)
+        dot = self._m(QRectF(18, cy, 0, 0)).topLeft()
+        glow(p, QPointF(dot.x(), cy), 8, col, 0.35)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(col)
-        p.drawEllipse(QPointF(18, cy), 3, 3)
+        p.drawEllipse(QPointF(dot.x(), cy), 3, 3)
         p.setFont(self._font)
         p.setPen(QColor(theme.TEXT))
+        view_ltr, _close_ltr = self._zones_ltr()
         view, close = self._zones()
-        p.drawText(QRectF(32, 0, view.left() - 40, r.height()), Qt.AlignmentFlag.AlignVCenter, self.text)
+        # laid out left to right, then mirrored; Qt itself flips the text's Left alignment in a mirrored window
+        p.drawText(self._m(QRectF(32, 0, view_ltr.left() - 40, r.height())), Qt.AlignmentFlag.AlignVCenter, self.text)
         if self.more:  # quieter: the count is a pointer to History, not a second message
             x = 32 + p.fontMetrics().horizontalAdvance(self.text) + 10
             p.setPen(QColor(theme.SUBTLE))
-            p.drawText(QRectF(x, 0, 12, r.height()), Qt.AlignmentFlag.AlignCenter, "·")
+            p.drawText(self._m(QRectF(x, 0, 12, r.height())), Qt.AlignmentFlag.AlignCenter, "·")
             p.setPen(QColor(theme.MUTED))
-            p.drawText(QRectF(x + 12, 0, view.left() - x - 12, r.height()), Qt.AlignmentFlag.AlignVCenter, self.more)
+            p.drawText(self._m(QRectF(x + 12, 0, view_ltr.left() - x - 12, r.height())),
+                       Qt.AlignmentFlag.AlignVCenter, self.more)
         p.setFont(self._link)
         p.setPen(QColor(theme.TEXT if self._hover == "view" else theme.MUTED))
-        p.drawText(view, Qt.AlignmentFlag.AlignCenter, "View")
+        p.drawText(view, Qt.AlignmentFlag.AlignCenter, tr("View"))
         p.setPen(QColor(theme.TEXT if self._hover == "close" else theme.SUBTLE))
         c = close.center()
         for dx, dy in ((-4, -4), (4, -4)):  # a small drawn ×

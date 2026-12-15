@@ -3425,6 +3425,103 @@ sits 0.11 mm behind the paddle, 23 deg at r 18 mm = 7.2 mm of arc): 7.5 mm arc a
 over the trigger top (paddle -266 px, 0.063 mm apart, no crossing) and widens the dark slot (+188 px); the inward axis
 uncovers the trigger top instead (+975 px). Not installed in s31 (cap); build 1/3 running, see PROGRESS s31.
 
+## 70. Windows phase, day 1: setup, platform check, first Windows bugs (owner's PC, Windows 10, 2026-12-13)
+PC: Windows 10 Pro 22H2 (build 19045), AMD64, 32 GB; two 1920×1080 screens at 100 % (144 Hz G2411P, 60 Hz Dell
+P2219H); Python 3.12.16, PySide6/Qt 6.12.1, Qt WebEngine importable. Portuguese Windows (device names below).
+Agent work on branch `windows-phase` (identity M). The agent's terminal ran **as Administrator**; from here every
+hardware test and the app run as the owner's normal user, never elevated (owner).
+
+**Platform check** (`tools/platform_check.py`, no ✗):
+- Controller (owner's white CFI-ZCT1W) on USB: opens, firmware, MAC, calibration read; **262 reports/s**.
+- Controller audio on USB: "Altifalantes (DualSense Wireless Controller)" 4 out and "Auscultadores com Microfone
+  (DualSense…)" 2 in, under MME (44.1 kHz, names cut to 31 characters), DirectSound, **WASAPI (48 kHz)**, WDM-KS.
+- XInput 1.4 present. libopus missing (expected, §71). Default output: the Realtek speakers.
+- Also on this PC: Steam (running), **DSX starts at login** (Run key; kept closed until checklist F).
+
+**Windows bugs found and fixed** (each with a test, `tests/test_windows_traps.py` unless named):
+| # | Bug | Fix |
+|---|---|---|
+| 1 | SDL2 never found: `PYSDL2_DLL_PATH=""` stopped pysdl2-dll from pointing at its own copy; the Mac had used Homebrew's | bundled copy first, system copy as fallback, on both systems (owner, §71) |
+| 2 | Every tool crashed when its output went to a pipe or file (cp1252 can't print ✓); CI hid it with PYTHONUTF8=1 | UTF-8 streams on import (Windows only) |
+| 3 | Reduce motion always "off" on Windows | SPI_GETCLIENTAREAANIMATION ("Show animations", Windows 10 and 11) |
+| 4 | Stopping tracking killed the tracker on the spot (TerminateProcess), losing its minute | waits ≤ 4 s for it to save and exit (Windows only; from the open app it ends at once, nothing to save) |
+| 5 | `background_bench.py` imported the Unix-only `resource` | psutil; a trap keeps Unix-only imports out |
+| 6 | Mic message named macOS settings | Windows 10 / 11 paths (Mac text word for word as before) |
+| 7 | **Speaker → mic test would fail**: speaker taken from MME, mic from DirectSound (MME's cut name had lost "DualSense"); one duplex stream can't span host APIs | host APIs ranked WASAPI → DirectSound → MME → WDM-KS, mic on the output's host API, first that opens at 48 kHz. Now both WASAPI 48 kHz. Mac: first match, as before |
+| 8 | libopus lookup could never find a DLL (Python 3.8+ doesn't search PATH for a bare name) | `dualsense_health/native/` first, then beside a frozen exe, then the system |
+| 9 | Nothing kept tests from writing the real `HKCU\…\Run` (on the Mac HOME is scratch) | conftest points autostart at a scratch key; the Windows registry round trip now runs (it was skipped) |
+| 10 | "Will games see it?" cable line skipped on Windows | SetupAPI (present USB devices): sees 054C:0CE6 |
+| 11 | 4K auto-scale restart used os.execv, which on Windows returns to the shell and splits paths with spaces | child process on Windows, execv elsewhere |
+| 12 | `test_symlink_loops_and_deep_trees_never_hang` built a ~260-character path: failed whenever pytest's temp folder number grew a digit | one-letter folder names, still 40 deep |
+
+Checked and fine: Windows display scaling never doubles the app's 4K scale (Qt reports logical pixels); Steam is
+detected as a possible conflict (process names right); the XInput line says "not visible (normal)" with no
+translator.
+
+**Full test suite on Windows 10** (first run, on main's code before the fixes above, 14:19–15:50, **1 h 30 min**,
+while the agent also built and tested on the same PC): **706 passed, 5 failed, 10 skipped** (721).
+- `test_games_check::test_huge_folder_is_capped_and_fast`: 65 s against a 30 s limit under load; **passes alone**
+  (the known timing-sensitive one).
+- 4 × `test_view3d_release` / `test_view3d_state`: **real Windows failures in the 3D session's tests**: they read
+  the viewer's files with `read_text()` (cp1252 on Windows) and a JS file holds a UTF-8 character. All 71 pass with
+  PYTHONUTF8=1 (CI sets it, which hid this). Fix for the 3D session: `read_text(encoding="utf-8")` in
+  test_view3d_colourways / _release / _state / _studio (35 calls) and `ui/view3d/demo.py:1280`. Not edited here
+  (their files). The viewer itself reads through Qt and is fine.
+- Same class of bug in the app's own JSON reads (settings, controllers, notices): harmless for our files (json.dumps
+  writes ASCII) but a hand edit in Notepad was taken for damage; now read as UTF-8, BOM tolerated (§71).
+- The test process grew to ~4 GB over the run (many app windows in one process); fine on 32 GB, worth a look.
+
+## 71. Windows phase, day 1 continued: packaging, background review, wording, data safety (2026-12-13)
+**Packaging (no installer yet).** `packaging/windows/DualHealth.spec` + `tools/windows/build.ps1` (PyInstaller in its
+own `packaging` dependency group). One windowed `DualHealth.exe` with three roles (`dualsense_health/launch.py`):
+the app, `--tracker`, `--games-check`; control.start, the login item (the exe, not pythonw, when frozen), the Games
+page and `running_pid()` use it. Ships only the two models the viewer loads (a test keeps the lists in step).
+First build: **632 MB** (Qt WebEngine ~300 MB; translations 54 MB and QML/Quick3D are trim candidates, owner: later).
+Smoke test: the exe runs on the simulator (97 MB); `--games-check` printed all four layers through a pipe on the
+real controller; `--tracker` with tracking off exits in ~1 s.
+**opus.dll (owner):** no vcpkg/VS build tools. At 7C take a prebuilt 64-bit libopus from conda-forge (`libopus`
+win-64) or MSYS2 (`mingw-w64-x86_64-opus`), check version and hash, BSD-3 text into CREDITS.md, ask before adding.
+
+**Tracker:** opts out of Windows power throttling (SetProcessInformation ProcessPowerThrottling, execution speed;
+Windows 10 accepts it; `DSH_ALLOW_THROTTLING=1` for the 7D comparison). **Watchdog** (all systems): open but no
+usable report for 5 s → close like an unplug and reopen (re-reads 0x05 on Bluetooth). **Log off / shut down**
+(Windows): a hidden top-level window saves the minute and closes the battery run with handover on WM_ENDSESSION,
+before Windows ends the process; the app runs its normal close from a native event filter (Qt calls exit() and the
+process dies, so closeEvent never ran), and on aboutToQuit. To confirm with a real log off in 7D.
+
+**Background on Windows, expected differences (code review, to measure in 7D):**
+1. A covered window (or one behind a fullscreen game) stays BEHIND, not AWAY: Qt on Windows marks only minimised
+   windows "not exposed". If BEHIND costs > ~2 % of one core while a fullscreen game covers it → Windows-only
+   "fullscreen window covers ours → AWAY".
+2. Log off lost the last minute (fixed above).
+3. From source, the tracker is two processes: uv's `python.exe`/`pythonw.exe` are 46 KB launchers. Add both for
+   memory. The packaged exe is one.
+4. Run-key programs start late after log on: measure; > ~15 s → Task Scheduler "at log on".
+5. **Writes on the reader thread:** the minute write, battery writes, events and the **daily backup** all run on the
+   reader thread (the tracker's only thread); SQLite may wait up to 5 s on a lock. Windows' HID buffer holds 32
+   reports (128 ms at 250/s). Measured here (SSD, suite running): minute write median 0.4 ms / max 0.9 ms; daily
+   backup of a 9 MB history (3 months × 4 h/day) 23 ms, ~2.5 ms per MB, so ~50 MB would pass 128 ms. Not changed
+   yet; in 7D check whether drops line up with minute boundaries. The clean fix, if needed: a small writer thread.
+6. Sleep/resume: History and battery use wall time, so a long sleep ends a run honestly; the watchdog covers a handle
+   that goes quiet.
+
+**Wording.** Help, FAQ and the USB/Bluetooth table read true on Windows; the Windows columns hold only measured facts
+(USB ~260/s), the rest "to be measured". PlayStation buttons are words everywhere (Cross, Circle, Square, Triangle).
+Hind has no ✕ ○ □ △ (nor ▸ ✓ → ● ＋): in a real Windows window Segoe UI Symbol fills them in, but **off-screen Qt on
+Windows draws empty boxes**, so screenshots from tools/screens.py show boxes that the real app doesn't. Shortcut
+hints: "⌘M / ⌘1–8 / ⌘," on the Mac, "Ctrl+…" elsewhere (`ui/keys.key_text`).
+
+**7E data safety (scratch folder, `tools/data_safety_check.py`, also a test):** settings.json cut off mid-write,
+controllers.json zeroed, history.sqlite header overwritten → all three came back with their content (theme, music,
+volume; the nickname; history from the daily backup plus the new session), damaged copies kept as `.corrupt-<time>`;
+`backups/2026-12-13/` made with history + JSON. 6/6.
+
+**The Mac, change by change:** Windows only: reduce motion, the cable check, throttling, session end, the registry
+guard, UTF-8 output, the graceful stop wait, the 48 kHz audio check. Provably unchanged on the Mac (tests pin it):
+audio device order, the 4K restart (execv), the Mac's mic / game-folder / table texts. Changed on the Mac on purpose
+(owner): SDL bundled first (verify on the Mac), shortcut text ⌘, Cross/Circle words, the watchdog, the Windows
+columns' "to be measured".
+
 ## 72. Hands-on tests say when you're doing it wrong (owner, 2026-12-13, from the Windows PC)
 "Human error cannot precisely send to the same corner, and the test doesn't say if a stick went the wrong way."
 Audit of every hands-on test. Already fine:
@@ -3617,3 +3714,1197 @@ State of the app on `main` at this point:
   - Audio device re-read after a controller restart: verify on the Mac (Windows already re-reads).
   - Windows: Bluetooth speaker, range calibration over Bluetooth, background measurements (7D), games (F),
     packaging.
+
+## 78. Windows 10, USB parity (checklist 7B, owner's controller, 2026-12-13)
+(§72 is the Mac session's hands-on feedback fixes.) Owner's white CFI-ZCT1W on the cable, Steam and DSX fully
+closed, everything run **as the owner's normal user** (checked: not elevated; started through Explorer from the
+agent's elevated terminal). The hands-off checks were run by the agent: the real app driven from a script, or the
+headless tools; the owner did the hands-on parts in the app.
+
+| | Windows 10 | Mac (§28.3, §31, §47, §64, §27) |
+|---|---|---|
+| Input reports (History minutes) | **15 009–15 036 / min = 250/s, 0 dropped** in every minute (~12 min) | 15 010 / min, 0 dropped |
+| Report timing (internal check) | every 4.05 ms ± 0.11, 0 % lost | 4.05 ms ± 0.11 |
+| Command response | **9.3–9.5 ms** (3 runs) | 11.3–11.8 ms |
+| Internal check | all healthy, 3/3; motion 1.04 g, gyro offset 0.04 °/s | all healthy |
+| Checkup, hands-off | **grade A**, 6.4 s, outputs restored (2/2) | A, ~6.5 s |
+| Sticks at rest / drift | L 129·129, R 128·127; drift 1.6 % / 1.8 % "good", jitter 0 | L 128·129 |
+| Range / full travel | 0–255 on all four axes; Range · good both | same |
+| Buttons | **all 19**, PS too (Game Bar didn't take it) | all 19 |
+| Triggers | 255 both; motors 9/9 positions each | 9/9 |
+| Touch | covered 100 %, two fingers, click | — |
+| Motion / steadiness | good / good (hand-held: needed a second try) | — |
+| Quick fine-tune | 1.6 → 0.0 %, 1.8 → 0.0 %, "Temporary" | same flow |
+| Undo / Esc mid-wizard (controller restart) | off USB in 0.05 s, **back in 2.2 s**, saved calibration back (drift re-measured 1.6/1.8 %) | ~2 s |
+| Esc while measuring | "Cancelled. Nothing was changed.", no restart | same |
+| Centre from flicks → **Keep permanently** (owner's choice) | L 1.6 → 0.0 %, R 1.2 → 0.1 %, **"Saved + verified"** after the restart | verified (§46) |
+| Rumble (IMU) | L 182–197, R 182–227 mg, rest 3–8 mg | 118–159 mg per side, rest ≈ 4 |
+| **HD haptics, WASAPI 48 kHz (#15)** | **L 19–28 / R 55–60 mg**, "HD haptics respond" | ≈ 14 / 58–62 mg |
+| Lights, mute LED, mute switch | all steps accepted and restored; status bit follows mic mute | same |
+| Speaker | chime heard by the owner | heard |
+| **Speaker → mic loopback** | **1000 Hz exact, SNR 67 / 56 / 59 dB** (first real numbers on any system) | never measured (mic permission) |
+| Headphones | **untested: no wired headphones** | — |
+
+Not done yet: the 4-corner wizard → Keep and range calibration → Keep (waiting for §72's wizard fixes), and
+headphones. Covered by measurement instead of by hand (owner): trigger effects (same output report as the motor
+test), the bounce test (app logic on reports that arrive with 0 drops).
+
+**Bug found and fixed: the speaker → mic check failed on Windows** ("Unanticipated host error", with a stale
+"WDM-KS" message). The loopback plays and records on a worker thread; a WASAPI *callback* stream (sd.play, playrec)
+only starts on a thread with COM initialised, and PortAudio does that only for its own threads. Reproduced silently
+(volume 0): fails on a worker, starts after CoInitializeEx; a blocking-write stream did not fail, nor MME. Fix:
+`haptics.audio.audio_thread()` around the worker's audio (COM set up and balanced; no-op elsewhere). The app's own
+sounds (MME, PC speakers) and HD haptics (main thread) were not affected. **Rule for new code:** any thread of ours
+that starts audio runs inside `audio_thread()`.
+
+**Also found:**
+- A hand-held "hands-off" check can come out wrong: one haptics run gave "HD haptics weak" because the resting
+  measurement read 17 mg (the controller wasn't still). Part of the gaps list behind §72.
+- `sounddevice`'s callback sets the shape of a NumPy array, which NumPy 2.5 deprecates: harmless warnings in tests
+  today; a future NumPy could break it (watch sounddevice updates).
+- Status chips (`ui/design.py` Chip) become top-level windows for a moment when created without a parent; Windows
+  logs "Unable to set geometry … ChipClassWindow" four times at start-up. Not yet fixed (owner told).
+- The platform check's 262/s counts the reports already waiting in the buffer; the real rate is 250/s.
+- Windows-only fixes from this session: §70, §71 and above. Mac suite on the branch: 778 passed; the one real
+  failure (ULONG is 8 bytes on macOS) fixed with fixed-size fields.
+
+## 79. libopus on Windows (owner's OK, 2026-12-13)
+For the speaker over Bluetooth (§50) Windows needs its own libopus. Owner's rules: no vcpkg or VS build tools; a
+prebuilt 64-bit build from a reputable packager of the official source; check version and hash; licence in CREDITS.
+- Both candidates ship the latest upstream, **Opus 1.6.1** (Xiph, released 2026-01-14): conda-forge `libopus`
+  1.6.1 (no hash or file list on its page) and **MSYS2 `mingw-w64-x86_64-opus` 1.6.1-2 (chosen)**: published
+  package SHA256 `fae981c5…2154fd8c04`, matched by the download.
+- `native/libopus-0.dll`, 500 KB, x64, imports only KERNEL32.dll and msvcrt.dll (both part of Windows: nothing else
+  to ship), reports "libopus 1.6.1"; DLL SHA256 `e602e0f7…42acc4`, pinned by a test. BSD-3-Clause text in
+  `native/LICENSE-opus.txt`, source and hashes in CREDITS.md and `native/README.md`.
+- No code change: `bt_audio` already looks in `native/` for `libopus-0.dll`; the PyInstaller spec ships `native/`
+  (a test runs its `package_files()`). Platform check: "✓ libopus (Bluetooth speaker): found".
+
+## 80. Windows audit and stress, before Bluetooth (2026-12-13)
+Owner: "audit everything, stress test it to see if Windows fails on things the Mac didn't, create traps; if all is
+okay and the calibration is stable, move on to Bluetooth." Everything run as the owner's normal user, controller on
+USB, flat and hands off.
+
+**Restore an earlier calibration (7B):** restored the pre-Keep values temporarily (read back identical; 0.8 / 1.1 %
+off), Undo → restart → today's saved values back, value for value.
+
+**Stress on the real controller** (`scratchpad stress_hw.py`, checkups, internals, games):
+| | Result |
+|---|---|
+| open / read / close ×50 | 0 failures, ~110 ms each, no handle leak |
+| reading during 200 feature reads + 1500 output reports | 250/s, **0 dropped** |
+| calibration: 20 reads; 10 temporary nudge + restore | identical; 10/10 exact |
+| controller restart ×8 (Undo's path) | back in **1.81–1.83 s**, saved calibration intact, no handle leak |
+| internal check ×20 (+×10 after the fixes) | all healthy; response 9.07–9.37 ms (Mac 11.25–11.69) |
+| hands-off Checkup ×10 (+×5) | grade A every time, outputs restored, both sticks "centred" |
+| games checker ×10 beside the app's reader | all layers good; our reading 250/s, longest gap 16 ms |
+| controller sound after restarts | **failed 40/40 before the fix; 40/40 after** |
+Calibration stable: rest L 127.0/128.0, R 128.7/129.0 (±0, 10 s), "centred" in every Checkup since the Keep.
+
+**Found and fixed (each with traps that fail without the fix):**
+1. **Controller sound dead after any restart or replug until the app restarted** (Windows). Windows brings the
+   controller's sound devices back **8–12 s after the controller** (HID 1.8 s) and **renumbers** them (#5 → #6,
+   #15 → #20 seen); PortAudio's list, read once, then opens nothing. Fix: a real USB connect marks the list stale;
+   the next pick checks the best device and, if it no longer opens, re-reads PortAudio (the app's music stream is
+   closed and reopened around it); meanwhile the tests say "still starting… try again in a few seconds". Verified
+   in the real app: right after Undo the message, 15 s later HD haptics respond on the new device number. Windows
+   only: **Mac to check whether a replug has the same problem.**
+2. **A JSON file saved by Notepad as "ANSI" crashed the app and the tracker at start** (the §71 UTF-8 read raised
+   UnicodeDecodeError). Now UTF-8, then cp1252 (the edit is kept; next save writes UTF-8), else kept aside and the
+   backup used. Traps: ANSI / BOM / UTF-8 open as written; invalid bytes, UTF-16, torn, zeros → backup.
+3. **From source, a tracker started by the app quit at once** (Windows): the venv's python.exe is a launcher that
+   runs the real Python as a child; the pidfile held the launcher's pid. The tracker accepts its parent's pid.
+   (Packaged exe and login start unaffected; the bug predates this branch.)
+4. A test ran platform_check, which opened the real controller and read the real Run key: `--no-hardware`.
+5. The logoff window's `stop()` could raise in the tracker's cleanup (untyped PostMessageW): typed, never raises.
+6. Build script and messages still asked for `opus.dll`: one list `bt_audio.WINDOWS_OPUS`, shipped name first.
+7. Two tracker tests waited with a fixed 50 ms sleep: they join the thread (32/32 ×3 at 100 % CPU).
+8. The aboutToQuit tidy close also ran on the Mac though decided for Windows: Windows only now.
+Also: `tools/games_stress.py` crashed on Windows in its macOS-only last part (gated).
+
+Audit (independent review of every change on the branch) found nothing wrong in: session end (hidden window,
+handshake, Qt filter), power throttling, SetupAPI, reduce motion, audio_thread COM balance, host-API picking,
+libopus loading, the PyInstaller spec, autostart quoting, launch roles, the 4K restart, encodings.
+Right-hand rumble read 62–70 mg in the later runs (182–227 mg earlier today; left ~160–190 throughout). Checked:
+not the code. This morning's code (93f07ff, before every fix) reads the same 67 mg on the same table now; the
+vibration mode is fixed by the firmware. The IMU sits nearer the left motor and the reading depends on how the
+controller lies (§28.3). Verdict "good" (13–16× resting) on a hard flat table, twice. The old-code run said
+"worth a look" only because the rest was noisy (11 mg vs 4–5): the §72 rest-quality gap.
+
+## 81. Windows 10, Bluetooth (checklist 7C, owner's controller, 2026-12-13)
+Paired with the in-app Windows 10 steps (`troubleshoot.connection.pairing_steps`, verbatim). App and tools run as
+the normal user; Steam and DSX closed. The full test suite ran in the background during these checks, so timing
+numbers here are provisional (re-measured on a quiet PC in 7D).
+
+| | Windows 10, Bluetooth | Windows USB (§78) | Mac Bluetooth |
+|---|---|---|---|
+| Report | 0x31, 78 bytes, all distinct (no repeats, sequence steps all 1) | 0x01 | 0x31 |
+| Reports / s | **~690**, 0 lost (app's LinkStats: 697/s) | 250 | ~66 |
+| Gap between reports | median 1.25 ms, p99 ~4 ms, max 25–28 ms | 4.0 ms | ~15 ms |
+| Command response (internal check ×3) | **5.4–5.9 ms**, slowest 28 ms | 9.1–9.2 ms | — |
+| Checkup hands-off ×2 | grade A, outputs restored | grade A | |
+| Internal check ×3 | all healthy (temporary calibration write/restore works over BT) | all healthy | |
+| Motors (Haptics check) | 214–228 / 133–147 mg, good | ~160–190 / 62–70 | |
+| HD haptics (Haptics check) | **72 / 143 mg**, 0 of 92 packets skipped (after the fix below) | 15–28 / 44–60 | works |
+| HD patterns (Sweep, Rain) | 470 / 42 mg; 0 of 432 skipped, worst 2.3 ms late | | |
+The Mac session explains the Mac's ~66/s as a macOS Bluetooth link-mode limit; Windows on this PC runs the link
+about ten times faster, so the cross-platform numbers differ by design, not by fault.
+
+**Found and fixed:** the Haptics page's check played its HD step through the USB audio device only. Over Bluetooth
+there is none, so nothing moved and it said "HD haptics weak" (4 / 6 mg = resting). Shared code since the first
+snapshot, so the Mac had it too. Now `_check_hd()` uses the pattern buttons' `BtHapticsPlayer` (report 0x32) on
+Bluetooth, USB audio otherwise. The Checkup uses classic rumble only: unaffected.
+
+**Speaker over Bluetooth** (`tools/bt_speaker_demo.py`, standard format, libopus 1.6.1 from `native/`): three soft
+notes heard by the owner; 89 audio reports, 0 late, slowest write 0.7 ms; light and speaker restored, reporting
+normally after (longest gap 32 ms).
+
+**Hands-on inputs over Bluetooth** (owner pressing, raw reports logged): all 15 buttons incl. PS, mute, touchpad
+click, L3/R3; D-pad N/E/S/W; L2 and R2 to 255; sticks 0–255 on every axis (right X peaked at 251); touch across
+x 20–1900, y 23–982 with two fingers. Same as USB.
+
+**Quick fine-tune → Undo over Bluetooth:** fine-tune worked (left 1.7 % → 0.0 %, temporary). Undo's restart then
+took the controller off the PC: it reconnected to **the Mac it was also paired with** (owner). Re-paired to the PC
+(remove + add in Bluetooth settings); calibration read back == saved, value for value: the temporary change was
+dropped as Undo should. The Mac will likely need to pair it again. **Fixed:** the card waited on "Restarting the
+controller…" forever. Over Bluetooth, after 8 s it now says: press PS; if it's paired with another computer it may
+have connected there, pair it again here. It still finishes normally if the controller comes back. USB unchanged.
+Trap: both transports, with and without the controller returning (fails without the fix).
+
+**Classic rumble latch:** a normal close stops the motors at once (3.4 mg after). A crash (no cleanup) leaves them
+buzzing, and the controller stops them by itself **~5 s** after the last report (380 mg until 4.2 s, 4 mg from
+6.2 s). Nothing stays latched.
+
+**Noted:**
+- At ~690/s the Bluetooth sequence counter (4 bits) wraps every ~23 ms: a dropout of 16+ reports in a row is
+  invisible to the "lost" count (at 250/s on USB its 8-bit counter covers ~1 s). The sensor timestamp could catch
+  it; to look at with the timing tests (7D).
+- The left stick rests at 127/126 over Bluetooth (drift "1.8 % off centre", good) against 127/128 over USB
+  ("centred"). To compare directly on the cable.
+
+### §72 retests on Windows (USB, owner's hands, 2026-12-13)
+- **Corner wizard:** a stick pushed the wrong way on purpose → the warning appeared (§72 fix confirmed). Results
+  twice: left 0.8 %, right 1.6 % (the right didn't improve; "7.5 % off" before once = a thumb still on it). Worse
+  than the saved calibration (Checkups "centred" both), so **Undo**; calibration == saved after. Keep → save →
+  verify was already proven with Centre from flicks (§78), same save code. Once the wizard card vanished without a
+  Keep (calibration == saved); not reproduced with a 2 s screen capture running.
+- **Range calibration → bug found and fixed.** Still moving the sticks when the circling ended, the automatic
+  re-centre averaged the moving thumbs in (only its last 0.4 s had to be still), wrote centres off by up to 700
+  (RX 2004 → 1317, RY 2085 → 2538; sticks at rest 148/164 and 170/93), then waited on "Re-centring… thumbs off"
+  forever (its 25-count limit never met again, no cancel). Temporary only: permanent memory LOCKED; a replug restored
+  the saved values exactly. Fix (`ui/pages/fine_centre.py`, also Quick fine-tune): the whole window must be still; a
+  rest >12 counts off is a thumb, never corrected; after 15 s it puts back its starting values and says so; the range
+  card then says the centre wasn't re-tuned. `tests/test_recentre_guard.py` (6, all fail without the fix).
+- **Retest with the fix**, moving the sticks on purpose after the circling: re-centred to 128·128 on both, no hang;
+  range 101 % both. **Kept** (owner): saved, restarted, values read back (LX 1996 LY 2076 RX 1993 RY 2074; edges
+  LL 557 LT 673 RL 542 RT 723 LR 3492 LB 3473 RR 3458 RB 3473), range check good, hands-off Checkup ×3 grade A,
+  both sticks "centred".
+
+### Windows picks the controller as a sound device (owner, 2026-12-13)
+"Windows assumed it's a sound output right after connecting." The Kernel-PnP log shows why: plugged into a USB port
+Windows hadn't seen it on, the controller gets **new** sound devices (10 s after the plug), and Windows then made it
+the default **microphone** and **calls speaker** (Core Audio read: speaker Realtek, microphone / calls speaker / calls
+microphone = DualSense). Two changes, never touching Windows' settings:
+- **The app's own sounds can't end up on the controller.** `sound.mixer.pick_output` already skipped the controller,
+  but its fallback took the first output, "Microsoft Sound Mapper", which plays on Windows' default, i.e. the
+  controller when Windows picked it. Aliases (Sound Mapper, Primary Sound Driver) are now skipped.
+- **The app says so**, once, 15 s after a USB connect (`diagnostics/windows_audio.py`, read-only Core Audio via
+  ctypes): "Windows made the controller your PC's microphone. If you didn't mean that, change it in Windows' Sound
+  settings." Again only if Windows' choice changes. Seen in the real app.
+
+### Bluetooth reconnect: one stored computer, saved only by a normal power-off (owner, 2026-12-13)
+Owner: "Windows shows it as paired but PS only blinks; the only fix is remove device and pair again." Feature 0x09
+holds the controller's MAC (bytes 1–6), its class (7–9, 0x002508 gamepad) and **the one computer it reconnects to**
+(bytes 10–15, little-endian). Read after the problem: `1C:F6:4C:49:1A:65`, not this PC (`8C:88:2B:44:E2:86`), i.e.
+the Mac. Re-paired → 0x09 = this PC; held PS 10 s (normal off) + PS → reconnected by itself; then Undo's restart
+over Bluetooth → dropped (HidBth "went out of range", 20:20:09) and came back by itself, streaming ~650/s.
+**Cause:** a fresh pairing is only stored at a normal power-off; our restart before that loses it and the controller
+falls back to the previous computer (twice today). Windows lists it as "paired" (Windows remembers it; only "Remove
+device" is offered because the controller starts the connection). Undo stays a restart (works with a stored
+pairing). Wording: pairing steps gain "4. Turn it off once (hold PS 10 seconds), then press PS" and "reconnects only
+to the last computer it was paired with"; the Undo hint covers the blinking case.
+
+**Will games see it? (Windows, Bluetooth, Steam closed):** input device good; SDL "recognised as a PS5 controller"
+with touchpad and motion (SDL 2.32.10); XInput "not visible (normal)" with the translator tip. Live button test and
+the Steam-open pass: checklist F.
+**Translator:** not built. Researched in §45/§46 (ViGEmBus is retired but still installs; `vgamepad` drives it);
+deferred by the owner until after the checklist. The FAQ now asks "Does it work with Steam Input, DSX or DS4Windows?
+Yes…" (side by side, not a replacement).
+
+### Background tracker on Windows: the black window (owner, 2026-12-13)
+After "Background tracking" was switched on, the tracker was gone twice with no log and no crash record. Cause: the
+switch started it DETACHED; from source, `.venv\Scripts\python.exe` is a launcher, and the real Python it starts got a
+NEW, visible console window ("…\.venv\Scripts\python.exe"). Closing that window kills the process outright (old
+flags: 1 visible window; repro below). Fix: `control.windows_flags()` = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP; the
+login start already used pythonw. Also new: `tracker.log` (every start / skip / stop / error, last 200 lines). Checked:
+started by the switch's code it survives the starting script and an app open + close, takes the controller over when
+the app closes (CPU 1–3 % of one core, 23 MB), and `control.stop()` with no app open lets it save and log "stopped
+normally". Not caused by the test suite (tests only stop their own children).
+Bluetooth rate: macOS keeps the link in a ~15 ms slot (~66/s); Windows with this adapter gives ~1.25 ms (~690/s);
+same full report, nothing lost; the app window costs ~1.4 % of the PC at that rate.
+
+### Bluetooth lost count and checklist D (2026-12-13)
+History logged ~150,000 lost a minute out of ~37,000 received for one fresh Bluetooth link (20:18–20:19). The 4-bit
+counter is unwrapped with the controller's clock; at Windows' ~690/s, 16 reports are only 23 ms, and a controller
+clock that leaps ahead was read as hundreds of losses. Now (recorder._bt_step/_bt_unwrap, internals.link_check) a jump is only
+unwrapped when it is 100 ms+ AND, over the session, the controller's clock hasn't run more than 0.1 s ahead of the
+computer's (a running, slowly decaying total; a single step's computer time can't be used: a reader that fell behind
+reads a backlog in one burst, the Mac's throttled-tracker case, and a per-step check missed real losses there, caught
+by test_losing_16_bluetooth_reports_in_a_row_is_still_counted after the merge). The learnt spacing can't go under
+0.5 ms. The Mac (16 reports ≈ 240 ms) keeps its 16-lost unwrap. The two bad minutes in the owner's History were
+set to 0 lost (backup: history-backup-before-bt-fix-2026-12-13.sqlite beside it).
+Checklist D done: hand-overs 0–1 s with no gap and one battery run; login start proven by running the Run-key command
+as the normal user (the owner preferred not to sign out); tracker over Bluetooth 3 min: 116,200 reports, 2 lost.
+Gotcha for tools: `control.stop()` is the Settings switch turned OFF (it clears the setting and the login item); to
+restart a tracker, call `control.start()` afterwards.
+UI note from the merge (for the UI pass, 7G): on Windows the menu pills' "⌃" (Audio ⌃, Lights ⌃) draws as an empty
+box, though the same font draws it in a plain painter; pre-existing. Main reintroduced ✕ ○ in the Settings row and the
+Help hint; the Windows branch keeps the words (Cross, Circle) from 684ffd2 (the app's fonts lack those symbols).
+
+### Range calibration over Bluetooth works (owner's controller, Windows, 2026-12-13)
+Never tried on any system before (the Mac gated it as untested). The range commands (report 0x82) were the one
+calibration path still sent without the Bluetooth CRC; with it (`_set_feature`), over Bluetooth, permanent memory
+LOCKED throughout: range begin acknowledged (83 01 02 01), 20 s of circling (6,184 reports, 0–255 every axis), range
+end acknowledged (83 01 02 02). It took effect, temporarily: left end-points moved by 1–8, right by up to 128 (RR
+3458 → 3586, RT 723 → 696); centres untouched; reach afterwards 0–255 on all four axes. Undo = restart over Bluetooth:
+back by itself, all 12 values equal to the saved calibration. (The right stick rests at RY ~131 with the saved
+calibration too: the stick, not the test.)
+App: `device.BT_RANGE_ON = {"win32"}` / `bt_range_ok()`: range calibration over Bluetooth on Windows (temporary, with
+Undo); Keep says to plug in the cable first (`range_card.KEEP_NEEDS_CABLE`) instead of asking and then refusing. The
+centre wizard (0x82 centre steps) stays on the cable: not tried over Bluetooth. Mac: unchanged; the Mac session adds
+"darwin" after trying it on its slower link. Traps in test_bt_polish_traps.py. Open: does a temporary range survive
+plugging the cable in (so Keep can follow without redoing it)? Not tested.
+
+
+## 82. A gaming evening over Bluetooth, L1, and the known-issues record (Windows, 2026-12-13)
+
+**eFootball, 3 matches, tracker over Bluetooth (session 27).** Everything was recorded: triggers reached 255, the left
+stick reached the edge, no spikes, battery went from 60 to 40 % (History estimates ~6.5 h a charge). Match 1 lost up
+to 4 %/min (~3,000 reports): the PC's Bluetooth was busy (Discord voice). Matches 2 and 3 lost 96 and 192.
+History's 30-day verdict: **L1 bad** (13 bounces in 627 presses, 13 impossibly short), R2 and Cross watch, and 10
+hard knocks (watch).
+
+**Is L1 really worn?** A light-guided stress test (white ready, blue tap, red hands off, green next) took 89 L1 taps
+and found 1 re-press at 1.2 ms plus one 5.0 ms blip, with 0 reports lost. R1 as a control: 112 taps, 0 bounces.
+Mild early wear, confirmed. Not a false alarm. Remember that at ~690 reports/s, Windows Bluetooth sees sub-5 ms blips
+that the Mac's ~66/s cannot (§81). "Impossibly short" counts depend on the report rate.
+
+**The owner's two ideas, built as shared logic (no UI yet: the Mac UI session's; hand-over in
+docs/notes-incoming/known_issues_and_light_cues.md):**
+- *Known issues* (`health/issues.py`, tables `issues` and `issue_log`, additive). It is a per-controller, dated
+  record fed by tracking (hourly, off the reading thread), Checkup, the internal check and every page test. One key
+  per problem across sources: play notices, the bounce test confirms, a clean test or a kept calibration resolves.
+  Once resolved, an issue reopens only on evidence after the fix. Retests are never recorded. 22 core tests and 8
+  real-page tests in the simulated app.
+- *Light-bar cues* (`diagnostics/light_cues.py`). They are optional (off by default) and offered only on a
+  controller whose light bar a person confirmed in Sound & light (a later No locks them again). They are never used
+  in the internal check. The light is always put back afterwards.
+
+## 83. Bluetooth taken for USB when Windows says "unknown" (2026-12-14)
+
+The owner played a match over Bluetooth; History said USB. Right after the controller reconnected (00:52), hidapi
+reported bus type 0 ("unknown"), and the code read anything but 2 as USB. The tracker therefore never read feature
+0x05, the controller stayed on its short 0x01 report, and Windows padded it to the 78-byte report size. Read with the
+USB layout, the sticks came out right (same bytes) but buttons, triggers and battery were garbage (fake Cross bounces).
+Fix: `device.transport_of()` decides an unknown bus by the path (the Bluetooth HID service IDs 0x1124 / 0x1812), used in
+discovery, the tracker and the platform check (3 traps). The 49 bad minutes, one false knock and their battery run
+were removed after a backup (`history-backup-before-usb-label-fix-2026-12-14.sqlite`).
+
+## 84. Release infrastructure: logs, one window, welcome, licences, uninstall, installer (2026-12-14)
+
+An audit of the whole repo for what a shippable app still lacked, besides the Xbox translator. Built:
+- **Error log** (`applog.py`): `<data>/logs/<role>.log`, rotating, ~2 MB max. It holds tracebacks from every thread,
+  Qt warnings (repeats capped) and stray stderr, and faulthandler for native crashes. A fatal error stops rumble and
+  trigger effects first.
+- **One app window** (`ui/single_instance.py`): a second launch brings the first forward and quits. Checked as the
+  owner's user.
+- **Welcome notice and About** (`about.py`): the words and the once-per-version flag. Traps keep the promises true
+  (no network client, nothing on by default, no drivers). The screens are the Mac UI's.
+- **Licences**: DualHealth is MIT. `THIRD_PARTY_NOTICES.md` covers Qt under LGPL-3.0 (dynamically linked and
+  replaceable) and the official LGPL/GPL texts. `tools/collect_licenses.py` bundles all 52 licence files, and the exe
+  has version details (checked in a real build).
+- **Uninstall**: `DualHealth.exe --uninstall [--remove-data]` stops the tracker, removes the login entry, and refuses
+  while the app is open. The app repairs a login entry that points at a moved program. `storage/wipe.everything()`
+  is the in-app "delete everything".
+- **Installer** (`packaging/windows/DualHealth.iss`): per user, no admin. Uninstalling asks whether to keep the
+  history. CI builds it (by hand or on a v* tag), smoke-tests the exe and uploads the installer with its SHA-256. CI
+  also lints the tests now, and the fast tests run on macOS too.
+- **Docs**: `PRIVACY.md`, plus install, uninstall and licence sections in the README.
+
+Still open: code signing, trying the installer on a real PC, the macOS .app, the icon licence and the "DualSense" in
+the project name, the Mac UI screens, and the Xbox translator, which will need its own notice and a new
+WELCOME_VERSION.
+
+## 85. The Xbox translator (owner: "we are mostly done", 2026-12-14)
+
+The DualSense appears to Xbox-only (XInput) games as a virtual Xbox 360 pad, and the game's rumble comes back to the
+DualSense's motors. Code is in `translator/`:
+- `xusb` maps the controls. Positions, not names: Cross→A, Circle→B, Square→X, Triangle→Y. Options→Start,
+  Create and the touchpad click→Back, PS→Guide, Mute→nothing. The D-pad keeps its diagonals, the sticks are raw with
+  Y flipped and symmetric, and the triggers stay analog.
+- `vigem` is a ctypes binding to `native/ViGEmClient.dll` (MIT, vendored unmodified from vgamepad 0.2.0, SHA256 in
+  `CREDITS.md`). **vgamepad itself is never a dependency:** its sdist runs the ViGEmBus installer during pip install
+  on a PC without the driver. DualHealth only uses ViGEmBus when it is already there (DSX installed 1.17.333 on the
+  owner's PC), and a trap forbids any driver install.
+- `engine` handles the safety: a disconnect, or 0.25 s without reports, sends a neutral pad (no stick left held in
+  the game), and stopping turns the game's rumble off.
+- `app` follows the setting, carries rumble to the window's thread, and runs only while the app is open (§99: on Windows
+  the background tracker now runs it, window open or closed).
+- `notice` holds the words to accept before first use: the driver, anti-cheat, two controllers, privacy. It is off
+  by default and never runs on the simulator.
+
+**On the owner's controller (USB, normal user, `tools/xbox_translator_check.py 40 --rumble`):** PASS.
+- The pad showed up as player 1 in XInput slot 0. Every button except PS (not pressed, to avoid the Game Bar)
+  arrived, sticks reached ±32767 both ways, and LT/RT reached 255.
+- 9,159 XInput reads, 51 (0.6 %) caught between two updates, 0 failed updates.
+- At rest the pad read ≈ 1 % off centre (games' deadzones cover it).
+- 9 rumble requests reached the translator, ending at (0, 0). The pad was unplugged and the lights restored.
+- The very first plug-in failed once with 0xE0000007 (the device wasn't up in time). Three more tries all worked, so
+  that error is now retried up to three times.
+
+Still open:
+- the screens (switch plus notice, Mac UI session);
+- HidHide, to hide the real DualSense from games that would see two controllers (a driver: ask the owner first);
+- running from the background tracker as well (done in §99, awaiting the Windows run);
+- real games (an XInput-only game, plus one with anti-cheat just to see the warning matter);
+- Bluetooth (same code path; only USB tried).
+
+## 86. Xbox translator stress test and traps (owner: "stress test it… so we can develop it quickly on mac", 2026-12-14)
+
+The owner wants Xbox-only games to work too, including ones not run through Steam, where Steam Input can't help (§45).
+
+**Bugs the traps and the stress test found, now fixed:**
+- **The Mac app would crash at start.** `translator/vigem.py` built its rumble callback type with
+  `ctypes.WINFUNCTYPE` at import time, which is Windows-only, and the main window imports the translator on every
+  system. The type is now built on first use. A trap imports the app with `WinDLL`/`WINFUNCTYPE` removed and
+  `sys.platform = darwin`; it fails on the old code. The translator tests now run in CI's macOS job.
+- **Rumble flood.** A game can ask for rumble every frame or faster, and each request went straight to the
+  controller from the driver's thread. Over Bluetooth that many output reports risks the 12-12 jam. Now the
+  driver's thread only records the request. `engine.pump()` sends it from the window's thread, every 15 ms, at most
+  `RUMBLE_HZ` (30) times a second and only on change. Measured: 2,100 requests in 3 s → 22 updates/s, the
+  controller still sending ~650 reports/s, worst write 0.6 ms.
+- **Crash on unplug (access violation, first Bluetooth run, during 25 unplug/replug cycles after a rumble flood).**
+  ViGEmClient's rumble listener is a detached thread that `unregister_notification` doesn't wait for: when the target
+  is removed, the thread reads the target one last time and may call the callback. It wouldn't reproduce in five
+  isolated variants, so it is a rare race. Fix: with a listener, the target and the callback are never freed (a few
+  dozen bytes per switch-off), plus a 50 ms settle before the client goes. A trap checks this. 75 cycles across three
+  Bluetooth runs since, no crash.
+- **The scanner and computer check** now name the Xbox translator for Xbox-only games, on Steam or not.
+
+**Real controller, Bluetooth, `tools/xbox_translator_stress.py 30` (final run 03:20): PASS.**
+- **Seen by:** XInput 1.4, 1.3, 9.1.0, 1.2 and 1.1 (older and DRM-free builds use 1.3 / 9.1.0); the Xbox 360 HID
+  device (DirectInput / Raw Input games); SDL ("Xbox 360 Controller"). Windows.Gaming.Input listed 1 gamepad
+  (information only: from a script it lists nothing reliably).
+- **Play, 30 s:** every control reached XInput. 4,603 changes, **0 states the DualSense never sent**. Report →
+  game latency **0.5 ms median, 1.1 ms p99, 4 ms worst**. SDL saw A and full left stick.
+- **Feed cut 1 s while holding stick + ✕** (a Bluetooth freeze without a disconnect): the game let go after 250 ms
+  and got the held state back after.
+- **Unplug/replug:** 25 cycles, 15 ms median. Nothing left plugged in, lights and rumble restored.
+
+**Measuring lessons:**
+- SDL's default raw-input path gives input only to the window in front. A background tool sees the pad but no input,
+  so the tool uses SDL's XInput path (`SDL_JOYSTICK_RAWINPUT=0`). A real game has its window in front: confirm once
+  in a real SDL game.
+- `time.monotonic()` ticks every 15.6 ms on Windows before Python 3.13: use `perf_counter` for latency.
+- Record a change before handing it to the pad, or a fast reader sees it "before it was sent".
+
+**Still open:** a real Xbox-only game (and one SDL game with its window in front), a USB run of the stress tool, the
+switch/notice screens (Mac UI), HidHide (ask first), running with the app closed.
+
+## 87. One controller, not two (HidHide), the translator's screens, and drivers on request (owner, 2026-12-14)
+
+- **HidHide** (`translator/hidhide.py`): hides the real DualSense from games while the translator runs, so they see
+  one controller.
+  - DualHealth never installs it. Its control device `\\.\HidHide` works without admin rights (README: "the
+    configuration utility runs in the least privileged mode"); the IOCTLs come from `Shared/HidHideIoctlContract.h`.
+  - Released HidHide 1.5.230 (May 2024) has only a *persistent* hide list. The newer per-process "session" list
+    (the driver drops it when the process exits) exists in source but is unreleased; it's used if present.
+  - So the safety is ours:
+    - DualHealth goes on the allowed list first, and hides nothing if refused.
+    - A journal is written before any change; only DualHealth's own entries are removed, and hiding is switched off
+      only if DualHealth switched it on.
+    - A crashed app's hiding is taken back at the next app start, by the background tracker (checked every second),
+      and by the uninstaller.
+  - Re-hidden on reconnect (USB and Bluetooth are different Windows devices). Shown again before the pad is
+    unplugged, on switch-off and at close. Tests never reach the real driver (`DSH_NO_HIDHIDE`).
+  - Installer checked but **not installed** (v1.5.230, signed by Nefarius, SHA256 `f4bbbcb8…7605f6`). The owner:
+    optional, nobody should need a pile of installs.
+- **Drivers only on request** (owner): the notice lists what the translator needs and what's already on the PC:
+  - ViGEmBus is required; without it "Turn it on" is disabled.
+  - HidHide is optional.
+  - Each missing one gets a button that opens the maker's official download page.
+  - A person who never uses the translator never needs either. DualHealth downloads and installs nothing.
+- **Screens:** `ui/translator_sheet.py` (the notice, a full-page sheet like the registration one; "Not now" is the
+  default, Enter/Esc/○ decline) and a Windows-only "Xbox translator" row in Settings ▸ This app. The Mac agent
+  polishes them (notes-incoming §6).
+- **Xbox One / Series:** no separate translator is needed. XInput exposes the same buttons, sticks and triggers for
+  every Xbox pad since the 360. Trigger rumble and the Share button aren't in XInput, and ViGEmBus only emulates
+  the 360 (and DS4).
+- Quick USB check (hands off): XInput matched the DualSense on 555/555 reads; the pad unplugged cleanly.
+- Fixed on the way: Esc didn't close the notice (the window's Esc shortcut took it first).
+
+## 88. HidHide on the real driver: two bugs the fake couldn't show (2026-12-14)
+
+The owner installed HidHide 1.5.230 (no restart). Tested on USB as the normal user, hands off, with a scratch data
+folder. The "outside program" was a separate PowerShell process opening the DualSense.
+- **Not attached until the device restarts.** HidHide only joins a device that starts after it's installed. Before
+  the replug, the DualSense's driver stack was only `\Driver\HidUsb`: hiding was accepted and did nothing. After a
+  replug it's `\Driver\HidHide, \Driver\HidUsb`.
+  - Now `hidhide.not_attached()` reads DEVPKEY_Device_Stack `{540B947E-8B40-45BC-A8A2-6A0B894CBDA2} 14`.
+  - The app then shows `notice.HIDE_REPLUG` ("unplug and replug it, or restart the PC") instead of claiming the
+    controller is hidden.
+- **The allowed-list name must be the resolved file.** uv's Python is reached through a junction
+  (`cpython-3.12-…` → `cpython-3.12.16-…`). GetModuleFileNameW gives the junction name; HidHide matches the real
+  one. So hiding also hid the DualSense from DualHealth, and a reconnect would have cut the translator off.
+  - Now `own_image()` uses GetFinalPathNameByHandleW(VOLUME_NAME_NT).
+  - As a safety net, after every hide `can_still_see()` checks that DualHealth can still open the controller. If it
+    can't, everything is taken back at once (`notice.HIDE_BLOCKED_US`); the translator keeps running.
+- **Real results after the fix:**
+  - Hidden: the outsider is blocked (access denied, 5), while DualHealth reads 20/20 reports.
+  - Shown: the outsider opens it again, and the lists and journal are empty.
+  - Crash: a killed process leaves the controller hidden; `recover_quietly` restores everything.
+  - The session list isn't in 1.5.230, as expected.
+- **Measuring lesson:** in Windows PowerShell 5.1, `0xC0000000` is a negative Int32, so the P/Invoke cast failed
+  and a careless script printed "OPENED" anyway. The first outsider results were wrong because of it. Use
+  `[uint32]3221225472`, and treat any error output as a failure.
+- Not yet tried on the real driver: Bluetooth, the app's own switch (the full window), Steam's view.
+
+## 89. When is HidHide needed? Measured (2026-12-14)
+
+`tools/hidhide_need_check.py`, USB, hands off.
+- **Setup:** a game stand-in (a copy of Python HidHide wasn't told about) counts what a game finds while the
+  translator runs. Steam was running.
+
+| Phase | XInput pads | DualSense a game can open | SDL controllers (SDL defaults) |
+|---|---|---|---|
+| translator off | 0 | 1 | 1 (DualSense) |
+| on, not hidden | 1 | 1 | **2** (DualSense + Xbox 360) |
+| on, hidden | 1 | **0** | 1 (Xbox 360) |
+| shown again / off | 1 / 0 | 1 | 2 / 1 |
+
+- **Xbox-only (XInput) games** see exactly one pad either way, because the DualSense isn't an XInput device.
+  HidHide isn't needed for them.
+- **Games that also read the DualSense** see two controllers without HidHide, so every press arrives twice. That
+  covers SDL games (SDL reads a DualSense directly through HIDAPI), native-DualSense games, DirectInput/raw-HID
+  games, and Steam Input. With HidHide they see one.
+- So HidHide is **optional but recommended**, and the notice can say exactly that. Real games (Forza Horizon 6
+  from the Xbox app, Street Fighter 6 with Steam Input off) are still to confirm it.
+- **Mac: none of this applies.** There's no translator there; Mac games read the DualSense natively.
+
+## 90. "Does this game need the translator, or HidHide?" in the Games check (owner, 2026-12-14)
+
+The owner's framing: DualHealth's tracker, history and calibrations never need HidHide. HidHide is only about the
+Xbox translator, and the translator is only for games that don't understand a PlayStation controller. Steam Input
+games, SDL games and native PlayStation games don't need it at all.
+
+- **What the Games check now adds** (Windows only, a third paragraph under the verdict; `Report.translator`,
+  `.hidhide`, `.advice`):
+  - **Xbox-only (XInput) games**, the "pirated copy" case: translator needed, HidHide not needed. The game can't
+    see the DualSense (measured in §89).
+    - If it also uses DirectInput or an old SDL: HidHide "maybe".
+    - If it's a Steam game: translator **not needed**, because Steam Input (on by default for PlayStation pads)
+      already translates it. The owner caught this with eFootball. Using both gives two Xbox controllers.
+  - **Native, SDL and Steam Input games:** translator not needed. HidHide only matters if someone turns the
+    translator on anyway (for Xbox prompts, say).
+  - **DirectInput-only games:** translator optional, and HidHide needed with it.
+  - **Can't tell:** try the translator if the DualSense is ignored; use HidHide only if presses count twice.
+- **Traps found on the owner's real games** (the scanner was wrong before this; fixed, tests in
+  `tests/test_game_translator_advice.py`, 30 of which fail on the old scanner):
+  - The Steamworks SDK (`steam_api*.dll`, Steamworks.NET, Facepunch, GameMaker's `Steamworks_x64.dll`) names the
+    DualSense and Steam Input in every Steam game. eFootball and Gekishin Squadra read "native" because of it. These
+    files are now only used to tell that it's a Steam game.
+  - Built-in browsers (libcef, Awesomium in Garry's Mod) use controller APIs for web pages. Anti-cheat,
+    redistributable and crash-reporter files aren't the game either. All are skipped.
+  - Forza Horizon 6 (Xbox app): `forzahorizon6.exe` is encrypted, so the old verdict came from a small helper DLL
+    using DirectInput: "HidHide needed", which was wrong. An unreadable main program over 8 MB now gives "Can't read
+    the game's program" (with an Xbox-app tip), unless there's strong evidence such as a bundled SDL3.
+- **The owner's games now:**
+  - eFootball: Xbox-only, but from Steam, so translator not needed (Steam Input does it).
+  - Castle Crashers, Gekishin Squadra, Garry's Mod: Steam Input.
+  - Stardew Valley, Electoral Carnage, How Many Dudes?: native.
+  - Elden Ring: native (`eldenring.exe` calls PlayStation's pad library).
+  - Street Fighter 6: native (`StreetFighter6.exe` names the DualSense).
+  - Forza Horizon 6: can't tell. A real test will settle it.
+- So HidHide is a niche extra: its honest use is "the translator is on for a game that can also see the DualSense".
+
+## 91. Audit: wording made plain and consistent with what we measured (2026-12-14)
+
+The owner's conclusion: HidHide is for very specific cases. Most games work with the translator alone, or don't need
+a translator at all (Steam Input, native PlayStation support). Wording is UI, so it must be simple.
+- **Notice (NOTICE_VERSION 2, so it's shown again once):**
+  - The lead now says Steam games don't need the translator.
+  - The point "One controller, not two" became **"If a game shows two controllers"**: most games see only the Xbox
+    one, and the optional HidHide is for the few that also see the DualSense.
+  - The HidHide needs line now reads "Optional, rarely needed".
+  - The anti-cheat point is unchanged here; the Mac branch has the owner's "not tested yet" version.
+- **Status lines are calm** (no "may see two controllers" alarm when HidHide is missing), the replug line is plain,
+  and the jargon is gone ("would have hidden the DualSense from DualHealth too").
+- **Games check:** the xinput tip and the advice contradicted each other. The tip said "turn on the translator, from
+  Steam or not" while the advice said Steam doesn't need it. Now a Steam game's tip says Steam Input (on by default),
+  and a non-Steam game's tip names the translator. The advice is one short line per game.
+- **New traps** (all fail on the old wording):
+  - the tip and the advice never contradict;
+  - no jargon (XInput, DirectInput, SDL, DLL, driver…) in anything a person reads about the translator;
+  - every line stays short; HidHide is never presented as needed;
+  - **no notice text is cut off** at 1280 × 820 or 1280 × 720.
+- **Found by a screenshot, not a test:** the longer HidHide point was clipped at 1280 × 720. It's shortened now, and
+  the clipping test proves it catches the long version.
+
+## 92. Final audit of the translator work (2026-12-14)
+
+An independent read of all ~1,600 lines found real bugs; each is fixed with a trap in `tests/test_audit_fixes.py`
+(11 fail on the old code):
+1. **The person's own HidHide setup:** if they had entries with hiding *off*, switching on turned hiding on, and
+   switching off left it on, so their devices stayed hidden from every program. Now hiding goes back off if
+   DualHealth turned it on.
+2. **The game's "stop rumbling" could be lost:** it arrived between pump reading and clearing the request, so the
+   DualSense kept rumbling. The read and clear now happen under one lock.
+3. **A held button could stay released after a freeze:** the "last sent" state was updated outside the pad's lock
+   while two threads updated the pad. Compare, send and remember now happen under one lock.
+4. **A damaged journal crashed the window,** at start and at switch-off. A journal that isn't a proper record now
+   counts as no journal, and recovery at start catches everything.
+5. **An old journal kept a dead app's pid;** the running app now takes it over.
+6. **Removing a listener mutated the list the reader thread was walking.** The hub now has copy-on-write
+   `add_listener`/`remove_listener` (the Buttons page's bounce check used the same pattern). The first version of
+   the fix compared with `is`, which never matches a bound method; a test caught it, and it now compares with `==`.
+7. **The Games check skipped folders above the game:** a library under `…\Redist\…` scanned as empty. Only folders
+   inside the game count now.
+- **Polish:**
+  - one cached kernel32 set-up instead of three;
+  - `own_image()` cached;
+  - `pefile` presence checked without importing it;
+  - outdated comments fixed (timer 15 ms, Settings ▸ This app, the wrong settings comment).
+- **Weight:**
+  - With the translator off, the ViGEm library isn't loaded, its timer is off, and pefile isn't loaded.
+  - With it on: +0.6 % of one core and 5 µs per update (i5-12600K).
+  - The app is about 110 MB and starts in 2.4 s.
+  - The tracker is 17 MB and about 1 % of one core.
+- **Real driver rechecked after the refactor:** hide, show and recovery all behave as in §88, and the need check
+  as in §89.
+- **Windows support:**
+  - Windows 10 1809+ and Windows 11, 64-bit Intel/AMD: Qt 6 needs Windows 10 1809+, and ViGEmBus and HidHide need
+    10 or 11.
+  - Not Windows 7, 8 or 8.1: Python 3.12 and Qt 6 don't run there.
+  - Not 32-bit, and not ARM: the vendored ViGEmClient.dll is x64.
+  - Windows 11 isn't tested yet.
+
+## 93. Light while someone plays: the background sweep (2026-12-14, the owner playing eFootball)
+
+All measured at low priority, with no controller tests while the owner played.
+- **Background tracker** (app closed): a separate process, no UI, reading in 100 ms batches. 15–17 MB and 1.7 %
+  of one core during a match. It steps aside while the app is open (checked once a second). Closing the window
+  quits the app completely; there's no tray icon. The translator then switches off and HidHide shows the DualSense
+  again.
+- **The open app, by state** (Overview):
+
+| State | Before | After |
+|---|---|---|
+| in front | 19 % | 15 % |
+| another app in front | **17 %** | **6 %** |
+| minimised | 1 % | 1 % |
+
+- **Why "another app in front" was heavy:** the Overview's OrbitView ring kept repainting at 60 fps (it only
+  stopped when minimised). It now runs at 15 fps when another app is in front.
+- **Windows never tells an app its window is covered** (macOS does: "not exposed"). So a full-screen game over the
+  open app counted as "visible, behind". `activity.covered_by_fullscreen()` now treats an app in front that fills
+  the same screen as AWAY. It's rechecked every 2 s while another app is active, on Windows only, and only while
+  DualHealth's window is visible and not in front.
+  - Checked live: eFootball full screen → covered = True.
+  - Tests in `tests/test_background_weight.py` (4, all fail on the old code).
+- **For the Mac agent:** the 3D view (view3d/widget.py on mac-overview-3d) pauses only when minimised or hidden. It
+  should also follow `activity()`:
+  - pause on AWAY (this now includes a full-screen game on Windows);
+  - throttle on BEHIND.
+  - It's also a Chromium (QtWebEngine) renderer, so measure its memory and CPU; on weak PCs OrbitView may be the
+    better default.
+
+## 94. Stress test and research: what else keeps the app light (2026-12-14)
+
+**Leak stress test (3 min, 43 rounds of every page, every background state, the translator notice):** memory
+108 → 118 MB and flat, threads and handles flat. A first run showed 109 → 825 MB. That was an artefact: the tool
+pumped events by hand, and Qt only runs its deferred deletes (`deleteLater`) from a real event loop. So every
+page-switch snapshot (design.FadeStack) piled up. With the app's real event loop: no leak. Use a QEventLoop in any
+future leak test.
+
+**The translator never slows in the background.** It's a hub listener and runs on the reader thread for every
+report. The background levels (§44, §93) only change the UI timer.
+
+**Research, and what came of it:**
+- **High-resolution timers cost power** ([timeBeginPeriod, Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/timeapi/nf-timeapi-timebeginperiod):
+  a higher resolution "can prevent the CPU power saving modes from being entered"). Qt runs PreciseTimer on that
+  path and coarse timers on ordinary, coalescable ones ([QTBUG-98316](https://bugreports.qt.io/browse/QTBUG-98316)).
+  - The hub's UI timer was precise even at 4 Hz while minimised. Now it's CoarseTimer below 30 Hz, and precise
+    again in front or while recording.
+  - CPU % is unchanged (1 %); the gain is deeper CPU sleep. **Measured with `powercfg /energy` (admin, 30 s, the
+    app minimised and run as the normal user):**
+    - Old code: python.exe asked for a **1.0 ms** system clock (stack: winmm ← Qt6Core).
+    - With only the coarse UI timer: still 1.0 ms.
+  - A probe with tiny Qt programs showed Qt asks for it only while a precise timer is *running*. No timers, coarse
+    timers only, a precise timer that was stopped, or a finished animation: no request.
+  - A trace of everything started while AWAY found the culprit: the Overview's "Signal 250 Hz" chip re-runs
+    `fade_in` whenever the number changes (every 2–3 s), and every QPropertyAnimation runs Qt's precise animation
+    clock.
+    - Fix: `design.fade_in` shows the widget as it ends up, without animating, while AWAY.
+    - **After: no timer request at all; Windows keeps its default 15.6 ms.**
+  - The background tracker makes no request either (checked in the same report).
+  - Note: Qt makes any `QTimer.singleShot` under 2 s precise. One-shots are harmless, but a repeating chain of them
+    would bring the 1 ms clock back.
+  - The other precise timers (button glow, trigger fill, haptics, ambient, OrbitView) run only while animating,
+    and are stopped or never started while AWAY.
+- **EcoQoS / Efficiency mode** ([Microsoft devblog](https://devblogs.microsoft.com/performance-diagnostics/introducing-ecoqos/)):
+  deliberately not used.
+  - The app process hosts the reader thread, which records health and feeds the translator. Throttling it would
+    add input lag in games and drop reports.
+  - The tracker already opts out of throttling (§71) for the same reason; on the Mac, throttling dropped up to
+    13 % of reports (§31).
+- **Repaint advice** ([pythonguis](https://pythonguis.com/faq/creating-a-new-widget-very-heavy-paintevent)): never
+  call update() from paintEvent, and stop idle timers. Checked: no paintEvent calls update(), and animation timers
+  stop when settled.
+- **Startup imports** (`-X importtime`):
+  - App: 1.17 s, of which ~0.3 s is numpy plus sounddevice for the sound engine (needed at start for the opening
+    bloom).
+  - Tracker: 0.25 s, with no Qt, numpy or sound.
+  - Python 3.15's `lazy import` (PEP 810) could trim this later; not worth a hand-rolled change now.
+
+## 95. macOS optimising pass: AWAY, timers, App Nap, the 3D view (2026-12-14)
+
+Brief: `docs/notes-incoming/mac_optimising_brief.md` (from §93/§94). Everything measured on this Mac mini M4 with the
+simulator (250 reports/s), a real cocoa window and the real event loop, the whole process tree (the app and
+QtWebEngineProcess). No controller was connected, so the reader numbers come from the simulator (see App Nap below).
+Tool: `tools/mac_bench.py` (drives the window for real: minimise, Finder in front; samples CPU, context switches and,
+if `sudo -n powermetrics` works, wake-ups/s). Results: `bench.md` next to this work (`<local media folder>/dualsense-mac-optimise/`).
+
+**1. AWAY on macOS: no gap.** The real window was put through each situation and Qt reported `exposed = False`
+every time, so `activity.compute()` gives AWAY with no AppKit code:
+- minimised to the Dock, `hide()`
+- fully covered by another window
+- another app's native full-screen Space (a game or video in full screen)
+- (another Space the window isn't on is the same occlusion as the full-screen case)
+
+Behind a normal window that leaves part of ours visible: BEHIND, as intended. Tests mock the OS answers
+(`tests/test_mac_optimising.py`).
+
+**2. Wake-ups while AWAY.** With the window minimised the main thread is idle 99.7 % of a 6 s `sample`. What was
+still firing: 5 pages' polling timers (SticksPage 250 ms, Calibrate/Range cards 200 ms ×4, Overview presence
+poll 500 ms), about **26 Python timer fires/s**, all on pages nobody sees. They now register with
+`activity().park_while_away(timer)`: stopped on AWAY, restarted on return with one catch-up fire (a light cue that is
+following a test keeps its timer, `unless=`). **After: 0.1 fires/s besides the hub's 4 Hz.** Honest result: CPU and
+total wake-ups barely move in the simulator (5.9 → 5.6 %, ≈295 → ≈296/s), because the reader thread's 250 wake-ups/s
+and its parsing dominate. They can't be reduced: every report must be read. The hub's AWAY timer is already coarse
+(§94). No animations or precise timers run while AWAY.
+
+**3. App Nap.** Measured first: the simulator reader, the app minimised for 5 minutes (before any change): **250.0
+reports/s every 30 s, 0 dropped, CPU flat 5.8 %**. macOS didn't nap a process with a visible-but-minimised window
+in that time, so the simulator can't show the hazard. The simulator is a time.sleep loop, not the HID driver, and §31
+showed that real HID reads were throttled (0.7–13 % lost) under a background priority. **Decision: hold an
+activity while a controller is connected** (`appnap.py`: `NSProcessInfo.beginActivity` with
+`NSActivityUserInitiatedAllowingIdleSystemSleep`: not latency-critical, so timers stay coalescable and the Mac can still
+sleep). Taken after `reader.start()`, released on disconnect and on shutdown (`hub.py`), so an idle app with no
+controller can still be napped. Measured cost of holding: none (AWAY wake-ups ≈295 either way). **Not verified with a real
+controller**: needs a 5-minute minimised run on the owner's pad with the reader stats (dropped/rate) shown in
+the minute summary.
+
+**4. The 3D view.**
+- It already stopped on BEHIND and AWAY via `main_window._on_activity`, but as a hard pause on BEHIND (a frozen
+  controller on a second screen). Now `view.set_activity(level)`:
+  - **front**: the app's cap (60); **behind**: frame cap 20 and the page's wave lines held (`calm` command: they are
+    a compositor animation, which a frame cap cannot slow; they were the real cost, see below); **away**: paused (no frames, no
+    state pushes, rAF stopped, waves held).
+  - **BEHIND now costs the same as the old pause (7.6 % vs 7.5 % of a core) with the controller still drawn live at 20 fps.**
+- **The cost is the wave lines.** In FRONT the 3D page does not render while idle (0 frames/s measured). What
+  burns **45 % of a core** with "someone was just there" is the page's wave layers sliding on the compositor at
+  60 fps (`web/js/bg.js` notes ~0.65 % of a core per presented frame per second; 60 × 0.65 ≈ 39 %). After 90 s with nobody there (`ENGAGE_S`) FRONT idle
+  is **10 %**. Possible follow-up (not done, visual change): run those layers at 30 fps or shorten ENGAGE_S.
+- **Memory:** the renderer holds ~400 MB. After 5 minutes AWAY (`DISCARD_AFTER_MS`, VeryCoarse single-shot) the page
+  is released with `setLifecycleState(Discarded)`: **872 → 433 MB** and one process fewer; reports kept
+  arriving at 250/s. Returning reloads the page (`reveal=0`, settings replayed, `reloaded` signal): ready again in
+  ~1.5 s, same picture (screenshots in the media folder). A view hidden on another page reloads when shown. Not done
+  on BEHIND or short AWAY. `Frozen` (the cheaper state) frees nothing: 795 → 795 MB.
+- On weak machines OrbitView is still the lighter default; this pass doesn't change the default.
+
+**Files:** `ui/activity.py` (park_while_away), `ui/ambient.py`, `ui/pages/{sticks,calibrate_card,range_card}.py` (register
+timers), `ui/view3d/widget.py` + `web/js/main.js` (set_activity, calm, discard/restore), `ui/main_window.py`,
+`ui/widgets/hero3d.py` (a view born while away starts quiet), `ui/hub.py` + `appnap.py`, `tools/mac_bench.py`,
+`tests/test_mac_optimising.py` (19; `test_overview_hero.py` updated: BEHIND now throttles).
+
+## 96. Leak soak on the Mac, with a real event loop (2026-12-14)
+
+`tools/mac_bench.py`'s child runs `app.exec()` (the app's own loop; commands arrive through a QSocketNotifier), so Qt's
+deferred deletes run as in real use (§94). Each cycle: all 10 pages in turn (0.8 s each), back to Overview, then one of
+minimise 9 s (long enough for the 3D release to fire, set to 6 s for the test) / minimise 2 s / another app in front 3 s,
+then sampling after 4 s in front. 8–10 minutes, 27–34 cycles, about 10 3D releases and restores per run.
+- **No loss:** 121–151 k reports in each run, **0 dropped**.
+- **Memory:** `RSS` jumps around (macOS compresses idle pages: one run stepped 883 → 601 MB by itself, so RSS is not a
+  leak gauge here). With `footprint` (`phys_footprint`, compressed pages included) over 8 min: thirds **908 / 936 / 931 MB**:
+  the first minutes warm up, then flat (±50 MB cycle to cycle; 5.6 MB/min fitted slope across the run is the warm-up).
+  Threads 65–73 throughout, still two processes after every restore: no renderer left behind by a release.
+- **Discard/restore cycles:** with the release off, the same loop sat flat at ~590 MB RSS; with it on the tree swings
+  between ~430 MB (released) and ~950 MB (back), without growing from cycle to cycle.
+- Caveats: simulator, not a controller; 10 min is short: a multi-hour run would settle whether the 3D reload leaves
+  anything behind. One caution for whoever reruns it: the bench `page` command takes names with spaces (the first soak
+  hung on "Sound & light").
+
+## 97. Stray windows, the theme-switch sound, and the PS to Xbox page (2026-12-14)
+
+**Stray windows (owner: "for a split second multiple small windows open" on History and pop-ups).**
+- A window spy on the real app (an app-wide event filter logging every top-level Show, with the code that caused
+  it) found about 24 per History visit, plus 4 at startup.
+  - `known_issues.IssueRow` called `setVisible(True)` on its "latest" line and Timeline toggle before the row had
+    a parent.
+  - `common.status_slot` did the same with its idle line.
+- On Windows, a shown widget with no parent is briefly a real top-level window; the Mac draws nothing.
+- Rule: before a widget is placed, only ever hide it.
+- Traps: tests/test_no_stray_windows.py (issue cards, status slot, whole app plus every page). All fail on the old
+  code.
+
+**Theme-switch sound (owner: "gets stuck for a fraction", also with fast clicks).** Not solved yet; measured:
+- A restyle takes 240–280 ms on this PC, but it does not hold the GIL. Another Python thread waited 16 ms at most.
+- The mixer's callbacks during slow and fast theme switches (volume 0): 0 underflows, longest gap 44 ms (one block
+  is 21 ms, the buffer 80 ms).
+- So the sound engine never runs dry. Next: a listening test with the owner, to tell whether it's the Windows
+  device restarting (the stream pauses when idle) or the 3D view.
+
+**PS to Xbox page (owner: "it shouldn't be in Settings… on the dropdown, called PS to XBOX… with the button layout
+of Xbox to test if all Xbox features are working").**
+- `ui/pages/xbox.py`, listed after History on Windows only (`main_window.XBOX`). It's never veiled when no
+  controller is connected.
+- **Translator switch:** same notice-first rule and same live line and tones as before (§88).
+- **New: a HidHide switch** ("Hide the DualSense from games"), backed by `AppTranslator.set_hide`, which existed
+  but had no control.
+  - Disabled with a download-page button when HidHide isn't installed. The button opens the maker's page only.
+- **"Good to know":** the notice's points, plus "Steam games don't need it".
+- **The games check,** next to the pad.
+- **`widgets/xbox_pad.py`** draws the Xbox 360 pad from `xusb.from_state` (the exact report games get) and counts
+  the 19 inputs tried.
+  - A trigger counts from 200/255 and a stick from 60 % tilt, so drift or a light touch never counts.
+  - Trap: every Xbox input is reachable from the DualSense.
+- **Settings is the Mac's layout again on Windows:** the Windows-only spacing is gone.
+- **Settings read-through fixes:**
+  - "Ctrl+M (⌘M on a Mac)" showed ⌘ as a box on Windows; now `key_text` gives each system its own shortcut.
+  - The FAQ's "(⌘ on a Mac)" is now "Cmd".
+  - "Ctrl+1 to Ctrl+9 … Overview to Help" is now "in the order of the page list", since the new page shifts them.
+  - The games-check tip says "PS to Xbox page" instead of "(Settings)".
+**Round 2 (after the owner's review).**
+- The page follows Settings: headings, row padding, group gaps and vertical centring.
+- Hiding is **opt-in**: `notice.HIDE_DEFAULT` and the settings default are both off, and turning it on asks first.
+- The notice's anti-cheat point is "your own choice", and `NOTICE_VERSION` is 3.
+- Researched: Epic and the EA app have no Steam Input equivalent, so their Xbox-only games need the translator.
+- The owner confirmed the theme switch freezes the whole app (sound and animations), which matches the
+  240–280 ms restyle above. Handed to the Mac agent: owner_ui_notes_2026-12-14.md, item 11.
+- Remaining UI and wording work on the page also went to the Mac agent (items 9–12 of the same file).
+
+## 98. The PS4 translator: games can see a PS4 controller too (2026-12-14)
+
+The owner asked for a PlayStation translator next to the Xbox one: "PS3, PS4 and PS5". It's a switch on the PS to Xbox
+page: **Games see: Xbox / PS4**. It's off unless the translator is on, and Xbox is the default.
+
+**Why only PS4.** ViGEmBus (the one driver we use, never installed by us) can present exactly two controllers: an
+Xbox 360 pad and a DualShock 4. This comes from nefarius/ViGEmClient `include/ViGEm/Common.h`: `VIGEM_TARGET_TYPE` is
+`Xbox360Wired` or `DualShock4Wired`. It has no PS3 and no PS5 target, and ViGEmBus is retired, so none is coming.
+- A PS5 controller isn't needed anyway: games that support the DualSense read it directly.
+- PC games that know the PS3 controller also know the PS4 one or Xbox.
+- The PS4 mode is for games that know the PS4 controller but not the DualSense, which is common among PS4-era ports.
+
+**How it works.**
+- `translator/ds4.py` maps a ControllerState to ViGEm's `DS4_REPORT_EX`: 63 bytes, a real DS4 USB input report
+  without its ID. The layout comes from the official header above.
+  - The D-pad codes are the DualSense's own (0–7, 8 = none), and the sticks keep their direction (no Y flip, unlike
+    Xbox).
+  - Create maps to Share; Mute and the Edge paddles map to nothing.
+  - Motion is passed through raw: same sensor scale.
+  - The timestamp is converted from 0.33 µs to 5.33 µs units (÷16).
+  - Touch y is scaled 1080 → 943.
+  - Battery level, with the cable bit on USB.
+  - A report counter keeps games seeing new reports.
+- `vigem.VirtualPad(kind=DS4)` plugs it in, using `vigem_target_ds4_update_ex_ptr`.
+  - The bundled ViGEmClient.dll is an older build, without `ds4_await_output_report`, so a game's output comes
+    through the classic `vigem_target_ds4_register_notification` callback (large, small, DS4_LIGHTBAR_COLOR by value).
+    The same keep-alive rule as §86 applies on unplug.
+- The engine sends the game's rumble *and light-bar colour* to the DualSense, both rate-limited (RUMBLE_HZ) from the
+  window thread.
+  - When the translator stops, the person's own colour comes back, or the app's normal `DEFAULT_LIGHTBAR` if there
+    was none.
+  - A bug caught while writing its test: the game's first colour must never be remembered as "ours" (`_light_taken`).
+- Switching Xbox ↔ PS4 while on unplugs one virtual pad and plugs in the other. It's a single listener, never two
+  pads.
+- **Our own virtual pad isn't "another controller".** It shows up as a real-looking 054C:05C4 "Wireless Controller",
+  so without care, a dropped DualSense would make the app say "a PS4 controller is connected".
+  - `device.is_virtual(path)` walks the Windows device tree (cfgmgr32). A virtual pad's bus node sits on `ROOT\…`
+    (seen: HID → USB\VID_054C&PID_05C4 → ROOT\SYSTEM\0002); a real one sits on a USB port or Bluetooth.
+  - `other_pads()` skips virtual pads, so DS4Windows and DSX ones don't count either.
+  - Checked live: the owner's DualSense counts as real, the virtual DS4 as virtual.
+
+**Checked on the owner's PC** (tools/ps4_translator_check.py, normal user, nothing sent to the real DualSense):
+- Windows sees the virtual "Wireless Controller".
+- Made-up states read back through HID like a game would: every button, the D-pad, sticks, triggers, motion and two
+  fingers. All matched.
+- Acting as a game, an output report 0x05 sent rumble 220/40 and light bar 255/64/0, and both came back.
+- `--live`: the real DualSense at 250 reports/s for 4 s. 1,001 of 1,001 reached the virtual pad, with sticks and
+  motion matching every time. The translator adds well under a millisecond.
+- Unplugged cleanly every time, including after a killed process: ViGEm removes the pad when its handle closes.
+- One tool bug found on the way: hidapi's `read(64, 0)` means *wait forever*. The live loop now reads non-blocking.
+
+**Not done yet.**
+- A real PS4-only game test.
+- The games check still only advises about Xbox.
+- The page's PS4 view: the Mac agent draws a PS4 pad and does the wording and spacing (owner_ui_notes item 13).
+
+**Limits, said on the page.** A virtual PS4 controller has no adaptive triggers and no HD haptics: classic rumble
+only. Anti-cheat is still the person's own choice (§97).
+
+**§98, over Bluetooth (same day, the owner pressing every button).** `tools/ps4_translator_check.py --live --wait`:
+- **PS4:** 16,987 of 16,987 reports reached the virtual pad (679/s on Bluetooth), every field matched, and the
+  delay stayed under 0.02 ms.
+  - A game saw Cross, Circle, Square, Triangle, L1, R1, L2, R2, L3, R3, the D-pad, a touchpad click and touch.
+  - Create, Options and PS weren't in that run's list, though the owner says they pressed them. Checked:
+    - a step-by-step count (read from the DualSense → in the PS4 report → seen by a game) had all three at every
+      step (Create 822/822/901, Options 638/638/698, PS 488/488/540; the game's count is higher because the
+      virtual pad repeats reports);
+    - a 15 s rerun listed Share, Options and PS (10,199 of 10,199 reports, 0 mismatches).
+    So the translator and the check are both fine. Those first presses most likely fell outside that run's 25 s
+    window.
+- **Xbox:** 16,866 reports (675/s). XInput showed 2,118 of the 2,125 distinct states sent; it's sampled, so it can't
+  catch every one. Nothing was made up.
+  - All 15 Xbox buttons came through, Back, Start and Guide included.
+- `--wait` was added because the first run ended before the owner saw "go": the run now starts at the first press.
+
+**§98, traps (owner: "an entire new mode", so it gets the Xbox traps and more).**
+tests/test_ps4_translator_traps.py runs on fakes only: no driver, no HidHide, no controller.
+- **The report.**
+  - Our bytes are read back through ViGEm's own `DS4_REPORT_EX`, rebuilt field for field from the header with
+    `_pack_ = 1`.
+  - The header's DS4_BUTTONS values match ours.
+  - All 16,384 button combinations, each with a D-pad direction: exactly the pressed bits, nothing else.
+  - A garbage D-pad value means none; every stick and trigger value fits, including out-of-range ones; touch,
+    motion, battery, timestamp and counter extremes never overflow.
+- **The engine.**
+  - A game cycling light-bar colours every millisecond is sent at most RUMBLE_HZ a second, and the last colour wins.
+  - Light and rumble never go out from the driver's thread, and are ignored after stop.
+  - A crashing light handler doesn't block stopping.
+  - Five threads racing feed, light, rumble, pump and neutral never break.
+  - A frozen controller lets go in time with a PS4 neutral report.
+  - Start/stop 100 times leaves nothing plugged in.
+  - **A switch racing the reader thread never sends a report to the wrong kind of pad**: reports now follow the
+    pad's own `kind`, not the engine's.
+- **The driver binding** (fake ViGEmClient):
+  - every failure while plugging in a PS4 pad frees everything;
+  - a PS4 pad takes whole 63-byte reports only (**new guard**: a short one would leave the last report's buttons
+    held) and refuses an Xbox report;
+  - crashing handlers never reach the driver, and the callback hands over rumble, then colour;
+  - the §86 unplug order is kept for PS4 too;
+  - a slow first plug is retried with a new PS4 target;
+  - the Mac still starts with the PS4 parts.
+- **In the app** (fake hub, the real Cloak over a fake HidHide):
+  - the notice is needed first, and it never runs on the simulator;
+  - at start it resumes in PS4 mode, and a disconnect gives a PS4 neutral report;
+  - **50 flips while on leave one pad, one listener, and the person's own light-bar colour;**
+  - an unknown kind in the settings file means Xbox;
+  - HidHide keeps the DualSense hidden across a switch and shows it again after, and never hides our own virtual
+    pad;
+  - closing the app in PS4 mode unplugs, stops rumble, gives the light back and shows the DualSense.
+- **`is_virtual`** over scripted Windows device trees:
+  - true for our pad (as seen on the PC);
+  - false for a DualSense on USB or on Bluetooth, for the tree's top node, for a ROOT bus deeper than we look, and
+    when Windows can't say;
+  - a dropped DualSense with our PS4 pad still plugged in means "looking", not "PS4 controller connected".
+- **Found by the traps and fixed:** if switching to PS4 can't plug its pad in (four virtual slots in use), the
+  translator ends off with plain words. Switching back to Xbox now brings it back on, because the person never
+  turned it off.
+- **The traps bite:** four deliberate breaks (no size guard, virtual pads counted, the light memory bug back, no
+  recovery after a failed switch) were each caught by the matching trap.
+
+**§98, what the app says it is.** The owner asked to re-read the app's description now that it is also a controller
+adapter.
+- Welcome (WELCOME_VERSION 3, so everyone sees it once): on Windows the lead adds "It can also let games that don't
+  know the DualSense use it, as an Xbox or PS4 controller."
+- The notice (NOTICE_VERSION 4, so people agree again):
+  - titled "Controller translator", and its lead covers both modes;
+  - ViGEmBus "makes the virtual Xbox or PS4 controller";
+  - "the translated one" instead of "the Xbox one".
+- FAQ "Using the translator (Xbox or PS4)":
+  - it said "Settings ▸ Xbox translator", out of date since the page move;
+  - it said "switch it off before playing" anti-cheat games, against the owner's "your own choice". Both fixed.
+- Also updated: the README lead, the pyproject description, THIRD_PARTY_NOTICES, and LIMITATIONS (its translator
+  entry still said "no screen yet" and "HidHide not done"). It now has a "can't be a PS3 or PS5" entry.
+- Wording traps:
+  - no user-facing text promises a PS3 or PS5 controller;
+  - the notice covers both modes.
+
+## 99. The translator keeps working after the window closes (owner, 2026-12-14, item 18)
+
+The owner expected "if they play a game and then close the window, the controller still works". Until now closing the
+window unplugged the virtual pad mid-game, and nothing said so. Built on the Mac with fakes; the first real run is the
+owner's Windows test plan (`docs/notes-incoming/translator_background_test_plan.md`).
+
+**Stage A (first commit).** Closing the window while the translator is on asks first (`ask_choice` in `ui/design.py`,
+the same look as `ask()`): *Your game will lose its controller.* with *Close anyway* and *Keep the window open*
+(Cancel, Esc and the dialog's close button all mean "don't close"). Quitting and Windows signing out never ask
+(nobody could answer): they still go through `shutdown_once`.
+
+**Stage B, the design: one long-lived owner of the virtual pad.** A ViGEm pad belongs to the process that plugged it
+in and dies with it, so no protocol can move a pad between two processes without either a gap (unplug, then plug) or
+two pads for a moment (plug, then unplug), and an XInput game bound to slot 0 notices both. So the pad does not move:
+
+- **The background tracker owns the pad whenever the translator is wanted** (Windows, the switch on, notice accepted:
+  `notice.wanted(cfg)`; the kind, Xbox or PS4, from `notice.kind()`), window open or closed. The window only asks
+  (settings.json) and reads the tracker's words (`translator_state.json`). Opening or closing the window changes
+  nothing a game can see: no second pad, no gap.
+- **The tracker keeps reading the DualSense even while the window holds the lease** (Windows opens it shared), but
+  records nothing then: the window records the history (`Tracker.record`), so history is never written twice.
+- **Local mode, the fallback:** if no tracker can be started, or none answers for 10 s, the window plugs the pad in
+  itself (as before) and claims `translator_local.lock`; the tracker keeps its hands off while that lock is held by a
+  live process. Closing then asks: *Keep it running in the background / Close anyway / Keep the window open*.
+- **Hand-over, only from local mode to the tracker** (the one place two pads can exist, for a moment, and HidHide is
+  consistent): the window ensures a tracker, writes `translator_handover.json`, and keeps its own pad. The tracker
+  sees the request, plugs its pad in (it ignores the window's lock while the request is live) and says
+  `running + handover` in its state file; HidHide hiding waits. Only then the window unplugs its pad, undoes its
+  HidHide entries, releases its lock and clears the request, and the tracker, at its next look (≤1 s), hides. If the
+  tracker doesn't answer in 8 s the window keeps its pad, the request is withdrawn, and the window stays open with
+  a plain message. There is no tracker-to-window hand-over: when the window opens, the tracker keeps the pad.
+- **Stopping:** turn the switch off on the PS to Xbox page (the setting goes off; within ~1 s the tracker unplugs,
+  turns the motors off, gives the light bar back and withdraws its state; the window then re-sends its own output).
+  There is no tray or menu in the tracker. *Track in the background* off in Settings stops recording only; the
+  translator-only tracker carries on and the line says so. `control.stop(everything=True)` (uninstall, delete
+  everything) ends both. *Close anyway* switches the translator off (Windows), so the tracker doesn't bring it back.
+- **Start at login:** `control.start_for_translator()` registers the start-at-login entry without switching
+  background tracking on; `tracker.main` starts if `background_tracking or notice.wanted(cfg)`, and exits when
+  neither is wanted. A translator left on comes back after a sign-in only if the notice is accepted (v5) and the
+  setting is on.
+
+**Files** (data folder, `translator/shared.py`, all written whole and swapped in): `translator_state.json` (the
+tracker, ≥1 per second: running, kind, player, error, hidden, pending, hide_error, handover; fresh = < 4 s old by a live
+process with the same start time, so a reused pid doesn't pass), `translator_local.lock` (the window's own pad),
+`translator_handover.json` (the window asking the tracker to take over).
+
+**Rumble and light from the tracker** (`monitor/translate.py`, `DeviceOutput`): the same engine, so the same
+`RUMBLE_HZ` (30) limit, latest value wins, nothing sent when unchanged. Reports are built by the same planner as the
+window's (`protocol/output_report.plan_reports`: the motor-stop report that releases haptics, the light-bar claim once
+per connection), with `include_triggers=False`, so a rumble or colour report never switches off a trigger effect the
+window is playing. Bluetooth care, the same numbers as `tools/_bt_common.py`: no write when the controller has been
+silent 0.35 s, none for 2 s after a write took ≥ 0.5 s, and a "motors off" that couldn't go out is kept and sent when
+it can (and forced at shutdown). The tracker's read waits at most 15 ms while translating, so a controller gone quiet
+is let go of (neutral pad) within STALE_S and rumble is pumped on time.
+
+**HidHide.** The tracker hides and shows with the same `Cloak` (journalled, the owner's entries only). While it is
+translating it never "recovers" (its own journal is alive); a crash is undone at the next start of the tracker (first
+tick, even with the window open), of the window, or by the uninstaller. The tracker and the window run the same
+executable, so HidHide's allowed list covers both (the window still sees the DualSense): to be confirmed on Windows.
+
+**Traps → tests** (`tests/test_translator_background.py`, `…_background_ui.py`, `test_translator_close.py`): when it
+runs (accepted + on + Windows; an old notice doesn't count); kind and kind swap with never two pads; no driver:
+one log line, retry every 10 s; every report reaches the pad and nothing is recorded by the tracker; the window
+opening and closing around a translating tracker (same pad, `most == 1`); the DualSense dropping (neutral pad,
+reconnect carries on with the same pad, the game's colour comes back but never its old rumble); quiet controller →
+neutral; rumble flood ≤ RUMBLE_HZ + 3 per second; Bluetooth silent/slow-write/broken-write; stop and shutdown
+forced; HidHide on/off, crash recovery, hand-over ordering; state-file freshness, dead process, reused pid; a stale
+lock doesn't block; a Mac tracker is unchanged (no file, no engine); sign-in start only when accepted and on;
+`control.stop` with and without the translator; window modes (asks, hands over, times out, falls back after 10 s).
+
+**Cost.** Translator work per report on the Mac with a fake pad: ~10 µs (parse + build + pad update + pump) =
+0.25 % of a core at 250 Hz, bound in a test at 5 %. A resting controller costs the driver nothing (one update, not
+one per report). On Windows the driver calls add to that: the owner measures it with
+`tools/background_bench.py --tracker` (test plan step 9).
+
+**Words changed** (`NOTICE_VERSION` 4→5, so everyone reads it again): the notice's fourth point is now *After you close the
+window* (it keeps working until you turn it off; a background helper holds the pad; nothing is sent anywhere), replacing
+"Stays on this computer … runs only while DualHealth is open" (a fifth point no longer fits the 900×600 notice); the PS to Xbox page sub-lines
+(`XBOX_SUB`, `PS4_SUB`) and the FAQ entry say it keeps working after the window closes, until you turn it off; README
+and `docs/LIMITATIONS.md` say the same; the close dialog says what happens to the controller at the moment it matters.
+The new strings are not in the catalogs yet (one translation pass later): `tests/test_i18n_catalogs.py` fails until then.
+
+**Only Windows can answer:** that ViGEm removes a pad when its process is killed; the same-exe whitelist for
+HidHide; a real game or the check tool seeing the pad across window open/close; Bluetooth rumble under load from the
+tracker; start-at-login with only the translator on; the tracker's real CPU while a game runs.
+
+
+## 100. The Compatibility page (owner, 2026-12-14, items 9, 9b, 12, 13, 15)
+
+**Name.** "PS to Xbox" became **Compatibility** (the translator has a PS4 mode now, so the old name said too little). The
+name is the page's menu entry and title (`main_window.XBOX = mark("Compatibility")`), and the notice, FAQ, game support
+hint, README and `docs/LIMITATIONS.md` send people to "the Compatibility page". The file stays `ui/pages/xbox.py`; the
+internal ids (`XBOX`, `XboxPage`, the settings keys) did not change.
+
+**Layout** (fits 1280 × 820 without scrolling in both modes; `tests/test_xbox_page.py`, the fit audit's `xbox_states`):
+left column TRANSLATOR (switch, Games see: Xbox / PS4), OPTIONAL (hide the DualSense, HidHide), WILL MY GAME NEED IT?;
+right column WHAT GAMES SEE (the pad, then its count) and GOOD TO KNOW (Steam, Epic / EA app / other launchers, anti-cheat
+as one block, each with a bold lead-in). The page is wider than Settings (1120 px, not 1040) because it has more to
+say. The "two controllers" and "after you close the window" facts live where they belong now (the HidHide rows and the
+switch's own line) instead of repeating as rows.
+- The pad drawing has `PAD_AIR` = 26 px under it, as on the test pages.
+- **PS4 pad** (`ui/widgets/ps4_pad.py`): drawn from `ds4.from_state` read back with `ds4.unpack`, so it is the 63 bytes a
+  game gets. 21 inputs: 4 face buttons, L1 R1, L2 R2 (filled by depth), the d-pad's four directions, both sticks (cap follows),
+  L3 R3, Share (the DualSense's Create), Options, PS, a touchpad click, and a finger on the touchpad (a dot where it is).
+  Shares its pens and captions with the Xbox pad (`xbox_pad.PadBase`). Both pads are physical: always left to right.
+- **The 2–4 px sideways shift** was the page scroll bar appearing in one mode and not the other (the content is
+  centred, so a bar shifts it by half its width). Both modes now take the same room (one pad slot, reserved lines),
+  and the page no longer scrolls at 1280 × 820 in either; a test pins the page's and the drawing's position in both.
+- **HidHide** is looked for again whenever the window comes back to the front (`QApplication.applicationStateChanged`,
+  and the window's own activation), not only when the page is shown: a person installs it from the maker's page in the
+  browser and returns, and the switch is there. The page says: "Once HidHide is installed, DualHealth finds it by itself.
+  The first time, you may need to replug the controller or restart." (`HIDE_JOINS`; `HIDE_REPLUG` still covers it live.)
+- Not changed: hiding stays opt-in and asks first, the disabled switch plus "Get HidHide", `NOTICE_VERSION` 5.
+
+**"DualHealth only reads your controller"** (item 12; no switch): a point on the welcome sheet ("Plays well with your
+other tools"; `WELCOME_VERSION` 4) and a line under Settings ▸ Track in the background. On Windows both begin "Unless
+you turn on Compatibility, …" because the translator is the one thing that writes to a (virtual) controller, and only
+when the person turns it on. Still true: the tracker opens the controller shared and only reads; the open app writes
+during a test or calibration the person starts. The welcome sheet closes its gaps a little on a window under 620 px so
+the fourth point fits 900 × 600; the Settings tracker status line takes no room while it is empty.
+
+**History** (item 15) fits 1280 × 820 whole on the Mac too (it was 6 px over with the pinned Export header and the
+conclusion line): tighter head spacing and row padding. `test_history_fits_without_scrolling_at_1280` asserts 0 on every system.
+
+**Translations.** 77 new strings in all 11 languages (1634/1634 each); stale entries (the old page's words, the old cue
+lines) were removed; the glossaries have the new terms (Compatibility, light bar, translator, light cues, Share).
+**Fit audit** (`tools/i18n_audit.py`): 12 languages × 1280 × 820 and 900 × 600, plus History with data; new views: the
+Compatibility page's states (with its scroll range), the close-window question (both variants), and the cue menus.
+
+## 101. DualHealth Lite (owner, 2026-12-15): the same app without the 3D controller
+
+"For people who just want our features and not the aesthetics. Since we remove the 3D aspect, Lite doesn't need the
+Overview at all." One codebase, two build flavours; for Mac and Windows. The full story is `docs/RELEASE_LITE.md`.
+
+- **One switch:** `dualsense_health/edition.py` (`lite()`): a frozen build reads the `edition.txt` its spec wrote, from source
+  `DSH_EDITION=lite`. Nothing else decides.
+- **Pages:** no Overview; Lite opens on **Sticks** and gets a **Checkup** page (the Overview's chips, Checkup and Internals
+  only, without the hero; the same `DashboardPage`, `make_hero()` gives it `ui/lite_hero.py`'s stand-in, which also keeps the
+  "remembered light-bar colour comes back on connect" behaviour that lived in the hero). Ctrl+1.., L1/R1, the page menu,
+  Help's questions and the smoke test follow `main_window.PAGES`.
+- **Lights:** the light-bar row was already on Sound & light; **Lights ▸ Player lights / Mute light** are new there (both
+  editions); `PLAYER_PATTERNS` moved to `lights/palette.py`.
+- **No web engine:** Lite never imports `ui/widgets/hero3d.py`, `ui/view3d/widget.py` or QtWebEngine
+  (`tests/test_lite_ui.py` imports the whole app with them unimportable and runs the pages and the intro).
+- **Builds:** the Mac spec and `build.sh --lite`, the Windows spec / `.iss` (`/DLite=1`) / `build.ps1 -Lite`, CI on a tag
+  (both flavours on one release). The Mac spec is now tracked: `*.spec` in `.gitignore` had hidden it, so
+  `packaging/macos/DualHealth.spec` was never committed on mac-packaging.
+- **Side by side:** shared data folder, tracker, login entry and window lock; `autostart.repair` leaves an entry that points
+  at the other edition's program; see RELEASE_LITE.md for what the uninstallers do.
+- **Measured (Mac):** `.app` 384 → 105 MB, `.dmg` 115 → 32 MB, running memory 943 → 221 MB.
+
+## 102. DualHealth Lite on Windows: built, self-tested, measured (Windows PC, 2026-12-15)
+
+The Mac agent wrote the Windows Lite build (§101, docs/RELEASE_LITE.md) without a Windows machine. On the owner's PC
+(Windows 10 Pro 19045), as the normal user:
+
+- **Builds:**
+  - `tools\windows\build.ps1 -Lite` and the full build both succeed, with no changes to the build files;
+  - **Lite: 164 MB folder; full: 625 MB.**
+- **Contents:**
+  - Lite has no QtWebEngine, no `ui\assets\model` and no `ui\view3d\web`;
+  - it keeps the licences, ViGEmClient.dll and libopus-0.dll;
+  - `edition.txt` says `lite`.
+  - The biggest parts left are PySide6 (94 MB), numpy.libs (21 MB) and SDL2 (9 MB).
+- **Self-tests** (`--smoke-test`, a scratch DSH_DATA_DIR):
+  - Lite: `"ok": true`, edition lite, no Overview, no web engine, starts on Sticks;
+  - the full app: `"ok": true`, 3D working, starts on the Overview;
+  - both switch to German and back, and quit with code 0.
+- **Memory** (simulator, window open, 25 s, private memory of every process the app started):
+  - **Lite 92 MB in one process; full 581 MB in two.**
+  - The Mac's Lite is 221 MB; Windows counts private memory (USS), so the two figures aren't directly comparable.
+- **A bug found and fixed:** `launch.program_edition` looked for "dualhealth lite" with a space.
+  - The Windows exe is `DualHealthLite.exe`. Run from `dist\DualHealthLite`, or copied anywhere outside the
+    installer's "DualHealth Lite" folder, Lite was taken for the full app, so it read its own login entry as the
+    other edition's and left it stale.
+  - Spaces no longer count. Trap: `test_the_windows_lite_exe_is_lite_wherever_it_runs_from`, which fails without
+    the fix.
+- **Not done here (Inno Setup isn't installed on this PC, and installing it changes the system):**
+  - building both installers (CI does it on a tag);
+  - RELEASE_LITE.md's Windows checks 4, 5, 7 and 8: both installed side by side, one shared tracker and login entry,
+    uninstalling one, SmartScreen.
+  - They need both installers on this PC, so they're done with the owner after the first CI build.
+- **Lint:** the Mac agent's tools break the 120-character limit, with a few unused imports and variables
+  (`uv run ruff check tools`: about 40 findings, all in tools, none in src or tests). That cleanup is the Mac agent's.
+
+
+## 103. Windows check of the Mac's overnight work (items 1–18, Lite): what broke on Windows and the fixes (2026-12-15)
+
+The Mac agent built items 1–18 and Lite without a Windows PC. On the owner's PC, the full suite had 97 failures and
+one group hung for over an hour. What they were:
+
+- **A real Windows bug: settings saves failed, and a busy read could lose the settings.**
+  - Since §99 the tracker reads settings.json every second. On Windows a file another process has open can't be
+    replaced, and one being replaced can't be opened.
+  - Measured with one thread saving and one reading: **1,748 of 2,466 saves failed** ("Access is denied").
+  - Worse, a busy read was taken for a missing file. It fell back to the backup copy, or to the defaults, which the
+    next save could write back over the person's settings.
+  - Fix: `storage/jsonfile.busy_retry`. On Windows a PermissionError is retried for up to about a second, then
+    raised (a read-only folder still fails). Same stress test after the fix: 0 failures.
+  - Tests: `tests/test_jsonfile_busy.py` (an open handle, the stress loop, a busy read, a real permission error).
+- **The same weakness in the translator's hand-over files** (`translator/shared.py`):
+  - A busy `translator_state.json` read as "no tracker", so the window could plug in a second virtual pad, the thing
+    §99 exists to prevent.
+  - The tracker's every-second publish failed while the window had the file open.
+  - Both now use `busy_retry`. `monitor/lease.py`'s lock is written in place, never swapped, so it's fine.
+- **Tests started real background trackers.** Switching the translator on in a test made the app launch a real
+  `python -m dualsense_health.monitor`.
+  - A full run left **40** of them running. Each used a scratch data folder, but opened the real controller.
+  - No virtual pad was left behind, the real login entry was never touched (tests use a scratch Run key, §70), and
+    the owner's own tracker was never touched.
+  - Fix: `tests/conftest.py` stands in for `control.subprocess`, so the app's own launch raises. The app already
+    treats that as "no tracker", and the window keeps the translator. That cleared 20 translator / HidHide / PS4
+    failures, which were really the stray tracker's doing.
+- **Tests that hadn't followed the new code** (fine on the Mac only because they skip or take Mac paths there):
+  - **The close dialog:** answered "choice 0", which on Windows is "Keep it running in the background". It now
+    answers with the button's words.
+  - **The wipe:** the stand-in for `control.stop` didn't take `everything=True`.
+  - **Fake trackers and hub:** a bare `Tracker` needs its `translation` part, and the fake hub needs `connected`.
+  - **The view controls:** they now walk bar, light, tilt, pill.
+  - **Pretend-Mac bundle tests** (POSIX paths, `os.getuid`) skip off the Mac.
+  - **Viewer files** are read as UTF-8 (Windows read them as cp1252).
+- **Left for the Mac agent:**
+  - **Translations:** the 10 new Lite strings are missing in the 11 languages, so `test_i18n_catalogs` fails (55
+    cases).
+  - **The Mac build file:** `packaging/macos/DualHealth.spec` was added on both mac-overview-3d (the early "hook"
+    version) and mac-lite (the finished one). windows-phase keeps the mac-lite version.
+- **The owner's start-at-login entry** was rewritten to point at a temporary copy the PC agent opened the app from
+  (`autostart.repair`: the app follows itself). It isn't changed back without the owner's yes. It corrects itself
+  the next time the owner opens DualHealth from their usual folder.
+- **The full suite on Windows after the fixes** (6 groups):
+  - 1,855 passed, 67 failed, 17 skipped, and no test trackers were left running.
+  - `test_history_header` (8) and `test_traps::test_health_note_has_its_own_row` failed only because the PC was
+    busy. They all pass when run on their own.
+  - `test_i18n_catalogs` (44): the Lite strings, which the Mac agent translates.
+  - `test_i18n_fit` (14): translated text is cut off with Windows fonts (the welcome sheet at 900 × 600, Arabic
+    Settings, Bengali pills and Help rows). The older code fails the same way, so it isn't new. The detail for
+    the Mac agent is in item 7 of `docs/notes-incoming/owner_ui_notes_2026-12-15_windows.md`.
+- **After the Mac's 05:09 push** (guide, Turn off controller, pop-ups; merged, 6 groups):
+  - `test_i18n_catalogs` passes now.
+  - **One crash that only happens in a long run:** `test_translator_background_ui::test_keep_running_that_times_out…`
+    crashes with an access violation inside `QApplication.processEvents()` (called from
+    `TranslatorController._pump_events`). It happens only after `test_audio_lights`, `test_recorder`,
+    `test_turn_off`, `test_guide`, `test_issues`, `test_explore_flows_sticks` and `test_game_translator_advice` have run
+    in the same process, every time. With the file on its own, or with any one of those files before it, it passes.
+    It's probably a Qt object an earlier test left behind getting an event. It isn't proven to be test-only: the real
+    app runs this loop while the close question is open.
+  - **One flaky test:** `test_turn_off::test_hub_a_failed_turn_off…` once saw no answer within its 2 s, after the audio
+    and recorder tests. It passes alone and in pairs.
+- **Looked at 2026-12-15 (Mac, fit round 2):**
+  - The translator crash does not happen on the Mac: the same 8 files in the same order (258 tests) pass. It is
+    Windows-only and not reproduced, so the cause is not proven. The wait in `keep_running_after_close` only pumps events
+    so the window stays alive while it listens; in the test nothing waits for an event, so the test now stubs
+    `_pump_events` (it stays real in the app, where it is needed). If the crash ever shows in the app, the next step
+    is `QApplication.sendPostedEvents` + `gc.collect()` before the pump, to find which earlier test leaves an object.
+  - The flaky `test_turn_off::test_hub_a_failed_turn_off…` waited 2 s for a worker thread. `wait_for` now waits up to
+    10 s (it returns as soon as the answer is there), so a loaded machine no longer fails it.
+
+
+## 104. Final release review: words and information (2026-12-15, version 0.1.0)
+A read of every English string (tr / mark calls), the Help, guide, welcome and About text, the README and the user-facing
+docs against the code. No feature was added.
+- **Positioning:** DualHealth is all-in-one: a health checker (every part tested, History over time), a calibrator (stick
+  centre and range) and, on Windows, Compatibility (PS5 to Xbox or PS4, HidHide). Said in the README, the welcome, About and
+  a first Help answer ("What is DualHealth?"). The Mac says honestly that Compatibility is Windows only. Triggers are
+  tested (range, both motors, effects), not calibrated: the app has no trigger calibration, so no text claims one.
+- **Stale names fixed:** "Check internals" is the button "Internals only" (and a known issue's source is "the internal
+  check"); "Does this computer see it?" is "Check this computer"; "DualSense Health" is "DualHealth"; "lightbar" is "light
+  bar"; "we/us/ours" is "DualHealth"; "pad" is "controller"; "the owner's PC" no longer reaches users; "→" in menu paths is
+  "▸". Internals only is 5 seconds everywhere. PS4/PS3 are "not supported yet", the Edge "recognised but not tested".
+- **Help's USB/Bluetooth table:** the Windows columns were still "to be measured"; they now hold what §78 (USB) and §81
+  (Bluetooth) measured. "Windows is tested next" is gone.
+- **Mac welcome:** no longer mentions the Windows-only translator.
+- **README / PRIVACY:** "no network code" was not true of the optional High-detail textures download (one file from GitHub,
+  once, only if switched on); both now say so. The asset itself is not published yet (HD_TEXTURES.md): until it is, the
+  switch answers "The sharper textures aren't published yet".
+- **Privacy:** no local machine paths in tracked files (media folder placeholders in docs, `~/dualhealth-media` as the
+  tools' default output folder).
+- All edits are in the 11 catalogs; `tests/test_i18n_catalogs.py` and the fit audit (3 shards) pass.

@@ -5,7 +5,7 @@ spin-set camera of tools/model3d/compare_ref.py (lean 16.44 deg, 14.947 px/mm, p
         --python-exit-code 1 -P tools/model3d/blender/compare_spin.py -- [--glb PATH] [--frames 1001 1010 1019]
 
 Reads reference/photos/online/sony_spinset/frame_<n>.jpg at run time (never copied, never a texture) and writes ONLY
-to <local media folder>/dualsense3d/blender/: compare_spin_<n>.png per frame + compare_spinset.png (rows: reference |
+to ~/dualhealth-media/dualsense3d/blender/: compare_spin_<n>.png per frame + compare_spinset.png (rows: reference |
 model | 50 % overlay). Memory guard as render_sheet.py.
 """
 

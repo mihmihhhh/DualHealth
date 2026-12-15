@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 import random
 import sys
+import types
 
 import pytest
 
@@ -30,7 +31,7 @@ def test_steam_library_game_xinput_only_points_to_steam_input(tmp_path):
     root = lay(tmp_path / "steamapps" / "common" / "Some Game", {
         "x64/Game.exe": build_pe(XI), "x64/steam_api64.dll": build_pe(K32, dll=True)})
     rep = gs.scan(root)
-    assert rep.verdict == "xinput" and "Steam Input is the easy route" in rep.tip
+    assert rep.verdict == "xinput" and "Steam Input (on by default)" in rep.tip
 
 
 def test_steam_game_found_by_appid_file_alone(tmp_path):
@@ -116,6 +117,8 @@ def test_every_open_goes_through_share_with_games(monkeypatch):
     monkeypatch.setattr(tracker.Tracker, "_identify", staticmethod(lambda d, info: "cid"))
     t = tracker.Tracker.__new__(tracker.Tracker)
     t.dev = None
+    t.holdoff = tracker.turnoff.Holdoff()  # __init__ is skipped; _open asks it first (Turn off controller)
+    t.translation = types.SimpleNamespace(attach=lambda _d, _transport: None)  # then the translator gets the pad
     t._open()
     assert calls == ["app", "tracker"]
 

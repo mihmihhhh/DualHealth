@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter
+from PySide6.QtCore import QPoint, QPointF, QSize, Qt, Signal
+from PySide6.QtGui import QActionGroup, QColor, QFont, QPainter
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import theme
-from ..design import Pill, fade_in, glow
+from ..design import Pill, fade_in, glassify, glow
 
 _EMOJI = re.compile(r"^[\s✅⚠️❌ℹ️️]+")
 
@@ -74,6 +74,7 @@ def prose_html(text: str, line: int = PROSE_LINE, gap_px: int = 10) -> str:
     Escapes &, <, > so any text is safe."""
     import html
 
+    line = round(line * theme.line_scale())  # CJK/Arabic fallback fonts have a taller line box (ui/theme.py)
     paras = [html.escape(p.strip()).replace("\n", "<br>") for p in text.split("\n\n") if p.strip()]
     return "".join(f'<p style="line-height:{line}%; margin:0 0 {gap_px}px 0;">{p}</p>' for p in paras)
 
@@ -120,7 +121,8 @@ def status_slot(status: QLabel, idle_text: str = "") -> tuple[QWidget, QLabel]:
     lay.setContentsMargins(0, 0, 0, 0)
     idle = label(idle_text, "muted")
     idle.setWordWrap(False)
-    idle.setVisible(bool(idle_text) and not status.text())
+    if not idle_text or status.text():  # hide only: on Windows a shown, unplaced label flashes up as its own window
+        idle.hide()
     status.setMinimumHeight(0)
     lay.addWidget(idle)
     lay.addWidget(status)
@@ -143,17 +145,130 @@ def flat_menu(menu: QMenu) -> QMenu:
     menu.setWindowFlags(menu.windowFlags() | Qt.WindowType.FramelessWindowHint
                         | Qt.WindowType.NoDropShadowWindowHint)
     menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    # the same frosted glass as the page menu (owner, 2026-12-13: not a dark blue tint): the list's own fill goes, the
+    # glass is painted under its items
+    menu.setStyleSheet("QMenu { background: transparent; border: none; }")
+    glassify(menu)
     return menu
 
 
-def flat_combo(combo):
-    """Same flat, rounded popup for drop-downs."""
-    popup = combo.view().window()
-    popup.setWindowFlags(popup.windowFlags() | Qt.WindowType.FramelessWindowHint
-                         | Qt.WindowType.NoDropShadowWindowHint)
-    popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-    combo.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-    return combo
+class ChoicePill(Pill):
+    """A one-of-N choice that looks and behaves like every other menu in the app: a pill showing the current choice
+    and a chevron, opening a flat, glassified QMenu of exclusive checkable items. It replaces QComboBox, whose private
+    popup window (frameless + translucent) painted wrongly over the main window on Windows. The small combo-compatible
+    API (currentIndex, currentData, addItem, ...) keeps callers and tests simple. Width is fixed to the longest item,
+    so the pill never jumps when the choice changes."""
+
+    currentIndexChanged = Signal(int)  # noqa: N815
+    currentTextChanged = Signal(str)  # noqa: N815
+
+    def __init__(self, parent: QWidget | None = None, kind: str = "secondary") -> None:
+        super().__init__("", parent)
+        self.setObjectName(kind)
+        self._items: list[tuple[str, object]] = []
+        self._index = -1
+        self._menu = QMenu(self)
+        flat_menu(self._menu)
+        self._menu.setFont(theme.ui_font(13))
+        self._group = QActionGroup(self._menu)
+        self._group.setExclusive(True)
+        self._min_w = 0
+        self.clicked.connect(self._open)
+
+    # --- combo-compatible API -------------------------------------------------------------------------------
+    def count(self) -> int:
+        return len(self._items)
+
+    def addItem(self, text: str, data: object = None) -> None:  # noqa: N802
+        i = len(self._items)
+        self._items.append((text, data))
+        act = self._menu.addAction(text)
+        act.setCheckable(True)
+        self._group.addAction(act)
+        act.triggered.connect(lambda _c=False, n=i: self.setCurrentIndex(n))
+        if self._index < 0:
+            self.setCurrentIndex(0)
+        else:
+            self._refresh()
+
+    def clear(self) -> None:
+        for act in list(self._group.actions()):
+            self._group.removeAction(act)
+            self._menu.removeAction(act)
+        self._items.clear()
+        self._index = -1
+        self._refresh()
+
+    def itemText(self, i: int) -> str:  # noqa: N802
+        return self._items[i][0]
+
+    def itemData(self, i: int) -> object:  # noqa: N802
+        return self._items[i][1]
+
+    def currentIndex(self) -> int:  # noqa: N802
+        return self._index
+
+    def currentText(self) -> str:  # noqa: N802
+        return self._items[self._index][0] if self._index >= 0 else ""
+
+    def currentData(self) -> object:  # noqa: N802
+        return self._items[self._index][1] if self._index >= 0 else None
+
+    def findData(self, data: object) -> int:  # noqa: N802
+        return next((i for i, (_t, d) in enumerate(self._items) if d == data), -1)
+
+    def findText(self, text: str) -> int:  # noqa: N802
+        return next((i for i, (t, _d) in enumerate(self._items) if t == text), -1)
+
+    def setCurrentText(self, text: str) -> None:  # noqa: N802
+        i = self.findText(text)
+        if i >= 0:
+            self.setCurrentIndex(i)
+
+    def setCurrentIndex(self, i: int) -> None:  # noqa: N802
+        if not -1 <= i < len(self._items) or i == self._index:
+            return
+        self._index = i
+        self._refresh()
+        if not self.signalsBlocked():
+            self.currentIndexChanged.emit(i)
+            self.currentTextChanged.emit(self.currentText())
+
+    # --- look + behaviour -----------------------------------------------------------------------------------
+    def _shown(self, text: str) -> str:
+        return f"{text}  \u2304"  # the closed-menu chevron (⌃ opens upward in menu_pill; this one opens downward)
+
+    def _refresh(self) -> None:
+        acts = self._group.actions()
+        for n, act in enumerate(acts):
+            act.setChecked(n == self._index)
+        self.setText(self._shown(self.currentText()))
+        self.ensurePolished()  # measure with the style sheet's font, not the one it had before it was shown
+        fm = self.fontMetrics()
+        self._min_w = max((fm.horizontalAdvance(self._shown(t)) for t, _d in self._items), default=0) + 48
+        self.updateGeometry()
+        self.update()
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(max(self._min_w, 96), 40)
+
+    def _open(self) -> None:
+        if not self._items:
+            return
+        menu = self._menu
+        size = menu.sizeHint()
+        below = self.mapToGlobal(QPoint(0, self.height() + 6))
+        above = self.mapToGlobal(QPoint(0, -size.height() - 6))
+        screen = self.screen().availableGeometry() if self.screen() else None
+        pos = below
+        if screen is not None:
+            if below.y() + size.height() > screen.bottom() and above.y() >= screen.top():
+                pos = above
+            x = min(max(pos.x(), screen.left() + 4), screen.right() - size.width() - 4)
+            y = min(max(pos.y(), screen.top() + 4), screen.bottom() - size.height() - 4)
+            pos = QPoint(x, y)
+        acts = self._group.actions()
+        menu.popup(pos, acts[self._index] if 0 <= self._index < len(acts) else None)
 
 
 def menu_pill(text: str, items: list[tuple[str, object]], kind: str = "secondary") -> Pill:

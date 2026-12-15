@@ -9,26 +9,33 @@ from __future__ import annotations
 from PySide6.QtCore import (
     Property,
     QEasingCurve,
+    QEvent,
+    QObject,
     QPoint,
     QPointF,
     QPropertyAnimation,
+    QRect,
     QRectF,
     QSize,
     Qt,
     QVariantAnimation,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import (
     QGraphicsOpacityEffect,
     QLabel,
+    QLayout,
+    QLayoutItem,
     QMessageBox,
     QPushButton,
     QSizePolicy,
     QStackedWidget,
     QWidget,
+    QWidgetItem,
 )
 
+from ..i18n import mark, tr
 from . import theme
 
 # Gentle in, gentle out: OutCubic snapped to 70 % in the first third and crawled the rest, which read as a jolt plus
@@ -139,6 +146,106 @@ def glass(p: QPainter, rect: QRectF, strength: float = 1.0) -> None:
     p.drawRoundedRect(rect, radius, radius)
 
 
+# ---------------------------------------------------------------------------------------------- frosted glass
+# One look for every list that opens over the page (the page menu, the Fix / Audio / Lights / Feel menus, drop-downs):
+# the window behind the list, grabbed once as it opens and blurred (a still picture is enough for a list that is open
+# for a moment, and costs nothing per frame), a veil so the words always read, a faint sheen, a fine edge. No colour
+# tint: the veil is the stage's own black / white.
+def frosted(window: QWidget, rect: QRect, margin: int = 24) -> tuple[QRect, QImage] | None:
+    """The part of `window` (its coordinates) under `rect`, blurred by shrinking it a lot and scaling it back up
+    smoothly (no blur filter). Returns (where it was taken, the image). Includes the 3D view: it is a widget of the
+    window, so a grab sees it."""
+    area = rect.adjusted(-margin, -margin, margin, margin).intersected(QRect(0, 0, window.width(), window.height()))
+    if area.isEmpty():
+        return None
+    img = window.grab(area).toImage()
+    small = img.scaled(QSize(max(1, img.width() // 14), max(1, img.height() // 14)),
+                       Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    for _ in range(2):  # twice through a tiny size: a soft, even blur
+        small = small.scaled(QSize(max(1, small.width() // 2), max(1, small.height() // 2)),
+                             Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    blurred = small.scaled(img.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    blurred.setDevicePixelRatio(img.devicePixelRatio())
+    return area, blurred
+
+
+def paint_glass_sheet(p: QPainter, shape: QPainterPath, frost: tuple[QRect, QImage] | None,
+                      origin: QPoint | None = None) -> None:
+    """The glass: `frost` (taken by frosted(); `origin` = where the painter's (0, 0) is in the window's coordinates),
+    the veil, the sheen and the edge, inside `shape`."""
+    dark = theme.MODE == "dark"
+    if frost is not None:
+        at, img = frost
+        p.save()
+        p.setClipPath(shape)
+        p.drawImage(at.topLeft() - (origin or QPoint(0, 0)), img)
+        p.restore()
+    veil = QColor(theme.BG)
+    veil.setAlphaF(0.55 if dark else 0.62)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(veil)
+    p.drawPath(shape)
+    p.setBrush(QColor(255, 255, 255, 14) if dark else QColor(255, 255, 255, 60))
+    p.drawPath(shape)
+    edge = QColor(theme.TEXT)
+    edge.setAlphaF(0.16 if dark else 0.14)
+    p.setPen(QPen(edge, 1.0))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(shape)
+
+
+class _GlassFilter(QObject):
+    """Paints the glass under a popup's own content (a QMenu's items, a combo box's list), which are transparent. Takes
+    the frost the moment the popup is shown (its place is known then), from the window it belongs to."""
+
+    popup: QWidget | None = None  # class defaults: an event can reach the filter while it is still being built
+    source: QWidget | None = None
+    radius = 16.0
+    frost: tuple[QRect, QImage] | None = None
+
+    def __init__(self, popup: QWidget, source: QWidget | None, radius: float) -> None:
+        super().__init__(popup)
+        self.popup, self.source, self.radius = popup, source, radius
+
+    def _window(self) -> QWidget | None:
+        if self.popup is None:
+            return None
+        w = self.source or self.popup.parentWidget()
+        while w is not None and (w.windowFlags() & Qt.WindowType.Popup) == Qt.WindowType.Popup:
+            w = w.parentWidget()  # a sub-menu belongs to the window its menu does
+        return w.window() if w is not None else None
+
+    def eventFilter(self, obj, ev) -> bool:  # noqa: N802
+        if self.popup is None or obj is not self.popup:
+            return False
+        t = ev.type()
+        if t == QEvent.Type.Show:
+            win = self._window()
+            self.frost = None
+            if win is not None:
+                top_left = win.mapFromGlobal(self.popup.mapToGlobal(QPoint(0, 0)))
+                self.frost = frosted(win, QRect(top_left, self.popup.size()), 0)
+        elif t == QEvent.Type.Paint:
+            p = QPainter(self.popup)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            shape = QPainterPath()
+            shape.addRoundedRect(QRectF(self.popup.rect()).adjusted(0.5, 0.5, -0.5, -0.5), self.radius, self.radius)
+            win = self._window()
+            origin = win.mapFromGlobal(self.popup.mapToGlobal(QPoint(0, 0))) if win is not None else QPoint(0, 0)
+            paint_glass_sheet(p, shape, self.frost, origin)
+            p.end()
+        return False
+
+
+def glassify(popup: QWidget, source: QWidget | None = None, radius: float = 16) -> QWidget:
+    """Make a popup (QMenu, a combo box's list container) the app's frosted glass. The popup needs a translucent
+    background (flat_menu / flat_combo set it) and transparent own fill (set here)."""
+    popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    popup.setAutoFillBackground(False)
+    popup.installEventFilter(_GlassFilter(popup, source, radius))
+    return popup
+
+
 def contact_shadow(p: QPainter, centre: QPointF, width: float, height: float, strength: float = 1.0) -> None:
     """Kept for older widgets; in the black stage a 'shadow' is a faint floor line of light."""
     c = QColor(theme.HAIRLINE)
@@ -149,6 +256,136 @@ def contact_shadow(p: QPainter, centre: QPointF, width: float, height: float, st
 
 
 # ---------------------------------------------------------------------------------------------- pill
+# Hebrew up to the punctuation block: Arabic, Devanagari, Bengali, Thai (Latin and Cyrillic sit below it)
+_COMPLEX_SCRIPT = (0x0590, 0x2000)
+
+
+class FlowLayout(QLayout):
+    """Widgets side by side, wrapping onto the next line when the row is too narrow: a row of buttons that cannot
+    overflow whatever their labels need (Bengali's Check this computer + Check a game… are wider than the column).
+    right_last: when everything fits on one line the last widget sits at the far end (Export beside the chips)."""
+
+    def __init__(self, parent: QWidget | None = None, spacing: int = 8, right_last: bool = False) -> None:
+        super().__init__(parent)
+        self._items: list[QLayoutItem] = []
+        self._gap = spacing
+        self._right_last = right_last
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item: QLayoutItem) -> None:  # noqa: N802
+        self._items.append(item)
+        self.invalidate()
+
+    def insertWidget(self, index: int, w: QWidget) -> None:  # noqa: N802
+        self.addChildWidget(w)
+        self._items.insert(index, QWidgetItem(w))
+        self.invalidate()
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, i: int) -> QLayoutItem | None:  # noqa: N802
+        return self._items[i] if 0 <= i < len(self._items) else None
+
+    def takeAt(self, i: int) -> QLayoutItem | None:  # noqa: N802
+        if 0 <= i < len(self._items):
+            item = self._items.pop(i)
+            self.invalidate()
+            return item
+        return None
+
+    def expandingDirections(self) -> Qt.Orientation:  # noqa: N802
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        return True
+
+    def heightForWidth(self, w: int) -> int:  # noqa: N802
+        return self._place(QRect(0, 0, w, 0), apply=False)
+
+    def minimumHeightForWidth(self, w: int) -> int:  # noqa: N802
+        return self.heightForWidth(w)
+
+    def setGeometry(self, rect: QRect) -> None:  # noqa: N802
+        super().setGeometry(rect)
+        self._place(rect, apply=True)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return self.minimumSize()
+
+    def minimumSize(self) -> QSize:  # noqa: N802
+        w = h = 0
+        for it in self._items:
+            if not it.isEmpty():
+                m = it.minimumSize()
+                w, h = max(w, m.width()), max(h, m.height())
+        mg = self.contentsMargins()
+        return QSize(w + mg.left() + mg.right(), h + mg.top() + mg.bottom())
+
+    def _place(self, rect: QRect, apply: bool) -> int:
+        mg = self.contentsMargins()
+        box = rect.adjusted(mg.left(), mg.top(), -mg.right(), -mg.bottom())
+        items = [it for it in self._items if not it.isEmpty()]
+        lines: list[list[QLayoutItem]] = [[]]
+        x = 0
+        for it in items:
+            w = it.sizeHint().width()
+            if lines[-1] and x + w > box.width():
+                lines.append([])
+                x = 0
+            lines[-1].append(it)
+            x += w + self._gap
+        rtl = self.parentWidget() is not None and self.parentWidget().isRightToLeft()
+        y = box.y()
+        for n, line in enumerate(lines):
+            lh = max((it.sizeHint().height() for it in line), default=0)
+            widths = [it.sizeHint().width() for it in line]
+            x = 0
+            for k, it in enumerate(line):
+                w = widths[k]
+                if apply:
+                    px = x
+                    if self._right_last and len(lines) == 1 and k == len(line) - 1 and k > 0:
+                        px = max(x, box.width() - w)  # the last one at the far end of a single line
+                    px = box.right() + 1 - px - w if rtl else box.x() + px
+                    it.setGeometry(QRect(px, y + (lh - it.sizeHint().height()) // 2, w, it.sizeHint().height()))
+                x += w + self._gap
+            y += lh + (self._gap if n < len(lines) - 1 else 0)
+        return y - rect.y() + mg.bottom()
+
+
+def fit_text(font: QFont, text: str, room: float, floor: float = 0.75) -> tuple[QFont, str]:
+    """`text` as it can be drawn in `room` px whatever the system's font does to it: the layout's hint is a measure, the
+    paint is the truth. Too wide: the type steps down (to `floor` of its size), then the end is cut with an ellipsis.
+    A custom-painted label (pill, row, chip) never reaches its neighbour, in any language or font."""
+    font = QFont(font)
+    adv = QFontMetrics(font).horizontalAdvance(text)
+    if adv <= room or room <= 0:
+        return font, text
+    px = font.pixelSize()
+    if px > 0:
+        font.setPixelSize(max(round(px * max(room / adv, floor)), 8))
+    fm = QFontMetrics(font)
+    if fm.horizontalAdvance(text) <= room:
+        return font, text
+    return font, fm.elidedText(text, Qt.TextElideMode.ElideRight, int(room))
+
+
+def script_width(text: str) -> float:
+    """How much wider than Qt measures a system draws this text. Bengali and Arabic are much wider in Windows' fonts
+    (the PC measured 1.5-1.9 x the Mac's figure for the same label); the other complex scripts a little."""
+    f = 1.0
+    for c in text:
+        o = ord(c)
+        if 0x0980 <= o <= 0x09FF:
+            return 1.6  # Bengali
+        if 0x0600 <= o <= 0x077F or 0xFB50 <= o <= 0xFEFF:
+            f = max(f, 1.3)  # Arabic
+        elif _COMPLEX_SCRIPT[0] <= o < _COMPLEX_SCRIPT[1]:
+            f = max(f, 1.08)  # Devanagari, Hebrew, Thai...
+    return f
+
+
 class Pill(QPushButton):
     """objectName '' → primary (solid ink); 'secondary' / 'ghost' → hairline outline. Hover and press ease."""
 
@@ -158,6 +395,9 @@ class Pill(QPushButton):
         self.clicked.connect(lambda: _sound('select') if self.objectName() == "" else None)
         self._hover = 0.0
         self._press = 0.0
+        self._height = 40
+        self._pad = 48
+        self._min_width = 0
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFont(theme.ui_font(13, QFont.Weight.Medium))
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
@@ -210,10 +450,26 @@ class Pill(QPushButton):
         self.update()
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 48, 40)  # 40 px: a comfortable target
+        # Measure with the font the pill will really be drawn in: the style sheet sets the size at polish time, and a
+        # hint taken earlier (a layout built before the window is shown) was a size too small, so the label overran.
+        self.ensurePolished()
+        adv = self.fontMetrics().horizontalAdvance(self.text())
+        adv = round(adv * script_width(self.text()))  # Arabic, Bengali...: Windows draws them wider than it measures
+        return QSize(max(adv, 0) + self._pad, self._height)  # 40 px: a comfortable target
+
+    def set_pill_height(self, h: int, min_width: int = 0, pad: int = 48) -> None:
+        """A pill for a line that is short of room (Settings' "Your controller" row). min_width: it may shrink to
+        this when its row is short of room (the label then steps down or is cut), instead of pushing its neighbour;
+        pad: the room left and right of the label."""
+        self._height = h
+        self._pad = pad
+        self._min_width = min_width
+        self.setFixedHeight(h)
+        self.updateGeometry()
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return self.sizeHint()
+        hint = self.sizeHint()
+        return QSize(min(self._min_width, hint.width()), hint.height()) if self._min_width else hint
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
@@ -254,8 +510,13 @@ class Pill(QPushButton):
         focus_ring(p, r, r.height() / 2, self, solid=self.objectName() not in ("secondary", "ghost"))
         fg.setAlphaF(alpha)
         p.setPen(fg)
-        p.setFont(self.font())
-        p.drawText(r, Qt.AlignmentFlag.AlignCenter, self.text())
+        font, text = self._fitted(max(r.width() - 16, 1.0))
+        p.setFont(font)
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, text)
+
+    def _fitted(self, room: float) -> tuple[QFont, str]:
+        """The label that fits the pill (fit_text); the Turn off pill drew over its neighbour in Arabic on Windows."""
+        return fit_text(self.font(), self.text(), room)
 
 
 class RoundButton(QPushButton):
@@ -360,12 +621,12 @@ class TextNav(QWidget):
 
     # density: 0 roomy, 1 tighter, 2 narrow window (shorter names). The window picks it from its width.
     DENSITY = ((11, 14, 8), (10.5, 11, 4), (10, 9, 2))  # label size, inner padding, gap
-    SHORT = {"Sound & light": "Sound", "Touch & motion": "Motion"}
+    SHORT = {"Sound & light": mark("Sound"), "Touch & motion": mark("Motion")}  # ids -> short names, via tr()
 
     def width_for(self, level: int) -> int:
         size, inner, gap = self.DENSITY[level]
         fm = QFontMetrics(theme.label_font(size))
-        names = [self.SHORT.get(t, t) if level >= 2 else t for t in self.full_items]
+        names = [tr(self.SHORT.get(t, t) if level >= 2 else t) for t in self.full_items]
         return sum(fm.horizontalAdvance(t.upper()) + 2 * inner for t in names) + gap * (len(names) - 1) + 2 * self.PAD
 
     def set_density(self, level: int) -> None:
@@ -377,7 +638,7 @@ class TextNav(QWidget):
         self.font_ = theme.label_font(size)
         self.setFont(self.font_)
         fm = QFontMetrics(self.font_)
-        self._widths = [fm.horizontalAdvance(t.upper()) + 2 * self.INNER_X for t in self.items]
+        self._widths = [fm.horizontalAdvance(tr(t).upper()) + 2 * self.INNER_X for t in self.items]
         self.setFixedSize(sum(self._widths) + self.GAP * (len(self.items) - 1) + 2 * self.PAD, self.HEIGHT)
         if hasattr(self, "_anim") and self.index < len(self.items):  # snap the lit pill to its new slot
             self._anim.stop()
@@ -489,7 +750,8 @@ class TextNav(QWidget):
             lit = max(self._lit(i), 0.45 if i == self._hover else 0.0)
             # inactive names: MUTED, not SUBTLE: on the light nav's tinted glass SUBTLE fell to 4.3:1 (UX audit P2-17)
             p.setPen(mix(theme.MUTED, theme.TEXT, lit))
-            p.drawText(QRectF(self._left(i), 0, self._widths[i], r.height()), Qt.AlignmentFlag.AlignCenter, t.upper())
+            p.drawText(QRectF(self._left(i), 0, self._widths[i], r.height()), Qt.AlignmentFlag.AlignCenter,
+                       tr(t).upper())
 
 
 # ---------------------------------------------------------------------------------------- crossfade
@@ -546,6 +808,14 @@ class FadeStack(QStackedWidget):
 
 
 def fade_in(widget: QWidget, duration: int = theme.DURATION) -> None:
+    from .activity import AWAY, activity
+
+    if activity().level == AWAY:
+        # Nobody looking (minimised, covered): show it as it ends up. Every animation runs Qt's precise clock, which
+        # makes Windows hold a 1 ms system timer and keeps the CPU out of deep sleep (powercfg /energy, notes §94);
+        # the Overview's signal chip re-fades every few seconds, so this mattered while gaming.
+        widget.setGraphicsEffect(None)
+        return
     eff = QGraphicsOpacityEffect(widget)
     eff.setOpacity(0.0)  # never one full-opacity frame before the animation's first tick
     widget.setGraphicsEffect(eff)
@@ -603,7 +873,7 @@ class Chip(QLabel):
         self.setFixedSize(self.fontMetrics().horizontalAdvance(text) + (20 if verdict else 4) + extra, 22)
         self.setCursor(Qt.CursorShape.PointingHandCursor if link else Qt.CursorShape.ArrowCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus if link else Qt.FocusPolicy.NoFocus)
-        self.setToolTip(f"Open {self.target}" if link else "")
+        self.setToolTip(tr("Open {page}", page=tr(self.target)) if link else "")
         if self.parentWidget() is not None:
             fade_in(self, theme.DURATION)
         self.update()
@@ -633,25 +903,27 @@ class Chip(QLabel):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect())
+        rtl = self.isRightToLeft()  # the light comes first: at the right edge in a mirrored window
+        dot_x = r.width() - 6 if rtl else 6.0
         x = 2.0
         if self.verdict == "todo":  # a check not done yet: hollow point, so it reads as a to-do, not a result
             p.setPen(QPen(QColor(theme.MUTED), 1))
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawEllipse(QPointF(6, r.center().y()), 2.8, 2.8)
+            p.drawEllipse(QPointF(dot_x, r.center().y()), 2.8, 2.8)
             x = 17.0
         elif self.verdict:
             col = theme.VERDICT_COLOURS.get(self.verdict, theme.MUTED)
-            glow(p, QPointF(6, r.center().y()), 7, col, 0.35)
+            glow(p, QPointF(dot_x, r.center().y()), 7, col, 0.35)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(col))
-            p.drawEllipse(QPointF(6, r.center().y()), 2.6, 2.6)
+            p.drawEllipse(QPointF(dot_x, r.center().y()), 2.6, 2.6)
             x = 17.0
         p.setPen(QColor(theme.TEXT if self.verdict not in ("", "todo") else theme.MUTED))
         f = self.font()
         f.setUnderline(self.linked() and (self._hover or self.hasFocus()))
         p.setFont(f)
-        p.drawText(QRectF(x, 0, r.width() - x, r.height()), Qt.AlignmentFlag.AlignVCenter,
-                   self.text() + ("  ›" if self.linked() else ""))
+        text_r = QRectF(0, 0, r.width() - x, r.height()) if rtl else QRectF(x, 0, r.width() - x, r.height())
+        p.drawText(text_r, Qt.AlignmentFlag.AlignVCenter, self.text() + ("  ›" if self.linked() else ""))
 
 
 class StepDots(QWidget):
@@ -683,7 +955,14 @@ __all__ = ["Chip", "FadeStack", "Pill", "QPoint", "RoundButton", "Stage", "StepD
 _PLAIN_QUESTION = QMessageBox.question  # tests and tools patch this to answer for the user; ask() honours that
 
 
-def ask(parent: QWidget, title: str, text: str, yes: str, no: str = "Not now") -> bool:
+def _pointing_buttons(box: QMessageBox) -> None:
+    """The answers show the pointing hand, like every other button in the app: a system box's buttons keep the
+    arrow, so on Windows they didn't look clickable (owner, 2026-12-15, the Turn off controller question)."""
+    for b in box.buttons():
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+
+
+def ask(parent: QWidget, title: str, text: str, yes: str, no: str | None = None) -> bool:
     """A calm confirmation (UX audit P2-9): the app's own colours, no "?" icon, buttons named for what they do, short
     text. The safe answer is the default, so Enter or Esc never confirms something permanent by accident."""
     if QMessageBox.question is not _PLAIN_QUESTION:  # patched by a test or a tool: let it answer
@@ -696,8 +975,27 @@ def ask(parent: QWidget, title: str, text: str, yes: str, no: str = "Not now") -
     box.setText(title)
     box.setInformativeText(text)
     yes_b = box.addButton(yes, QMessageBox.ButtonRole.AcceptRole)
-    no_b = box.addButton(no, QMessageBox.ButtonRole.RejectRole)
+    no_b = box.addButton(no or tr("Not now"), QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(no_b)
     box.setEscapeButton(no_b)
+    _pointing_buttons(box)
     box.exec()
     return box.clickedButton() is yes_b
+
+
+def ask_choice(parent: QWidget, title: str, text: str, choices: list[str], cancel: str) -> int | None:
+    """A calm question with several answers: the index of the one chosen, or None for `cancel` (also Esc and the
+    window's close button). Same look as ask(); the safe answer, `cancel`, is the default."""
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Icon.NoIcon)
+    box.setWindowTitle(title)
+    box.setText(title)
+    box.setInformativeText(text)
+    buttons = [box.addButton(c, QMessageBox.ButtonRole.ActionRole) for c in choices]
+    cancel_b = box.addButton(cancel, QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(cancel_b)
+    box.setEscapeButton(cancel_b)
+    _pointing_buttons(box)
+    box.exec()
+    clicked = box.clickedButton()
+    return buttons.index(clicked) if clicked in buttons else None

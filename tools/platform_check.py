@@ -22,6 +22,8 @@ import platform
 import sys
 import time
 
+import dualsense_health  # noqa: F401  (UTF-8 output on Windows, §70)
+
 RESULTS: list[dict] = []
 
 
@@ -83,6 +85,9 @@ def screens() -> None:
 # ------------------------------------------------------------------------------------------------ controller
 def controller() -> None:
     section("Controller (hidapi)")
+    if NO_HARDWARE:
+        say("controller", "Controller", "info", "skipped (--no-hardware)")
+        return
     try:
         import hid
     except Exception as exc:  # noqa: BLE001
@@ -183,7 +188,8 @@ def libraries() -> None:
 
         lib = bt_audio._libopus()
         say("libs", "libopus (Bluetooth speaker)", "ok" if lib else "warn",
-            "found" if lib else "missing: Windows needs opus.dll next to the app (see WINDOWS_HANDOVER §4)")
+            "found" if lib else f"missing: put a 64-bit {bt_audio.WINDOWS_OPUS[0]} in {bt_audio.NATIVE_DIR} (§79)"
+            if sys.platform == "win32" else "missing: macOS: brew install opus")
     except Exception as exc:  # noqa: BLE001
         say("libs", "libopus", "warn", f"{exc}")
     try:
@@ -223,10 +229,17 @@ def data() -> None:
     cfg = settings.load()
     say("data", "Background tracking setting", "info", "on" if cfg["background_tracking"] else "off (default)")
     say("data", "Tracker running", "info", f"pid {control.running_pid()}" if control.running_pid() else "no")
+    if NO_HARDWARE:
+        say("data", "Start at login", "info", "skipped (--no-hardware)")
+        return
     try:
         say("data", "Start at login", "info", "registered" if autostart.is_enabled() else "not registered")
     except Exception as exc:  # noqa: BLE001
         say("data", "Start at login", "warn", str(exc))
+
+
+# Tests run this tool: --no-hardware leaves the controller and the real login entry (Run key / LaunchAgent) alone
+NO_HARDWARE = "--no-hardware" in sys.argv
 
 
 def main() -> None:

@@ -10,6 +10,7 @@ from PySide6.QtCore import QRect, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
+from ..i18n import tr
 from ..storage import registry
 from . import theme
 from .design import Pill, fade_in, fade_out
@@ -31,20 +32,20 @@ class RegisterSheet(QWidget):
         col = QVBoxLayout(col_w)
         col.setContentsMargins(24, 0, 24, 0)
         col.setSpacing(10)
-        self.title = label("Register your controller", "instruction")
+        self.title = label(tr("Register your controller"), "instruction")
         col.addWidget(self.title)
         # one honest line: it fits at the smallest window (the longer text was cut there: final audit N-7), and it
         # promises nothing that isn't built yet (battery comparison and warranty reminder are still to do, §21.1)
-        why = label("Optional, about 30 seconds. Saved on this computer only.", "muted")
+        why = label(tr("Optional, about 30 seconds. Saved on this computer only."), "muted")
         why.setWordWrap(False)  # one line, never squeezed under the title or broken before its last word
         col.addWidget(why)
         col.addSpacing(14)
 
-        col.addWidget(label("MODEL NUMBER", "eyebrow", Qt.AlignmentFlag.AlignLeft))
+        col.addWidget(label(tr("Model number").upper(), "eyebrow", Qt.AlignmentFlag.AlignLeft))
         picks = QHBoxLayout()
         picks.setSpacing(8)
         self.picks: dict[str, Pill] = {}
-        for code, text in (("CFI-ZCT1W", "CFI-ZCT1W · original"), ("CFI-ZCT2W", "CFI-ZCT2W · newer")):
+        for code, text in (("CFI-ZCT1W", tr("CFI-ZCT1W · original")), ("CFI-ZCT2W", tr("CFI-ZCT2W · newer"))):
             b = Pill(text)
             b.setObjectName("secondary")
             b.clicked.connect(lambda _c=False, c=code: self._pick(c))
@@ -53,27 +54,27 @@ class RegisterSheet(QWidget):
         picks.addStretch(1)
         col.addLayout(picks)
         self.model = QLineEdit()
-        self.model.setPlaceholderText("Or type it, e.g. CFI-ZCT1W")
-        self.model.setAccessibleName("Model number")
+        self.model.setPlaceholderText(tr("Or type it, e.g. CFI-ZCT1W"))
+        self.model.setAccessibleName(tr("Model number"))
         self.model.textEdited.connect(self._typed)
         col.addWidget(self.model)
-        self.model_note = label("It's printed on the back of the controller, under the barcode.", "faint",
+        self.model_note = label(tr("It's printed on the back of the controller, under the barcode."), "faint",
                                 Qt.AlignmentFlag.AlignLeft)
         col.addWidget(self.model_note)
         col.addSpacing(8)
 
-        col.addWidget(label("NAME", "eyebrow", Qt.AlignmentFlag.AlignLeft))
+        col.addWidget(label(tr("Name").upper(), "eyebrow", Qt.AlignmentFlag.AlignLeft))
         self.name = QLineEdit()
-        self.name.setPlaceholderText("e.g. Main controller")
+        self.name.setPlaceholderText(tr("e.g. Main controller"))
         self.name.setMaxLength(32)
-        self.name.setAccessibleName("Name")
+        self.name.setAccessibleName(tr("Name"))
         col.addWidget(self.name)
         col.addSpacing(8)
 
-        col.addWidget(label("BOUGHT IN", "eyebrow", Qt.AlignmentFlag.AlignLeft))
+        col.addWidget(label(tr("Bought in").upper(), "eyebrow", Qt.AlignmentFlag.AlignLeft))
         self.bought = QLineEdit()
-        self.bought.setPlaceholderText("Month and year, e.g. 03/2025")
-        self.bought.setAccessibleName("Purchase month")
+        self.bought.setPlaceholderText(tr("Month and year, e.g. 03/2025"))
+        self.bought.setAccessibleName(tr("Purchase month"))
         self.bought.textEdited.connect(lambda _t: self.bought_note.setText(""))
         col.addWidget(self.bought)
         self.bought_note = label("", "faint", Qt.AlignmentFlag.AlignLeft)
@@ -82,10 +83,10 @@ class RegisterSheet(QWidget):
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.skip_btn = Pill("Skip")
+        self.skip_btn = Pill(tr("Skip"))
         self.skip_btn.setObjectName("secondary")
         self.skip_btn.clicked.connect(self.skip)
-        self.save_btn = Pill("Register")
+        self.save_btn = Pill(tr("Register"))
         self.save_btn.clicked.connect(self.save)
         buttons.addWidget(self.skip_btn)
         buttons.addWidget(self.save_btn)
@@ -110,10 +111,10 @@ class RegisterSheet(QWidget):
         self.name.setText(reg.nickname)
         self.bought.setText(_month_text(reg.purchase))
         self.bought_note.setText("")
-        self.model_note.setText(f"Detected: {self.detected}. Change it if the label on the back differs."
-                                if self.detected else
-                                "It's printed on the back of the controller, under the barcode.")
-        self.save_btn.setText("Save" if reg.registered else "Register")
+        self.model_note.setText(
+            tr("Detected: {model}. Change it if the label on the back differs.", model=self.detected)
+            if self.detected else tr("It's printed on the back of the controller, under the barcode."))
+        self.save_btn.setText(tr("Save") if reg.registered else tr("Register"))
         self.setGeometry(rect)
         self.show()
         self.raise_()
@@ -166,7 +167,7 @@ class RegisterSheet(QWidget):
     def save(self) -> None:
         purchase = registry.parse_purchase(self.bought.text())
         if purchase is None:
-            self.bought_note.setText("Use month and year, e.g. 03/2025 (from 2020 on). Or leave it empty.")
+            self.bought_note.setText(tr("Use month and year, e.g. 03/2025 (from 2020 on). Or leave it empty."))
             self.bought.setFocus()
             return
         model = registry.normalise_model(self.model.text())

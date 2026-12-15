@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import struct
+import sys
 from dataclasses import dataclass
 
 import hid
 
+from .i18n import tr
 from .protocol import calibration as cal
 from .protocol.constants import (
     CRC_SEED_SET_FEATURE,
@@ -25,13 +27,40 @@ from .protocol.constants import (
 from .protocol.crc import report_crc
 from .protocol.feature import FirmwareInfo, MotionCalibration, parse_calibration, parse_firmware, parse_mac
 from .protocol.input_report import ControllerState, ReportError, parse_input_report
-from .protocol.output_report import PATH_HEADPHONES, OutputState, build_output_report
+from .protocol.output_report import PATH_HEADPHONES, OutputState, build_output_report, plan_reports
 
+HIDAPI_BUS_USB = 1
 HIDAPI_BUS_BLUETOOTH = 2
+# Bluetooth HID service IDs in a device path (Windows: classic 0x1124, Bluetooth LE 0x1812). Used when hidapi says the
+# bus is unknown (0), which Windows can answer right after a Bluetooth controller connects (§83).
+BT_PATH_MARKS = (b"00001124-0000-1000-8000-00805f9b34fb", b"00001812-0000-1000-8000-00805f9b34fb")
+
+
+def transport_of(info: dict) -> Transport:
+    """USB or Bluetooth for one hid.enumerate entry. The bus type when hidapi knows it, else the path."""
+    bus = info.get("bus_type", HIDAPI_BUS_USB)
+    if bus == HIDAPI_BUS_BLUETOOTH:
+        return Transport.BLUETOOTH
+    if bus == HIDAPI_BUS_USB:
+        return Transport.USB
+    path = info.get("path") or b""
+    path = path.lower() if isinstance(path, bytes) else str(path).lower().encode()
+    return Transport.BLUETOOTH if any(m in path for m in BT_PATH_MARKS) else Transport.USB
 
 
 class DeviceError(RuntimeError):
     pass
+
+
+# Range calibration over Bluetooth: the temporary range step (report 0x82 with the Bluetooth CRC) was acknowledged and
+# took effect on the owner's controller on Windows (§81, 2026-12-13); a restart brought the saved one back. Untested on
+# the Mac's slower link: switched on per system; the Mac session adds "darwin" after trying it there.
+BT_RANGE_ON = frozenset({"win32"})
+RANGE_COMMANDS = (cal.RANGE_BEGIN, cal.RANGE_END)
+
+
+def bt_range_ok(platform: str | None = None) -> bool:
+    return (platform or sys.platform) in BT_RANGE_ON
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,25 +82,58 @@ def discover() -> list[DeviceInfo]:
         # Keep only the gamepad collection (usage page 1 / usage 5) when the OS reports it.
         if info.get("usage_page") not in (0, 1) or info.get("usage") not in (0, 5):
             continue
-        bus = info.get("bus_type", 1)
         found.append(
             DeviceInfo(
                 path=info["path"],
                 product_id=pid,
                 model=SUPPORTED_PIDS[pid],
-                transport=Transport.BLUETOOTH if bus == HIDAPI_BUS_BLUETOOTH else Transport.USB,
+                transport=transport_of(info),
                 product_string=info.get("product_string") or "",
             )
         )
     return found
 
 
+def is_virtual(hid_path) -> bool:
+    """Windows: is this a virtual controller (ViGEmBus: our own PS4 translator, DS4Windows, DSX…) rather than a
+    real one? A real pad hangs off a USB port or Bluetooth; a virtual one off a ROOT\\ bus node (§98, seen
+    2026-12-14: HID → USB\\VID_054C&PID_05C4 → ROOT\\SYSTEM\\0002). False when unsure, and on other systems."""
+    import sys
+
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    from .translator.hidhide import instance_id
+
+    try:
+        cm = ctypes.WinDLL("cfgmgr32")
+    except OSError:
+        return False
+    dn = wintypes.DWORD(0)
+    if cm.CM_Locate_DevNodeW(ctypes.byref(dn), ctypes.c_wchar_p(instance_id(hid_path)), 0) != 0:
+        return False
+    buf = ctypes.create_unicode_buffer(512)
+    for _ in range(4):  # HID → its bus device → that one's parent → …
+        parent = wintypes.DWORD(0)
+        if cm.CM_Get_Parent(ctypes.byref(parent), dn, 0) != 0:
+            return False
+        if cm.CM_Get_Device_IDW(parent, buf, len(buf), 0) != 0:
+            return False
+        if buf.value.upper().startswith("ROOT\\"):
+            return True
+        dn = parent
+    return False
+
+
 def other_pads() -> list[tuple[str, str]]:
-    """PS4 / PS3 controllers that are connected: recognised, not supported yet. [(family, name)], no duplicates."""
+    """PS4 / PS3 controllers that are connected: recognised, not supported yet. [(family, name)], no duplicates.
+    Virtual ones (our own PS4 translator among them) don't count: they aren't a controller in someone's hands."""
     seen: list[tuple[str, str]] = []
     for info in hid.enumerate(SONY_VID):
         pad = OTHER_SONY_PADS.get(info["product_id"])
-        if pad and pad not in seen:
+        if pad and pad not in seen and not is_virtual(info.get("path", b"")):
             seen.append(pad)
     return seen
 
@@ -108,8 +170,8 @@ class DualSense:
             self._dev.open_path(info.path)
         except OSError as exc:
             raise DeviceError(
-                "Could not open the controller. Another app (Steam, DS4Windows, a browser tab using WebHID) "
-                "may hold it exclusively."
+                tr("Could not open the controller. Another app (Steam, DS4Windows, a browser tab using WebHID) "
+                   "may hold it exclusively.")
             ) from exc
         self._dev.set_nonblocking(False)
         self._out_seq = 0
@@ -129,7 +191,7 @@ class DualSense:
     def open_first(cls) -> DualSense:
         devices = discover()
         if not devices:
-            raise DeviceError("No DualSense found. Connect it with USB-C or pair it over Bluetooth.")
+            raise DeviceError(tr("No DualSense found. Connect it with USB-C or pair it over Bluetooth."))
         return cls(devices[0])
 
     @property
@@ -143,17 +205,18 @@ class DualSense:
             raise OSError(f"empty feature report 0x{report_id:02X}")
         return data
 
-    # ---------- on-controller stick calibration (USB only until verified over BT, PROJECT_NOTES §22) ----------
+    # ---------- on-controller stick calibration (range also over Bluetooth where tested, bt_range_ok) ----------
     def _calib_command(self, command: tuple[int, ...]) -> None:
-        if self.transport is not Transport.USB:
-            raise DeviceError("Stick calibration needs the USB cable for now (safer while saving).")
+        if self.transport is not Transport.USB and not (command in RANGE_COMMANDS and bt_range_ok()):
+            raise DeviceError(tr("Stick calibration needs the USB cable for now (safer while saving)."))
         try:
-            self._dev.send_feature_report(cal.payload(cal.REPORT_CALIB, command))
+            self._set_feature(cal.payload(cal.REPORT_CALIB, command))  # with the CRC Bluetooth needs
             reply = bytes(self._dev.get_feature_report(cal.REPORT_CALIB_REPLY, cal.SIZES[cal.REPORT_CALIB_REPLY] + 1))
         except OSError as exc:
-            raise DeviceError("Calibration command failed") from exc
+            raise DeviceError(tr("Calibration command failed")) from exc
         if not cal.ack_ok(command, reply):
-            raise DeviceError(f"Controller refused calibration step {command}: reply {reply[:4].hex()}")
+            raise DeviceError(tr("Controller refused calibration step {step}: reply {reply}", step=command,
+                                  reply=reply[:4].hex()))
 
     def calib_center_begin(self) -> None:
         self._calib_command(cal.CENTER_BEGIN)
@@ -206,7 +269,7 @@ class DualSense:
         try:
             self._set_feature(cal.payload(cal.REPORT_CMD, cal.finetune_payload(values)))
         except OSError as exc:
-            raise DeviceError("Writing calibration values failed") from exc
+            raise DeviceError(tr("Writing calibration values failed")) from exc
 
     def nvs_status(self) -> cal.NvsStatus:
         try:
@@ -219,7 +282,7 @@ class DualSense:
         if self.transport is not Transport.USB:
             # a choice, not a firmware limit: a radio dropout during the save is the one way to leave the
             # permanent memory half-written, so the permanent step stays on the cable
-            raise DeviceError("Plug in the USB cable to keep it permanently (safer than saving over Bluetooth).")
+            raise DeviceError(tr("Plug in the USB cable to keep it permanently (safer than saving over Bluetooth)."))
         try:
             self._cmd(cal.NVS_UNLOCK)
             self._cmd(cal.NVS_LOCK)
@@ -228,7 +291,7 @@ class DualSense:
                 self._cmd(cal.NVS_LOCK)
             except OSError:
                 pass
-            raise DeviceError("Saving the calibration failed. Keep the cable plugged in and try again.") from exc
+            raise DeviceError(tr("Saving the calibration failed. Keep the cable plugged in and try again.")) from exc
 
     def reboot(self) -> None:
         """Restarts the controller: drops any unsaved (temporary) calibration. The device disconnects."""
@@ -248,7 +311,7 @@ class DualSense:
         try:
             data = self._dev.read(INPUT_BT_SIZE, timeout_ms)
         except OSError as exc:
-            raise DeviceError("Controller disconnected") from exc
+            raise DeviceError(tr("Controller disconnected")) from exc
         return bytes(data) if data else None
 
     def read_state(self, timeout_ms: int = 500) -> ControllerState | None:
@@ -267,25 +330,15 @@ class DualSense:
     def send(self, state: OutputState) -> None:
         """Apply a full output state (trigger effects, rumble, LEDs)."""
         was_rumbling = bool(self.output.rumble_left or self.output.rumble_right)
-        if state.include_rumble is None and was_rumbling and not (state.rumble_left or state.rumble_right):
-            state = state.with_(include_rumble=True)  # send motors 0 once so the rumble actually stops
-        state = state.with_(vibration_v2=self._vibration_v2)
-        reports = [state]
-        if state.lightbar is not None and not getattr(self, "_lightbar_claimed", False):
-            # first colour on this connection: take the lightbar over from the firmware once, in its own report
-            # (Sony's dualsense_reset_leds), then the colour. Sent with every colour, the setup kept the strips dark.
-            reports.insert(0, state.with_(lightbar=None, lightbar_setup=True, include_rumble=False))
-            self._lightbar_claimed = True
-        if state.include_rumble and not (state.rumble_left or state.rumble_right):
-            # the stop report claims the motors (HAPTICS_SELECT); release them so HD haptics work again
-            reports.append(state.with_(include_rumble=False))
+        reports, self._lightbar_claimed, state = plan_reports(
+            state, was_rumbling, getattr(self, "_lightbar_claimed", False), self._vibration_v2)
         for st in reports:
             report = build_output_report(st, self.transport, self._out_seq)
             self._out_seq = (self._out_seq + 1) & 0x0F
             try:
                 self._dev.write(report)
             except (OSError, ValueError) as exc:  # ValueError: handle already closed
-                raise DeviceError("Could not write to the controller") from exc
+                raise DeviceError(tr("Could not write to the controller")) from exc
         self.output = state.with_(include_rumble=None)
 
     def reset_outputs(self) -> None:

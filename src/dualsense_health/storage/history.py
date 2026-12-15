@@ -35,7 +35,13 @@ CREATE TABLE IF NOT EXISTS battery_runs(id INTEGER PRIMARY KEY, controller_id TE
 CREATE TABLE IF NOT EXISTS battery_transitions(run_id INTEGER, ts REAL, from_level INTEGER, to_level INTEGER);
 CREATE INDEX IF NOT EXISTS transitions_by_run ON battery_transitions(run_id);
 CREATE TABLE IF NOT EXISTS alerts(controller_id TEXT, metric TEXT, day TEXT, PRIMARY KEY(controller_id, metric, day));
+CREATE TABLE IF NOT EXISTS issues(controller_id TEXT, key TEXT, title TEXT, level TEXT, status TEXT, first_seen REAL,
+    last_seen REAL, resolved REAL, times INTEGER DEFAULT 0, source TEXT, detail TEXT, PRIMARY KEY(controller_id, key));
+CREATE TABLE IF NOT EXISTS issue_log(controller_id TEXT, key TEXT, ts REAL, what TEXT, level TEXT, source TEXT,
+    text TEXT);
+CREATE INDEX IF NOT EXISTS issue_log_by_key ON issue_log(controller_id, key, ts);
 """
+ISSUE_KEYS = ("key", "title", "level", "status", "first_seen", "last_seen", "resolved", "times", "source", "detail")
 
 FULL_LEVEL = 11  # a charge run's last "step": level 10 → the controller reports FULL
 
@@ -194,10 +200,37 @@ class HistoryStore:
         cur = self._db().execute("INSERT OR IGNORE INTO alerts VALUES(?,?,?)", (cid, metric, day))
         return cur.rowcount == 1
 
+    # known issues (health/issues.py): one row per issue per controller, plus its dated log
+    def issue(self, cid: str, key: str) -> dict | None:
+        row = self._db().execute(f"SELECT {', '.join(ISSUE_KEYS)} FROM issues WHERE controller_id=? AND key=?",  # noqa: S608
+                                 (cid, key)).fetchone()
+        return dict(zip(ISSUE_KEYS, row, strict=True)) if row else None
+
+    def save_issue(self, cid: str, issue: dict) -> None:
+        cols = ", ".join(ISSUE_KEYS)
+        self._db().execute(f"INSERT OR REPLACE INTO issues(controller_id, {cols}) VALUES(?{',?' * len(ISSUE_KEYS)})",  # noqa: S608
+                           (cid, *(issue.get(k) for k in ISSUE_KEYS)))
+
+    def add_issue_log(self, cid: str, key: str, ts: float, what: str, level: str, source: str, text: str) -> None:
+        self._db().execute("INSERT INTO issue_log VALUES(?,?,?,?,?,?,?)", (cid, key, ts, what, level, source, text))
+
+    def issues(self, cid: str) -> list[dict]:
+        rows = self._db().execute(f"SELECT {', '.join(ISSUE_KEYS)} FROM issues WHERE controller_id=?",  # noqa: S608
+                                  (cid,)).fetchall()
+        return [dict(zip(ISSUE_KEYS, r, strict=True)) for r in rows]
+
+    def issue_log(self, cid: str, key: str | None = None) -> list[dict]:
+        sql = "SELECT key, ts, what, level, source, text FROM issue_log WHERE controller_id=?"
+        args: tuple = (cid,)
+        if key is not None:
+            sql, args = sql + " AND key=?", (cid, key)
+        rows = self._db().execute(sql + " ORDER BY ts, rowid", args).fetchall()
+        return [dict(zip(("key", "ts", "what", "level", "source", "text"), r, strict=True)) for r in rows]
+
     def delete_all(self) -> None:
         db = self._db()
         for table in ("controllers", "sessions", "minutes", "events", "battery_runs", "battery_transitions",
-                      "alerts"):
+                      "alerts", "issues", "issue_log"):
             db.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed table names
         db.execute("VACUUM")
         backup.drop_history(self.path.parent)  # a deleted history must not live on in a backup

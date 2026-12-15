@@ -8,12 +8,13 @@ import re
 import time
 from dataclasses import asdict, dataclass
 
+from ..i18n import mark
 from .jsonfile import read_dict, write_dict
 from .paths import data_dir
 
 MODEL_RE = re.compile(r"^CFI-[A-Z0-9]{3,8}$")
-KNOWN_MODELS = {"CFI-ZCT1W": "DualSense (original)", "CFI-ZCT2W": "DualSense (newer, longer battery)",
-                "CFI-ZCP1": "DualSense Edge"}
+KNOWN_MODELS = {"CFI-ZCT1W": mark("DualSense (original)"), "CFI-ZCT2W": mark("DualSense (newer, longer battery)"),
+                "CFI-ZCP1": mark("DualSense Edge")}  # shown through tr(KNOWN_MODELS[code])
 HW_INFO_MODELS = {0x514: "CFI-ZCT1W"}  # firmware hw_info → model; one confirmed data point so far (owner's V1)
 
 

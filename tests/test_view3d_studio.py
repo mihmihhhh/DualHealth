@@ -26,7 +26,7 @@ STUDIO_JS = WEB / "js/studio.js"
 
 
 def _js_presets() -> dict[str, dict[str, float]]:
-    src = STUDIO_JS.read_text()
+    src = STUDIO_JS.read_text(encoding="utf-8")
     block = src.split("export const STUDIO_PRESETS = {", 1)[1].split("\n};", 1)[0]
     out = {}
     for name, body in re.findall(r"^\s+(\w+):\s*\{([^}]*)\}", block, re.M):
@@ -36,12 +36,12 @@ def _js_presets() -> dict[str, dict[str, float]]:
 
 def test_presets_match_the_viewer():
     js = _js_presets()
-    assert set(js) == set(STUDIO_LIGHT_PRESETS) == {"studio", "dramatic", "soft", "top"}
+    assert set(js) == set(STUDIO_LIGHT_PRESETS) == {"studio", "dramatic", "soft", "top", "low"}
     for name, p in STUDIO_LIGHT_PRESETS.items():
         for k, v in p.items():
             assert js[name][k] == pytest.approx(v), (name, k)
     assert DEFAULT_STUDIO_LIGHT == "studio"
-    assert "export const DEFAULT_STUDIO = \"studio\"" in STUDIO_JS.read_text()
+    assert "export const DEFAULT_STUDIO = \"studio\"" in STUDIO_JS.read_text(encoding="utf-8")
 
 
 def test_settings_default_and_preset_values():
@@ -101,17 +101,17 @@ def test_widget_sends_and_remembers_the_studio_light():
     assert widget.DualSenseView3D.studio_light(f) == f._studio
     with pytest.raises(ValueError):
         widget.DualSenseView3D.set_studio_light(f, preset="disco")
-    src = (VIEW3D / "widget.py").read_text()
+    src = (VIEW3D / "widget.py").read_text(encoding="utf-8")
     assert 'kind == "studioLight"' in src and "studioLightChanged" in src
 
 
 def test_demo_has_the_studio_light_key_and_flags():
-    src = (VIEW3D / "demo.py").read_text()
+    src = (VIEW3D.parents[2] / "dualsense_health_dev/view3d/demo.py").read_text(encoding="utf-8")
     assert 'k == "l"' in src and '"--studio-light"' in src and '"--cycle-lights"' in src and '"--lights-shots"' in src
 
 
 def test_main_wires_the_drag_and_the_command():
-    src = (WEB / "js/main.js").read_text()
+    src = (WEB / "js/main.js").read_text(encoding="utf-8")
     assert 'case "studioLight"' in src and "studio.update(dt)" in src
     assert "e.altKey" in src and "capture: true" in src  # Option/Alt-drag, ahead of OrbitControls
     assert "buildEnvironment(" not in src  # the env is the studio's now (baked on change only)

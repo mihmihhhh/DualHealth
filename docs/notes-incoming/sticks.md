@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. The small-window size note is in docs/LIMITATIONS.md.**
+
 # Sticks & calibration fix round (area `sticks`), 2026-12-13
 
 Files: `ui/pages/sticks.py`, `calibrate_card.py`, `range_card.py`, `landing_centre.py`, `fine_centre.py`, new

@@ -22,7 +22,7 @@ os.environ.setdefault("DSH_SILENT", "1")
 from PySide6.QtCore import QRect  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QImage, QPainter  # noqa: E402
 
-OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "<local media folder>/dsh-walk").expanduser()
+OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "~/dualhealth-media/dsh-walk").expanduser()
 SCENES = sys.argv[2:] or ["intro", "open", "pages", "nav", "register", "notice", "offline", "checkup", "theme"]
 SIZE = (1280, 820)
 THUMB_W = 480

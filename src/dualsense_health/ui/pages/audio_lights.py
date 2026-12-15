@@ -17,22 +17,38 @@ import time
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPainterPathStroker, QPen
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QStackedLayout, QVBoxLayout, QWidget
 
 from ...diagnostics import audio, lights
 from ...diagnostics.sticks import Verdict
+from ...i18n import mark, store, tr
+from ...lights import palette
 from ...sound import player
 from .. import theme
 from ..design import Chip, Pill, StepDots, glow, mix
 from ..hub import ControllerHub
-from .common import actions_bar, hint, label, menu_pill, prose, set_prose
-from .haptics import RESULT_WORDS, StatusFlash, centred
+from ..widgets.lightbar_row import LightBarRow
+from ..widgets.lightbar_row import bus as lightbar_bus
+from .common import actions_bar, menu_pill, status_slot
+from .haptics import RESULT_WORDS, StatusFlash
 
 TICK_MS = 33
 MIC_DB_FLOOR, MIC_DB_SPAN = -66.0, 50.0  # meter: -66 dBFS = empty, -16 dBFS = full
 MUTE_ORANGE = "#FF9F1C"
 METER_SEGMENTS = 14
-USB_ONLY = "Speaker, headphone and microphone checks need the USB cable."  # BT_MESSAGE minus the report numbers
+USB_ONLY = tr("Speaker, headphone and microphone checks need the USB cable.")  # BT_MESSAGE minus the report numbers
+IDLE_LINE = tr("Pick a test from Audio or Lights")
+IDLE_NEEDS_CABLE = tr("Tests need the USB cable")  # the idle line when the sound checks can't run over Bluetooth
+ICONS_MAX_W = 900  # the three icons sit in one centred block, never spread across a wide window (Mac UX #17)
+PERMANENT = (audio.SIM_MESSAGE,)  # causes no cable or wait can fix: the "Check sound" button goes, not greys out
+
+
+def icon_xs(width: float) -> tuple[float, float, float]:
+    """Centres of the speaker, lights and microphone: equal gaps inside a block at most ICONS_MAX_W wide."""
+    block = min(width, ICONS_MAX_W)
+    gap = block * 0.32
+    mid = width / 2
+    return mid - gap, mid, mid + gap
 
 
 def meter_fraction(level: float) -> float:
@@ -44,6 +60,7 @@ class AudioLightsView(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.speaker_on = False  # rings travel outwards while the speaker plays
         self.jack = False  # something is plugged into the 3.5 mm jack
         self.lightbar: tuple[int, int, int] | None = None
@@ -80,13 +97,14 @@ class AudioLightsView(QWidget):
         w, h = self.width(), self.height()
         cy = h * 0.46
         t = time.monotonic() - self._t0
-        self._speaker(p, QPointF(w * 0.18, cy), t)
-        self._lights(p, QPointF(w * 0.50, cy), t)
-        self._mic(p, QPointF(w * 0.82, cy))
+        xs = icon_xs(w)
+        self._speaker(p, QPointF(xs[0], cy), t)
+        self._lights(p, QPointF(xs[1], cy), t)
+        self._mic(p, QPointF(xs[2], cy))
         p.setFont(theme.label_font(11))
         p.setPen(QColor(theme.MUTED))
-        for x, name in ((0.18, "SPEAKER"), (0.50, "LIGHTS"), (0.82, "MICROPHONE")):
-            p.drawText(QRectF(w * x - 100, cy + 100, 200, 20), Qt.AlignmentFlag.AlignCenter, name)
+        for x, name in zip(xs, (tr("Speaker").upper(), tr("Lights").upper(), tr("Microphone").upper()), strict=True):
+            p.drawText(QRectF(x - 100, cy + 100, 200, 20), Qt.AlignmentFlag.AlignCenter, name)
 
     def _speaker(self, p: QPainter, c: QPointF, t: float) -> None:
         body = QPainterPath()
@@ -204,10 +222,6 @@ class AudioLightsPage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 4, 0, 0)
         lay.setSpacing(6)
-        self.status = label("", "instruction")
-        self.status.setMinimumHeight(36)  # one 18 px line, so text appearing moves nothing
-        self.flash = StatusFlash(self.status)
-        lay.addWidget(self.status)
         # step dots for the light sequences; the slot keeps its height so showing them moves nothing (P3-12)
         self.dots = StepDots(4)
         self.dots.setVisible(False)
@@ -223,15 +237,22 @@ class AudioLightsPage(QWidget):
         self.view = AudioLightsView()
         lay.addWidget(self.view, 1)
 
-        # The question row and the result chips live in reserved slots, so the three icons above never move when
-        # they appear (UX audit N-11): the widgets still show/hide, the slots don't change height.
+        # ONE line under the hero (Mac UX #17, the other pages' rule): progress, results and findings use it, a quiet
+        # idle line shows while it is empty, and an open question takes its place, never sits next to it. One slot of
+        # fixed height, so the three icons above never move (UX audit N-11).
+        self.status = QLabel("")
+        self.status.setObjectName("instruction")
+        self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status.setWordWrap(True)
+        status_box, self.idle = status_slot(self.status, IDLE_LINE)
+        self.flash = StatusFlash(self.status, idle=self.idle)
         self.ask_row = QWidget()
         ask = QHBoxLayout(self.ask_row)
         ask.setContentsMargins(0, 0, 0, 0)
         ask.setSpacing(10)
         ask.addStretch(1)
         self.ask_text = QLabel("")
-        self.yes_btn, self.no_btn = Pill("Yes"), Pill("No")
+        self.yes_btn, self.no_btn = Pill(tr("Yes")), Pill(tr("No"))
         self.no_btn.setObjectName("secondary")
         # the safe / negative answer on the left (secondary), the positive one on the right (primary): the same
         # order as every other pair in the app (UX audit P3-6b)
@@ -239,12 +260,13 @@ class AudioLightsPage(QWidget):
             ask.addWidget(wdg)
         ask.addStretch(1)
         self.ask_row.hide()
-        ask_slot = QWidget()
-        ask_slot.setFixedHeight(34)
-        sl = QVBoxLayout(ask_slot)
-        sl.setContentsMargins(0, 0, 0, 0)
-        sl.addWidget(self.ask_row)
-        lay.addWidget(ask_slot)
+        line = QWidget()
+        line.setFixedHeight(max(34, status_box.height()))
+        self._line = QStackedLayout(line)
+        self._line.setContentsMargins(0, 0, 0, 0)
+        self._line.addWidget(status_box)
+        self._line.addWidget(self.ask_row)
+        lay.addWidget(line)
 
         self.chips = {k: Chip("", "") for k in ("jack", "speaker", "headphones", "mic", "loopback",
                                                 "lightbar", "players", "mute")}
@@ -260,24 +282,37 @@ class AudioLightsPage(QWidget):
             chip_slot.setLayout(row)
             chip_slot.setFixedHeight(24)
             lay.addWidget(chip_slot)
-        self.detail = prose("", "faint", align=Qt.AlignmentFlag.AlignHCenter)
-        self.detail.setMinimumHeight(46)  # a line reserved (also holds the "needs the USB cable" note)
-        lay.addWidget(centred(self.detail))
-        self._result_detail = ""  # what the last check said; empty → the page shows why a check can't run, if so
+        # the light bar's colour, picked here too (the Overview has the same row): off, colours, two whites. Separate
+        # from the side-light TEST above and its question: that one still unlocks the light cues.
+        self.bar_row = LightBarRow(size=20, gap=11, pad=5)
+        bar_caption = QLabel(tr("Light bar colour"))
+        bar_caption.setObjectName("faint")
+        bar_caption.setFont(theme.ui_font(11))
+        bar_box = QHBoxLayout()
+        bar_box.setContentsMargins(0, 0, 0, 0)
+        bar_box.setSpacing(10)
+        bar_box.addStretch(1)
+        bar_box.addWidget(bar_caption)
+        bar_box.addWidget(self.bar_row)
+        bar_box.addStretch(1)
+        bar_slot = QWidget()
+        bar_slot.setLayout(bar_box)
+        bar_slot.setFixedHeight(self.bar_row.height())
+        lay.addWidget(bar_slot)
+        self.bar_row.picked.connect(self._pick_bar)
 
-        self.check_btn = Pill("Check sound")
-        audio_menu = [("Speaker tone", self.test_speaker), ("Headphone tone", self.test_headphones),
-                      ("Microphone", self.test_mic)]
-        light_menu = [("Side light colours", self.test_lightbar), ("Player LEDs", self.test_players),
-                      ("Mute LED", self.test_mute_led), ("-", None), ("Battery on the lights", self.show_battery),
-                      ("Reset lights", self.reset_lights)]
-        self.audio_btn = menu_pill("Audio", audio_menu)
-        self.lights_btn = menu_pill("Lights", light_menu)
+        self.check_btn = Pill(tr("Check sound"))
+        audio_menu = [(tr("Speaker tone"), self.test_speaker), (tr("Headphone tone"), self.test_headphones),
+                      (tr("Microphone"), self.test_mic)]
+        light_menu = [(tr("Test side lights"), self.test_lightbar), (tr("Test player lights"), self.test_players),
+                      (tr("Test mute light"), self.test_mute_led), ("-", None),
+                      (tr("Battery on the lights"), self.show_battery), (tr("Reset lights"), self.reset_lights)]
+        self.audio_btn = menu_pill(tr("Audio"), audio_menu)
+        self.lights_btn = menu_pill(tr("Lights"), light_menu)
         for pill in (self.audio_btn, self.lights_btn):
             pill.menu_.setToolTipsVisible(True)
+        self._add_light_pickers(self.lights_btn.menu_)
         self.actions = actions_bar(self.audio_btn, self.lights_btn, self.check_btn)
-        self.hint = hint("Speaker, headphone and mic tests need the USB cable.\n"
-                         "Press the mute button to toggle its light and the mic.")
 
         self.check_btn.clicked.connect(self.start_check)
         self.yes_btn.clicked.connect(lambda: self._answer(True))
@@ -296,7 +331,7 @@ class AudioLightsPage(QWidget):
     # ------------------------------------------------------------------------------------------ helpers
     def _busy(self) -> bool:
         if self._task is not None:
-            self._say("One test at a time. Wait a moment.", flash=True)
+            self._say(tr("One test at a time. Wait a moment."), flash=True)
             return True
         return False
 
@@ -305,13 +340,16 @@ class AudioLightsPage(QWidget):
         self.flash.say(text, flash)
 
     def _set_detail(self, text: str = "", tip: str = "") -> None:
-        self._result_detail = text
-        self._show_detail(tip)
+        """A result's finding goes on the one line (it stays until replaced); its numbers in the tooltip."""
+        self._say(text)
+        self.status.setToolTip(tip if text else "")
 
-    def _show_detail(self, tip: str = "") -> None:
-        text = self._result_detail or self._limit
-        set_prose(self.detail, text)
-        self.detail.setToolTip(tip if self._result_detail else "")
+    def _show_idle(self) -> None:
+        """The quiet line under the hero: what to do, or why the sound checks can't run (Mac UX #17)."""
+        why = self._limit
+        self.idle.setText(IDLE_NEEDS_CABLE if why == USB_ONLY else IDLE_LINE if not why or why in PERMANENT else why)
+        self.idle.setToolTip(self._limit)
+        self.idle.setVisible(not self.status.text() and self._line.currentIndex() == 0)
 
     def _limit_reason(self) -> str:
         """Why the audio checks can't run right now ('' when they can), in plain words (UX audit P2-21)."""
@@ -330,15 +368,18 @@ class AudioLightsPage(QWidget):
             act.setEnabled(not reason)
             act.setToolTip(reason)
         free = self._task is None
+        self.check_btn.setVisible(reason not in PERMANENT)  # no dead grey button for what can never work here
         self.check_btn.setEnabled(free and not reason)
         self.check_btn.setToolTip(reason)
         self.audio_btn.setEnabled(free)
         self.lights_btn.setEnabled(free)
         no_pad = self.hub.ds is None
+        self.bar_row.setEnabled(free and not no_pad)
+        self.bar_row.setToolTip(tr("Connect the controller first.") if no_pad else "")
         for act in self.lights_btn.menu_.actions():
             act.setEnabled(not no_pad)
-            act.setToolTip("Connect the controller first." if no_pad else "")
-        self._show_detail()
+            act.setToolTip(tr("Connect the controller first.") if no_pad else "")
+        self._show_idle()
 
     def _result(self, key: str, text: str, verdict: str, tip: str = "") -> None:
         self.chips[key].set(text, verdict)
@@ -355,7 +396,7 @@ class AudioLightsPage(QWidget):
 
     def _need_controller(self) -> bool:
         if self.hub.ds is None:
-            self._say("Connect the controller first.", flash=True)
+            self._say(tr("Connect the controller first."), flash=True)
             return False
         return True
 
@@ -391,7 +432,7 @@ class AudioLightsPage(QWidget):
         if self._task is None and self.mute.feed(s.buttons.mute):
             if self.hub.send(self.hub.output.with_(**self.mute.patch())):
                 self._show_out()
-                self._say("Microphone muted." if self.mute.muted else "Microphone on.", flash=True)
+                self._say(tr("Microphone muted.") if self.mute.muted else tr("Microphone on."), flash=True)
             else:
                 self.mute.muted = not self.mute.muted
 
@@ -406,8 +447,7 @@ class AudioLightsPage(QWidget):
             self._seq = None
         self._job = None
         self._task = None
-        self._ask_key = None
-        self.ask_row.hide()
+        self._clear_question()
         self.dots.setVisible(False)
         self.view.speaker_on = False
         self.view.mic_live = False
@@ -456,42 +496,63 @@ class AudioLightsPage(QWidget):
             self._say(audio.DISCONNECTED, flash=True)
 
     # ------------------------------------------------------------------------------------------ questions
+    def _clear_question(self) -> None:
+        """A question belongs to the test that asked it: resetting the lights or starting another test drops it."""
+        self._ask_key = None
+        self.ask_row.hide()
+        self._line.setCurrentIndex(0)
+
     def _ask(self, key: str, question: str) -> None:
         self._ask_key = key
         self.ask_text.setText(question)
-        self.ask_row.show()
         self._say("")
+        self._line.setCurrentIndex(1)  # the question takes the line's place
+        self.ask_row.show()
 
     def _answer(self, yes: bool) -> None:
-        key, self._ask_key = self._ask_key, None
-        self.ask_row.hide()
-        names = {"speaker": "Speaker", "headphones": "Headphones", "lightbar": "Side lights",
-                 "players": "Player LEDs", "mute": "Mute LED"}
-        problem = {"speaker": "You didn't hear the speaker.", "headphones": "You didn't hear both ears.",
-                   "lightbar": "A colour was missing on a side light.",
-                   "players": "One of the player lights stayed dark.", "mute": "The mute light didn't come on."}
+        key = self._ask_key
+        self._clear_question()
+        names = {"speaker": mark("Speaker"), "headphones": mark("Headphones"), "lightbar": mark("Side lights"),
+                 "players": mark("Player lights"), "mute": mark("Mute light")}
+        problem = {"speaker": mark("You didn't hear the speaker."), "headphones": mark("You didn't hear both ears."),
+                   "lightbar": mark("A colour was missing on a side light."),
+                   "players": mark("One of the player lights stayed dark."),
+                   "mute": mark("The mute light didn't come on.")}
+        if key == "lightbar":  # the light-bar cues are only offered on a controller whose light bar was seen working
+            from ...diagnostics import light_cues
+
+            light_cues.confirm(self.hub, yes)
         if key in names:
+            from ...health import issues
+
+            issues.report_result(self.hub, {"speaker": "sound:speaker", "headphones": "sound:headphones",
+                                            "lightbar": "lights:lightbar", "players": "lights:players",
+                                            "mute": "lights:mute"}[key], "good" if yes else "bad",
+                                 store("{name} works", name=names[key]) if yes else problem[key], "",
+                                 "lights_test" if key in ("lightbar", "players", "mute") else "sound_test")
             tip = ""
             if key == "speaker" and not yes:
-                tip = "Nothing plugged into the jack? Then the speaker or its connection may be faulty."
+                tip = tr("Nothing plugged into the jack? Then the speaker or its connection may be faulty.")
             verdict = "good" if yes else "bad"
-            self._result(key, f"{names[key]} · {RESULT_WORDS[verdict]}", verdict, tip or ("" if yes else problem[key]))
+            self._result(key, tr("{name} · {verdict}", name=tr(names[key]), verdict=RESULT_WORDS[verdict]), verdict,
+                         tip or ("" if yes else tr(problem[key])))
             if not yes:  # the specific finding in words, where you can see it (P2-11)
-                self._set_detail(problem[key], tip)
+                self._set_detail(tr(problem[key]), tip)
 
     # ------------------------------------------------------------------------------------------ speaker, jack
     def test_speaker(self) -> None:
         if self._busy() or not self._need_audio():
             return
-        self._play("speaker", self.tester.play_speaker, "Listen to the speaker.", "Did you hear it?")
+        self._play("speaker", self.tester.play_speaker, tr("Listen to the speaker."), tr("Did you hear it?"))
 
     def test_headphones(self) -> None:
         if self._busy() or not self._need_audio():
             return
-        self._play("headphones", self.tester.play_headphones, "Listen: left ear, then right ear.",
-                   "Did you hear both ears?")
+        self._play("headphones", self.tester.play_headphones, tr("Listen: left ear, then right ear."),
+                   tr("Did you hear both ears?"))
 
     def _play(self, task: str, start, say: str, question: str) -> None:
+        self._clear_question()
         try:
             seconds = start()
         except audio.AudioError as exc:
@@ -516,8 +577,9 @@ class AudioLightsPage(QWidget):
         if self._busy() or not self._need_audio():
             return
         if self.mute.muted:
-            self._say("The microphone is muted. Press the mute button first.", flash=True)
+            self._say(tr("The microphone is muted. Press the mute button first."), flash=True)
             return
+        self._clear_question()
         try:
             self.tester.start_mic()
         except audio.AudioError as exc:
@@ -525,7 +587,7 @@ class AudioLightsPage(QWidget):
             return
         self._task = "mic"
         self.view.mic_live = True
-        self._say("Stay quiet for a second…")
+        self._say(tr("Stay quiet for a second…"))
         self._kick()
 
     def _tick_mic(self) -> None:
@@ -533,7 +595,7 @@ class AudioLightsPage(QWidget):
         el = self.tester.mic_elapsed()
         if el < audio.MIC_QUIET_S:
             return
-        self._say("Now speak or tap near the mic.")
+        self._say(tr("Now speak or tap near the mic."))
         if el >= 1.4 and self.tester.mic_peak < 1e-9:  # not a single non-zero sample: don't make anyone talk to it
             self._finish_mic()
         elif el >= audio.MIC_TOTAL_S:
@@ -543,20 +605,29 @@ class AudioLightsPage(QWidget):
         self._task = None
         self.view.mic_live = False
         res = self.tester.finish_mic(muted=self.mute.muted)
-        self._result("mic", "Microphone · " + RESULT_WORDS[res.verdict.value], res.verdict.value, res.message)
+        self._result("mic", tr("Microphone · {verdict}", verdict=RESULT_WORDS[res.verdict.value]), res.verdict.value,
+                     res.message)
+        if not res.silent:  # all-zero input = blocked or no permission: a retest, not the microphone itself
+            from ...health import issues
+
+            issues.report_result(self.hub, "sound:mic", res.verdict.value,
+                                 mark("Microphone hears clearly") if res.verdict is Verdict.GOOD else res.message, "",
+                                 "sound_test")
         self._say(res.message if res.verdict is not Verdict.GOOD else "")
         if not res.silent:  # the dB readings go in the tooltip; the line says it in words (P2-13)
-            self._set_detail("The microphone hears your voice clearly." if res.verdict is Verdict.GOOD else
-                             "The microphone hears you, but only faintly.",
-                             f"Room {res.floor_db:.0f} dB · voice {res.peak_db:.0f} dB · +{res.rise_db:.0f} dB")
+            self._set_detail(tr("The microphone hears your voice clearly.") if res.verdict is Verdict.GOOD else
+                             tr("The microphone hears you, but only faintly."),
+                             tr("Room {room:.0f} dB · voice {voice:.0f} dB · +{rise:.0f} dB",
+                                room=res.floor_db, voice=res.peak_db, rise=res.rise_db))
 
     # ------------------------------------------------------------------------------------------ automatic check
     def start_check(self) -> None:
         if self._busy() or not self._need_audio():
             return
         if self.mute.muted:
-            self._say("The microphone is muted. Press the mute button first.", flash=True)
+            self._say(tr("The microphone is muted. Press the mute button first."), flash=True)
             return
+        self._clear_question()
         try:
             self._job = self.tester.start_loopback()
         except audio.AudioError as exc:
@@ -566,7 +637,7 @@ class AudioLightsPage(QWidget):
         self._task = "loopback"
         self.view.speaker_on = True
         self.check_btn.setEnabled(False)
-        self._say("Listening to the speaker…")
+        self._say(tr("Listening to the speaker…"))
         self._set_detail("")
         self._kick()
 
@@ -579,25 +650,36 @@ class AudioLightsPage(QWidget):
         if job is None or job.cancelled:
             return
         if job.error:  # the measurement was disturbed, not the hardware: retest
-            self._result("loopback", "Speaker → mic · retest", "watch", job.error)
+            self._result("loopback", tr("Speaker → mic · retest"), "watch", job.error)
             self._say(job.error)
             return
         r = job.result
         if r.silent:
-            self._result("loopback", "Speaker → mic · retest", "watch", audio.MIC_BLOCKED)
+            self._result("loopback", tr("Speaker → mic · retest"), "watch", audio.MIC_BLOCKED)
             self._say(audio.MIC_BLOCKED)
         elif r.detected:
-            self._result("loopback", "Speaker → mic · " + RESULT_WORDS["good"], "good", r.summary())
-            self._set_detail("The microphone heard the speaker's test tone clearly.", r.summary())
+            from ...health import issues
+
+            issues.report_result(
+                self.hub, "sound:loopback", "good", mark("The microphone hears the speaker"), r.summary(), "sound_test"
+            )
+            self._result("loopback", tr("Speaker → mic · {verdict}", verdict=RESULT_WORDS["good"]), "good", r.summary())
+            self._set_detail(tr("The microphone heard the speaker's test tone clearly."), r.summary())
         else:
-            self._result("loopback", "Speaker → mic · " + RESULT_WORDS["bad"], "bad", r.summary())
+            from ...health import issues
+
+            issues.report_result(self.hub, "sound:loopback", "bad", mark("The microphone didn't hear the speaker"),
+                                 r.summary(), "sound_test")
+            self._result("loopback", tr("Speaker → mic · {verdict}", verdict=RESULT_WORDS["bad"]), "bad", r.summary())
             self._say(r.summary())
 
     # ------------------------------------------------------------------------------------------ lights
     def _run_lights(self, task: str, steps: list[lights.LightStep], say: str) -> None:
         if self._busy() or not self._need_controller():
             return
+        self._clear_question()
         self._task = task
+        self.bar_row.setEnabled(False)  # a pick must not fight the test's own colours (back on when it ends)
         self._seq = lights.LightSequence(self.hub, steps)
         self._say_base = say
         many = len(steps) > 1
@@ -608,22 +690,23 @@ class AudioLightsPage(QWidget):
         self._next_light()
 
     def test_lightbar(self) -> None:
-        self._run_lights("lightbar", lights.lightbar_steps(), "Watch the light strips on both sides of the touchpad.")
+        self._run_lights("lightbar", lights.lightbar_steps(),
+                         tr("Watch the light strips on both sides of the touchpad."))
 
     def test_players(self) -> None:
-        self._run_lights("players", lights.player_steps(), "Watch the five lights under the touchpad.")
+        self._run_lights("players", lights.player_steps(), tr("Watch the five lights under the touchpad."))
 
     def test_mute_led(self) -> None:
-        self._run_lights("mute", lights.mute_led_steps(), "Watch the orange light on the mute button.")
+        self._run_lights("mute", lights.mute_led_steps(), tr("Watch the orange light on the mute button."))
 
     def show_battery(self) -> None:
         s = self.hub.latest()
         if s is None:
-            self._say("Connect the controller first.", flash=True)
+            self._say(tr("Connect the controller first."), flash=True)
             return
         step = lights.battery_step(s.battery_level)
-        self._run_lights("battery", [step], f"Battery {s.battery_label}: {lights.led_count(step.player_leds)} of 5 "
-                                            "lights.")
+        self._run_lights("battery", [step], tr("Battery {label}: {count} of 5 lights.", label=s.battery_label,
+                                               count=lights.led_count(step.player_leds)))
 
     def _next_light(self) -> None:
         seq = self._seq
@@ -634,7 +717,7 @@ class AudioLightsPage(QWidget):
         if step is not None:
             if len(seq.steps) > 1:  # "3 of 7": a longer sequence says how far along it is (UX audit P3-12)
                 self.dots.set(seq.index)
-                self._say(f"{self._say_base}  {seq.index + 1} of {len(seq.steps)}")
+                self._say(tr("{say}  {step} of {total}", say=self._say_base, step=seq.index + 1, total=len(seq.steps)))
             self._step_timer.start(int(step.seconds * 1000))
             return
         task, failed = self._task, seq.failed
@@ -648,16 +731,81 @@ class AudioLightsPage(QWidget):
         self._say("")
         if task == "battery":
             return
-        self._ask(task, {"lightbar": "Did both side strips show every colour?",
-                         "players": "Did each light come on in turn?",
-                         "mute": "Did the orange light come on, then pulse?"}[task])
+        self._ask(task, {"lightbar": tr("Did both side strips show every colour?"),
+                         "players": tr("Did each light come on in turn?"),
+                         "mute": tr("Did the orange light come on, then pulse?")}[task])
+
+    def _add_light_pickers(self, menu) -> None:
+        """The controller's other lights, picked here as well as on the Overview (and on the only page there is in the
+        Lite edition): the five player lights and the mute light, as submenus of Lights, the current one ticked."""
+        from PySide6.QtGui import QActionGroup
+        from PySide6.QtWidgets import QMenu
+
+        from .common import flat_menu
+
+        first = menu.actions()[0]
+        sub_players = flat_menu(QMenu(tr("Player lights"), menu))
+        sub_mute = flat_menu(QMenu(tr("Mute light"), menu))
+        menu.insertMenu(first, sub_players)  # the "set" things on top, under a rule the tests below
+        menu.insertMenu(first, sub_mute)
+        menu.insertSeparator(first)
+        self.player_menu, self.mute_menu = sub_players, sub_mute
+        for text, mask in palette.PLAYER_PATTERNS:
+            act = sub_players.addAction(tr(text))
+            act.setCheckable(True)
+            act.setData(mask)
+            act.triggered.connect(lambda _=False, m=mask: self._pick_players(m))
+        for text, value in palette.MUTE_CHOICES:
+            act = sub_mute.addAction(tr(text))
+            act.setCheckable(True)
+            act.setData(value)
+            act.triggered.connect(lambda _=False, v=value: self._pick_mute(v))
+        for sub in (sub_players, sub_mute):
+            group = QActionGroup(sub)
+            group.setExclusive(True)
+            for act in sub.actions():
+                group.addAction(act)
+            sub.aboutToShow.connect(self._tick_light_pickers)
+
+    def _tick_light_pickers(self) -> None:
+        leds, mute = palette.led_state(self.hub)
+        for act in self.player_menu.actions():
+            act.setChecked(leds == act.data())
+        for act in self.mute_menu.actions():
+            act.setChecked(mute == act.data())
+
+    def _pick_players(self, mask: int) -> None:
+        if self._task is not None or not self._need_controller():
+            return
+        palette.set_players(self.hub, mask)
+        self._show_out()
+        self._say(tr("Player lights set."), flash=True)
+
+    def _pick_mute(self, value: int) -> None:
+        if self._task is not None or not self._need_controller():
+            return
+        palette.set_mute_light(self.hub, value)
+        self._show_out()
+        self._say(tr("Mute light on.") if value else tr("Mute light off."), flash=True)
+
+    def _pick_bar(self, key: str) -> None:
+        """A light-bar colour from the row: remembered, sent to the controller, shown in the picture above."""
+        if self._task is not None or not self._need_controller():
+            return
+        palette.remember(key)
+        palette.apply(self.hub, key)
+        self._show_out()
+        self._say(tr("Light bar: {colour}.", colour=tr(palette.label_of(key))), flash=True)
 
     def reset_lights(self) -> None:
         if self._busy() or not self._need_controller():
             return
+        self._clear_question()
         lights.reset_state(self.hub)
+        palette.remember(None)  # the defaults are the defaults: no colour of ours to put back
+        lightbar_bus().changed.emit(palette.DEFAULT)
         self._show_out()
-        self._say("Lights back to the defaults.", flash=True)
+        self._say(tr("Lights back to the defaults."), flash=True)
 
     # ------------------------------------------------------------------------------------------ frame
     def _tick(self) -> None:

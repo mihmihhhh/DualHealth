@@ -36,6 +36,11 @@ def _silent() -> bool:
     return os.environ.get("DSH_SILENT") == "1"
 
 
+# Windows aliases that play on whatever Windows' default is: after a plug-in Windows often makes the controller the
+# default speaker, and the fallback below took "Microsoft Sound Mapper" (first in the list), i.e. the controller (§81)
+FOLLOWS_DEFAULT = ("microsoft sound mapper", "primary sound driver")
+
+
 def pick_output() -> int | None:
     """The system's default output, unless that is the DualSense itself (its speaker is for the speaker test)."""
     import sounddevice as sd
@@ -45,7 +50,8 @@ def pick_output() -> int | None:
     def ok(i: int) -> bool:
         d = devices[i]
         name = str(d["name"]).lower()
-        return d["max_output_channels"] >= 2 and "dualsense" not in name and "wireless controller" not in name
+        return (d["max_output_channels"] >= 2 and "dualsense" not in name and "wireless controller" not in name
+                and not name.startswith(FOLLOWS_DEFAULT))
 
     try:
         default = sd.default.device[1]
@@ -76,6 +82,13 @@ class Player:
         self.sound_volume = 0.5  # 0..1; 0.5 is the designed level, 1.0 is twice as loud (+6 dB), 0 is silent
         self.music_volume = 0.5
         self.started: dict[str, float] = {}  # name → monotonic time it last started (the intro syncs to it)
+        self._paused_for_refresh = False
+        try:
+            from ..haptics import audio as hd_audio
+
+            hd_audio.on_refresh(self._before_refresh, self._after_refresh)  # §80: re-reading devices closes streams
+        except Exception:  # noqa: BLE001 - no audio backend: nothing to refresh
+            pass
 
     # ---------------------------------------------------------------------------------------- lifecycle
     def start(self, sounds_on: bool = True, music_on: bool = True, intro: bool | str = True) -> None:
@@ -119,6 +132,17 @@ class Player:
         except Exception:  # noqa: BLE001
             self._stream = None
             self.enabled = False
+
+    def _before_refresh(self) -> None:
+        """The sound device list is about to be re-read (a sound test after the controller reconnected): close our
+        stream now; it reopens right after (a short pause in the music, §80)."""
+        self._paused_for_refresh = self._stream is not None
+        self.shutdown()
+
+    def _after_refresh(self) -> None:
+        if self._paused_for_refresh:
+            self._paused_for_refresh = False
+            self._open()
 
     def shutdown(self) -> None:
         stream, self._stream = self._stream, None

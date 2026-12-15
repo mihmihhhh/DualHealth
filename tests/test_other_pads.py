@@ -32,7 +32,7 @@ def test_ps4_controller_is_named_once(hub, monkeypatch):
     _pads(monkeypatch, [("PS4", "DualShock 4")])
     for _ in range(3):
         h._try_connect()
-    assert said == ["PS4 pad: not supported"] and h.other_pad == "DualShock 4 (PS4)"
+    assert said == ["PS4 controller: not supported"] and h.other_pad == "DualShock 4 (PS4)"
 
 
 def test_ps3_controller_and_back_to_looking_when_it_goes(hub, monkeypatch):
@@ -42,7 +42,7 @@ def test_ps3_controller_and_back_to_looking_when_it_goes(hub, monkeypatch):
     _pads(monkeypatch, [])
     h._try_connect()
     h._try_connect()
-    assert said == ["PS3 pad: not supported", "Looking for a controller…"] and h.other_pad is None
+    assert said == ["PS3 controller: not supported", "Looking for a controller…"] and h.other_pad is None
 
 
 def test_nothing_connected_says_nothing(hub, monkeypatch):
@@ -65,4 +65,4 @@ def test_help_connection_check_names_it(monkeypatch):
     monkeypatch.setattr(connection, "discover", lambda: [])
     monkeypatch.setattr(connection, "running_conflicts", lambda: [])
     first = connection.diagnose()[0]
-    assert first.status == "bad" and "DualShock 4 (PS4 controller)" in first.detail and "planned" in first.detail
+    assert first.status == "bad" and "DualShock 4 (PS4 controller)" in first.detail and "supported yet" in first.detail

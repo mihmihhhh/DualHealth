@@ -9,8 +9,16 @@ from ..storage.paths import data_dir
 
 DEFAULTS = {"background_tracking": False, "reduced_motion": False, "health_notices": True, "sounds": True,
             "music": True, "intro": True,
-            "sound_volume": 0.5, "music_volume": 0.5,
-            "controller_nav": True}  # 50 % = the levels the sounds were designed at (§46)
+            "sound_volume": 0.5, "music_volume": 0.5,  # volumes: 50 % = the design level (§46)
+            "controller_nav": True, "light_cues": False,
+            "controller_colour": "white", "studio_light": None, "light_hint_seen": False,
+            "welcome_seen": 0,  # about.WELCOME_VERSION last seen
+            "hd_textures": False,  # the 4K model downloaded on purpose (ui/view3d/hdmodel.py); off = the bundled 2K
+            "xbox_translator": False, "xbox_translator_accepted": 0,
+            "xbox_translator_hide": False,  # hide the DualSense from games (HidHide): opt-in, asked first (owner 12-14)
+            "xbox_translator_kind": "xbox",  # what games see: "xbox" or "playstation" (a PS4 controller, §98)
+            "language": "system"}  # "system" = the OS language if it is one of the 12 (i18n/languages.py), else English
+# controller_colour / studio_light: the Overview's 3D controller (ui/widgets/hero3d.py)
 
 
 def is_scratch() -> bool:

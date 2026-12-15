@@ -10,6 +10,7 @@ import time
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from ..diagnostics import internals as ic
+from ..i18n import tr
 from ..protocol.calibration import NvsStatus
 from ..protocol.constants import Transport
 
@@ -49,12 +50,12 @@ class InternalCheckRunner(QObject):
         if self.running:
             return
         if self.hub.ds is None or self.hub.info is None:
-            self.failed.emit("Connect the controller first.")
+            self.failed.emit(tr("Connect the controller first."))
             return
         if self._worker is not None and self._worker.is_alive():
             self._worker.join(2.0)  # the previous run's memory step must finish its restore before we touch memory
             if self._worker.is_alive():
-                self.failed.emit("The previous check is still finishing. Try again in a moment.")
+                self.failed.emit(tr("The previous check is still finishing. Try again in a moment."))
                 return
         self._run += 1
         self.running = True
@@ -63,7 +64,7 @@ class InternalCheckRunner(QObject):
         self._orig_mute = bool(latest.mic_muted) if latest is not None else False
         self._phase = "rest"
         self._phase_until = time.monotonic() + REST_S
-        self.progress.emit("Measuring at rest… leave the controller still on a table.")
+        self.progress.emit(tr("Measuring at rest… leave the controller still on a table."))
         self._timer.start(5)
 
     def stop(self) -> None:
@@ -95,7 +96,7 @@ class InternalCheckRunner(QObject):
         now = time.monotonic()
         if self._phase == "rest" and now >= self._phase_until:
             self._phase = "echo"
-            self.progress.emit("Timing the controller's responses…")
+            self.progress.emit(tr("Timing the controller's responses…"))
             self._next_echo()
         elif self._phase == "echo":
             waited = time.perf_counter() - self._t0
@@ -105,7 +106,7 @@ class InternalCheckRunner(QObject):
                     self._timer.stop()
                     self._set_mute(self._orig_mute)  # leave the microphone exactly as it was
                     self._phase = "memory"
-                    self.progress.emit("Checking the calibration memory…")
+                    self.progress.emit(tr("Checking the calibration memory…"))
                     self._worker = threading.Thread(target=self._memory_work, args=(self._run,), daemon=True)
                     self._worker.start()
                 else:
@@ -172,7 +173,7 @@ class InternalCheckRunner(QObject):
         self.running = False
         self._phase = ""
         if isinstance(result, Exception):
-            self.failed.emit("Stopped: the controller stopped answering during the check." + self._leftover())
+            self.failed.emit(tr("Stopped: the controller stopped answering during the check.") + self._leftover())
             return
         memory, storage_view, fw_a, fw_b, motion_cal = result
         usb = self.hub.ds is not None and self.hub.ds.transport is Transport.USB
@@ -195,6 +196,9 @@ class InternalCheckRunner(QObject):
                 store.close()
         except Exception:  # noqa: BLE001 - the check result still shows even if it can't be saved
             pass
+        from ..health import issues
+
+        issues.report_found(self.hub, issues.from_internal(report.to_dict()), "internal")  # known issues
 
     def _leftover(self) -> str:
         """If the run ended between the test nudge and its restore, say so: a dropped Bluetooth link leaves the
@@ -202,8 +206,8 @@ class InternalCheckRunner(QObject):
         if not self._nudged:
             return ""
         self._nudged = False
-        return (" The test value may still be in the controller's working memory: restart the controller (hold PS for "
-                "10 seconds, then press PS) to clear it. Nothing permanent was changed.")
+        return " " + tr("The test value may still be in the controller's working memory: restart the controller "
+                        "(hold PS for 10 seconds, then press PS) to clear it. Nothing permanent was changed.")
 
     def _on_disconnected(self, _reason: str) -> None:
         if self.running:
@@ -211,4 +215,4 @@ class InternalCheckRunner(QObject):
             self._phase = ""
             self._timer.stop()
             left = self._leftover()
-            self.failed.emit("Stopped: the controller disconnected." + (left or " Nothing was changed."))
+            self.failed.emit(tr("Stopped: the controller disconnected.") + (left or " " + tr("Nothing was changed.")))

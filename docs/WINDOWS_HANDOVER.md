@@ -1,3 +1,7 @@
+> **Status 2026-12-15: historical.** This was the plan for the Windows port, written on 2026-12-13. The port, the Compatibility
+> page (the Xbox or PS4 translator) and the in-app guide are done. What is still open, with its evidence, is in
+> `docs/LIMITATIONS.md`; the decisions and measurements are in `docs/PROJECT_NOTES.md`. Read the rest as background.
+
 # DualHealth: Windows handover (written on the Mac, 2026-12-13)
 
 This file is for whoever continues DualHealth on Windows. That may be an agent working on the owner's PC, or the
@@ -179,7 +183,7 @@ Status:
 | Tracker priority | Interactive ProcessType (Background dropped 0.7–13 % of reports) | none | **measure**: Windows 11 "efficiency mode" / power throttling may throttle a background process; if reports drop, opt out (SetProcessInformation ProcessPowerThrottling) |
 | `ui/theme.os_reduce_motion()` | NSWorkspace accessibilityDisplayShouldReduceMotion | returns False | **stub** → read SPI_GETCLIENTAREAANIMATION |
 | `haptics/bt.py _latency_critical()` | NSProcessInfo latency-critical activity while streaming | no-op | maybe: timeBeginPeriod(1) during BT haptics streaming if pacing is late |
-| `haptics/bt_audio._libopus()` | Homebrew libopus.dylib | looks for `opus.dll` on PATH | **missing**: ship opus.dll (x64) beside the app; until then BT speaker says libopus missing |
+| `haptics/bt_audio._libopus()` | Homebrew libopus.dylib | looks for `opus.dll` on PATH | **done (§79)**: `native/libopus-0.dll` (MSYS2 Opus 1.6.1, x64) shipped in the package; full paths only |
 | `haptics/audio.find_device()` / `diagnostics/audio.py` | DualSense = Core Audio device, 4 out / 2 in | must find "Wireless Controller"/"DualSense" with ≥ 4 out (WASAPI/MME/DirectSound list it differently) | **verify** channel count per host API; HD haptics need 4 output channels (ch 3/4) |
 | `sound/mixer.pick_output()` | default output unless it's the DualSense | same | verify |
 | `diagnostics/audio.MIC_BLOCKED` text | names macOS privacy settings | same text | **missing**: Windows text (Settings → Privacy → Microphone → "Let desktop apps access your microphone") |
@@ -264,46 +268,53 @@ Do it on **Windows 10 first** (the owner's PC), then Windows 11.
 - Write each result into PROJECT_NOTES as a new section, with numbers: reports per second, drops, times.
 
 **A. Setup**
-- [ ] setup.ps1 runs.
-- [ ] The platform check has no ✗.
-- [ ] Full test suite: note the pass count.
+- [x] setup.ps1 runs. (Windows 10, §70)
+- [x] The platform check has no ✗. (§70: warnings only: libopus; SDL2 fixed)
+- [x] Full test suite: note the pass count. (§70: 706 passed, 5 failed (1 timing, 4 in the 3D session's
+  tests: file encoding), 10 skipped)
 
 **B. USB**
-- [ ] Every page with live input.
-- [ ] Checkup: grade A on the healthy controller.
-- [ ] Internal check.
-- [ ] Drift and range checks.
-- [ ] Centre wizard → Keep permanently → verified after the restart.
-- [ ] Range calibration → Keep.
-- [ ] Fine-tune; centre from flicks; restore; Undo; Cancel/Esc mid-wizard.
-- [ ] Buttons: all 19 inputs; bounce test.
-- [ ] Triggers: effects, motor test, range.
-- [ ] Haptics: rumble and HD haptics.
-- [ ] Sound & light: speaker, headphones, mic loopback, lights, mute.
-- [ ] Touch & motion.
+- [x] Every page with live input. (§78)
+- [x] Checkup: grade A on the healthy controller. (§78)
+- [x] Internal check. (§78)
+- [x] Drift and range checks. (§78)
+- [x] Centre wizard → Keep permanently → verified after the restart. (§78: Keep + verify via Centre from flicks;
+  §81: corner wizard retested, warning works, result worse than saved so undone)
+- [x] Range calibration → Keep. (§81: re-centre hang found and fixed; kept, verified, centred)
+- [x] Fine-tune; centre from flicks; restore; Undo; Cancel/Esc mid-wizard. (§78; restore §80)
+- [x] Buttons: all 19 inputs; bounce test. (§78: bounce covered by 0 drops)
+- [x] Triggers: effects, motor test, range. (§78)
+- [x] Haptics: rumble and HD haptics. (§78, WASAPI)
+- [ ] Sound & light: speaker, headphones, mic loopback, lights, mute. (§78: all but headphones: none to hand;
+  loopback fixed)
+- [x] Touch & motion. (§78)
 
 **C. Bluetooth**
-- [ ] Pair using the in-app steps (Windows 10 wording).
-- [ ] Report rate (compare with the Mac's ~66/s).
+- [x] Pair using the in-app steps (Windows 10 wording). (§81)
+- [x] Report rate (compare with the Mac's ~66/s). (§81: ~690/s, 0 lost)
 - [ ] Everything in B that is ✅ for BT in section 4.
-- [ ] HD haptics over BT: % of reports skipped.
-- [ ] BT speaker (standard 0x39 first). **Never run the GREEN variant of `tools/bt_speaker_light.py`** (it jammed
+- [x] HD haptics over BT: % of reports skipped. (§81: 0 %; the check's HD step fixed)
+- [x] BT speaker (standard 0x39 first). (§81: heard; 89 reports, 0 late) **Never run the GREEN variant of `tools/bt_speaker_light.py`** (it jammed
   the controller until the reset hole, §51).
-- [ ] Classic rumble latch: does the app leave the pad latched?
-- [ ] Range calibration over BT (new).
+- [x] Classic rumble latch: does the app leave the pad latched? (§81: no; a crash buzzes ~5 s)
+- [x] Range calibration over BT (new). (§81: works, temporary; Undo restores all 12 values; Keep still needs the cable)
 
 **D. Background**
-- [ ] Enable tracking.
-- [ ] Quit the app → the tracker takes over (time it).
-- [ ] Use the pad 3 min.
-- [ ] Reopen the app → it takes over again.
-- [ ] History: no gap; ONE battery run across the hand-over (the §64 fix).
-- [ ] Log off and on → the tracker starts at login.
-- [ ] Measure dropped reports over 150 s.
+- [x] Enable tracking. (Fixed: the switch's tracker had a black console window; closing it killed it, §81.)
+- [x] Quit the app → the tracker takes over (time it). 0–1 s over Bluetooth.
+- [x] Use the pad 3 min.
+- [x] Reopen the app → it takes over again. 0 s.
+- [x] History: no gap; ONE battery run across the hand-over (the §64 fix). One run across app → tracker → app →
+      tracker. (Found and fixed: impossible Bluetooth lost counts, §81.)
+- [x] Log off and on → the tracker starts at login. Owner preferred not to sign out: the exact Run-key command was
+      run as the normal user (pythonw, no window, ~2 % of one core, 23 MB); Windows running the Run key itself is
+      standard (DSX starts the same way). A real sign-out stays worth doing once.
+- [x] Measure dropped reports over 150 s. Tracker over Bluetooth, 3 min: 116,200 reports, 2 lost (0.002 %).
 
 **E. Data safety**
-- [ ] Damage settings.json and history.sqlite by hand → the app restores from `.bak` / backups.
-- [ ] Daily backup folder created.
+- [x] Damage settings.json and history.sqlite by hand → the app restores from `.bak` / backups. (§71, scratch
+  folder, controllers.json too; `tools/data_safety_check.py`)
+- [x] Daily backup folder created. (§71)
 - [ ] Uninstall and reinstall (packaged build) → history still there.
 
 **F. Games and coexistence**
@@ -329,7 +340,12 @@ Do it on **Windows 10 first** (the owner's PC), then Windows 11.
 6. Windows wording + reduce motion (6.1.5–6).
 7. Packaging (6.2).
 8. Windows 11 pass of 7A–7G.
-9. Then, by choice: Xbox translator, PS4, toasts.
+9. Then, by choice: PS4, toasts, and a **tray icon for the background tracker** (owner, 2026-12-13: "stays on
+   the taskbar with a little icon"; Open DualHealth / Pause tracking / battery). UI: design it with the Mac session
+   (menu-bar icon there). Costs the tracker Qt (~23 → ~60–80 MB).
+10. **Last of all: the Xbox translator** (owner, 2026-12-13): only after everything works, the UI is done
+    (3D controller included) and Mac/Windows parity is proven. Needs a warning before installing the driver and a
+    disclaimer first (§45–46).
 
 ## 9. Rules that carry over (don't break these)
 

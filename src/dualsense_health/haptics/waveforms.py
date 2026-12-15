@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..i18n import mark
+
 SR = 48000
 
 
@@ -78,10 +80,10 @@ def stereo4(left: np.ndarray | None, right: np.ndarray | None) -> np.ndarray:
     return buf
 
 
-PATTERNS = {
-    "Pulse": lambda: tone(150, 0.6),
-    "Sweep": lambda: sweep(),
-    "Clicks": lambda: clicks(),
-    "Heartbeat": lambda: heartbeat(),
-    "Rain": lambda: rain(),
+PATTERNS = {  # the English name is the id; the UI shows tr(name)
+    mark("Pulse"): lambda: tone(150, 0.6),
+    mark("Sweep"): lambda: sweep(),
+    mark("Clicks"): lambda: clicks(),
+    mark("Heartbeat"): lambda: heartbeat(),
+    mark("Rain"): lambda: rain(),
 }

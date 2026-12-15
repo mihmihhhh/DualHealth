@@ -73,6 +73,9 @@ class OutputState:
     # Only claim the rumble motors when rumbling (or when stopping a rumble). Verified 2026-12-12: while the
     # report sets HAPTICS_SELECT, HD haptics sent as audio on channels 3/4 are silenced.
     include_rumble: bool | None = None  # None = automatic (only if a motor value is non-zero)
+    # False: leave the trigger effects as they are (a report that only carries rumble or a colour, sent by a second
+    # process, must not switch off a trigger effect the app is playing). Default: both triggers set, as always.
+    include_triggers: bool = True
 
     def with_(self, **changes) -> OutputState:
         return replace(self, **changes)
@@ -82,7 +85,7 @@ def build_common(s: OutputState) -> bytes:
     if len(s.right_trigger) != EFFECT_SIZE or len(s.left_trigger) != EFFECT_SIZE:
         raise ValueError("trigger effects must be 11 bytes")
     c = bytearray(COMMON_SIZE)
-    c[0] = VF0_RIGHT_TRIGGER | VF0_LEFT_TRIGGER
+    c[0] = (VF0_RIGHT_TRIGGER | VF0_LEFT_TRIGGER) if s.include_triggers else 0
     rumble = s.include_rumble if s.include_rumble is not None else bool(s.rumble_left or s.rumble_right)
     if rumble:
         if s.vibration_v2:
@@ -128,6 +131,27 @@ def build_common(s: OutputState) -> bytes:
         c[1] |= VF1_POWER_SAVE
         c[9] = POWER_SAVE_MIC_MUTE if s.mic_mute else 0
     return bytes(c)
+
+
+def plan_reports(state: OutputState, was_rumbling: bool, lightbar_claimed: bool,
+                 vibration_v2: bool) -> tuple[list[OutputState], bool, OutputState]:
+    """The output reports one `send` is made of, whether the light bar is claimed afterwards, and the state
+    itself. One place for the app's controller (device.DualSense.send) and the background tracker's translator
+    (monitor/translate.py), so the two can never drift apart: a stop report that releases the motors, the light bar
+    taken over once per connection."""
+    if state.include_rumble is None and was_rumbling and not (state.rumble_left or state.rumble_right):
+        state = state.with_(include_rumble=True)  # send motors 0 once so the rumble actually stops
+    state = state.with_(vibration_v2=vibration_v2)
+    main, reports = state, [state]
+    if state.lightbar is not None and not lightbar_claimed:
+        # first colour on this connection: take the lightbar over from the firmware once, in its own report
+        # (Sony's dualsense_reset_leds), then the colour. Sent with every colour, the setup kept the strips dark.
+        reports.insert(0, state.with_(lightbar=None, lightbar_setup=True, include_rumble=False))
+        lightbar_claimed = True
+    if state.include_rumble and not (state.rumble_left or state.rumble_right):
+        # the stop report claims the motors (HAPTICS_SELECT); release them so HD haptics work again
+        reports.append(state.with_(include_rumble=False))
+    return reports, lightbar_claimed, main
 
 
 def build_output_report(s: OutputState, transport: Transport, seq: int = 0) -> bytes:

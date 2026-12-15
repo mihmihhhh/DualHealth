@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 import psutil
 
+from ..i18n import tr
+
 
 @dataclass(frozen=True, slots=True)
 class KnownApp:
@@ -17,21 +19,22 @@ class KnownApp:
 
 KNOWN_APPS = (
     KnownApp("Steam", ("steam", "steam_osx", "steamwebhelper"),
-             "Steam Input can manage the controller and may override trigger effects, rumble or the lightbar.",
-             "Usually fine alongside us. If tests look wrong, close Steam or turn off Steam Input for PlayStation "
-             "controllers while testing."),
+             tr("Steam Input can manage the controller and may override trigger effects, rumble or the light bar."),
+             tr("Usually fine alongside DualHealth. If tests look wrong, close Steam or turn off Steam Input for "
+                "PlayStation controllers while testing.")),
     KnownApp("DSX (DualSenseX)", ("dsx", "dualsensex"),
-             "DSX drives triggers, LEDs and haptics itself and may emulate a virtual Xbox controller.",
-             "Pause or close DSX while running trigger tests, or its effects will replace ours."),
+             tr("DSX drives triggers, LEDs and haptics itself and may emulate a virtual Xbox controller."),
+             tr("Pause or close DSX while running trigger tests, or its effects will replace DualHealth's.")),
     KnownApp("DS4Windows", ("ds4windows",),
-             "DS4Windows can open the controller exclusively and hide it from other apps.",
-             "If we can't open the controller, stop DS4Windows (or untick 'Hide DS4 Controller') while testing."),
+             tr("DS4Windows can open the controller exclusively and hide it from other apps."),
+             tr("If DualHealth can't open the controller, stop DS4Windows (or untick 'Hide DS4 Controller') while "
+                "testing.")),
     KnownApp("reWASD", ("rewasd", "rewaseng", "rewasdservice"),
-             "reWASD can remap or hide the physical controller.",
-             "Disable the reWASD config for this controller while testing."),
+             tr("reWASD can remap or hide the physical controller."),
+             tr("Disable the reWASD config for this controller while testing.")),
     KnownApp("HidHide", ("hidhideclient", "hidhidecli"),
-             "HidHide hides controllers from apps that aren't on its allow list.",
-             "Open HidHide and add DualSense Health to the allowed applications, or untick the controller."),
+             tr("HidHide hides controllers from apps that aren't on its allow list."),
+             tr("Open HidHide and add DualHealth to the allowed applications, or untick the controller.")),
 )
 
 

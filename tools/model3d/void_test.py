@@ -137,6 +137,7 @@ JS_SETUP = r"""
   window.__void = {
     hidden, swapped, idNames, lastIds: {},
     pose(spec) {
+      this.spec = spec;   // shoot() re-applies it: the rig loop can run between JS calls
       for (const d of rig.drivers) { d.node.position.copy(d.rest.p); d.node.quaternion.copy(d.rest.q); }
       for (const [name, val] of Object.entries(spec)) {
         const d = rig.byName.get(name);
@@ -161,6 +162,7 @@ JS_SETUP = r"""
       return true;
     },
     shoot(posMm, tgtMm, w, h) {
+      if (this.spec) this.pose(this.spec);
       if (!rt || rt.width !== w || rt.height !== h) {
         if (rt) rt.dispose();
         rt = new THREE.WebGLRenderTarget(w, h, { samples: 0 });
@@ -241,6 +243,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cam", action="append", default=[], metavar="NAME=px,py,pz,tx,ty,tz",
                     help="extra camera (glTF mm); with --cam only these cameras run")
     ap.add_argument("--hide", default="", help="comma list of node names to hide (diagnostics)")
+    ap.add_argument("--no-dark", action="store_true", help="hide the dark interior liner (well_dark): compare "
+                    "silhouettes with/without it to find liner poking OUT of the shell")
     ap.add_argument("--each", action="store_true", help="also one pose per pressed button (press_<name>)")
     ap.add_argument("--ids", action="store_true", help="report which node:material owns the visible back faces")
     a = ap.parse_args(argv)
@@ -249,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     from PIL import Image
     from PySide6.QtWidgets import QApplication
 
-    from dualsense_health.ui.view3d.demo import DemoWindow, js, wait
+    from dualsense_health_dev.view3d.demo import DemoWindow, js, wait
 
     w, h = (int(v) for v in a.size.split("x"))
     app = QApplication.instance() or QApplication(sys.argv[:1])
@@ -272,6 +276,9 @@ def main(argv: list[str] | None = None) -> int:
             nm, vals = c.split("=")
             v6 = [float(x) for x in vals.split(",")]
             cams[nm] = (tuple(v6[:3]), tuple(v6[3:]))
+    if a.no_dark:
+        js(v, app, "(() => { let n = 0; dsh._debug.model.traverse((o) => { if (o.isMesh && o.material.uniforms && "
+                   "o.material.uniforms.uDark.value === 1) { o.visible = false; n++; } }); return n; })()")
     if a.hide:
         js(v, app, "(() => { const m = dsh._debug.model; for (const n of %s) { const o = m.getObjectByName(n); "
                    "if (o) o.visible = false; } return 1; })()" % json.dumps(a.hide.split(",")))

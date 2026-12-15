@@ -1,8 +1,10 @@
 [project]
 name = "dualsense-health"
 version = "0.1.0"
-description = "DualSense controller health, diagnostics and live 3D view (Windows + macOS)"
+description = "A health check for your PS5 DualSense controller: test every part, fix stick drift, and keep a record of how it is doing over time."
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     "hidapi>=0.16.0",
     "numpy>=2.5.5",
@@ -24,6 +26,9 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.7",
 ]
+packaging = [
+    "pyinstaller>=6.11",
+]
 
 [tool.ruff]
 line-length = 120
@@ -37,3 +42,4 @@ select = ["E", "F", "I", "UP", "B"]
 testpaths = ["tests"]
 # an exception in a background thread (reader, tracker, writer) must fail the test, not just warn
 filterwarnings = ["error::pytest.PytestUnhandledThreadExceptionWarning"]
+markers = ["slow: builds the real window once per language (tests/test_i18n_fit.py); skip with -m 'not slow'"]

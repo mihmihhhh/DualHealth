@@ -7,6 +7,8 @@ Created and removed by the same Settings switch as the tracker itself (control.s
 - Linux: an XDG autostart .desktop file.
 
 The tracker is single-instance (tracker.claim_single_instance), so a login start and an app start never both run.
+DualHealth and DualHealth Lite share this ONE entry (same label / value name) and the same data folder: with both
+installed there is still one tracker, and `repair` leaves an entry that points at the other edition alone.
 Never registered for the simulator: a login item pointing at simulated data would track the real controller there.
 """
 
@@ -18,18 +20,22 @@ import shlex
 import sys
 from pathlib import Path
 
+from .. import edition, launch
+
 LABEL = "com.dualsensehealth.tracker"
 WIN_VALUE = "DualSenseHealthTracker"
 WIN_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
 def _command() -> list[str]:
-    exe = sys.executable
-    if sys.platform == "win32":
+    """The frozen app is a windowed DualHealth.exe (`--tracker`); from source, pythonw.exe so no console appears.
+    On the Mac the frozen app is DualHealth.app: the login item runs its own executable with `--tracker`."""
+    exe = launch.bundle_executable() if sys.platform == "darwin" else sys.executable
+    if sys.platform == "win32" and not launch.frozen():
         w = Path(exe).with_name("pythonw.exe")
         if w.exists():
             exe = str(w)
-    return [exe, "-m", "dualsense_health.monitor"]
+    return launch.child_command(launch.TRACKER, executable=exe)
 
 
 def _env() -> dict[str, str]:
@@ -54,6 +60,8 @@ def enable() -> bool:
     """Register the login start. Returns False when it could not be registered (never raises)."""
     if _simulated():
         return False
+    if sys.platform == "darwin" and launch.in_transient_location():
+        return False  # run from the disk image: the entry would point at a volume that is gone after eject
     try:
         if sys.platform == "darwin":
             p = _plist_path()
@@ -71,10 +79,8 @@ def enable() -> bool:
         elif sys.platform == "win32":
             import winreg
 
-            cmd = " ".join(f'"{a}"' if " " in a else a for a in _command())
-            if env := _env():  # Run entries have no env; the tracker accepts the folder as an argument instead
-                cmd += f' --data-dir "{env["DSH_DATA_DIR"]}"'
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            cmd = _win_command()
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
                 winreg.SetValueEx(k, WIN_VALUE, 0, winreg.REG_SZ, cmd)
         else:
             p = _desktop_path()
@@ -106,6 +112,46 @@ def disable() -> None:
             _desktop_path().unlink(missing_ok=True)
     except OSError:
         pass
+
+
+def _win_command() -> str:
+    cmd = " ".join(f'"{a}"' if " " in a else a for a in _command())
+    if env := _env():  # Run entries have no env; the tracker accepts the folder as an argument instead
+        cmd += f' --data-dir "{env["DSH_DATA_DIR"]}"'
+    return cmd
+
+
+def registered() -> list[str] | str | None:
+    """What the login entry runs now (Windows: the command line; macOS: the arguments), None if there is none."""
+    try:
+        if sys.platform == "darwin":
+            p = _plist_path()
+            return plistlib.loads(p.read_bytes()).get("ProgramArguments") if p.exists() else None
+        if sys.platform == "win32":
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY) as k:
+                return winreg.QueryValueEx(k, WIN_VALUE)[0]
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return None
+    return None
+
+
+def repair() -> bool:
+    """The app moved or was updated: an existing login entry still points at the old program (it would fail at login
+    without a word). Point it at this one. Only touches an entry that already exists, never creates one, and never
+    for the simulator. True if it was rewritten."""
+    if _simulated() or sys.platform not in ("darwin", "win32"):
+        return False
+    now = registered()
+    if now is None:
+        return False
+    want = _command() if sys.platform == "darwin" else _win_command()
+    if now == want:
+        return False
+    if launch.entry_belongs_to_other_edition(now, edition.name()):
+        return False  # DualHealth and DualHealth Lite share ONE login entry; whichever turned tracking on owns it
+    return enable()
 
 
 def is_enabled() -> bool:
