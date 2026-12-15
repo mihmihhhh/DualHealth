@@ -55,7 +55,7 @@ def main() -> None:
     text(80, 270, 72, QFont.Weight.DemiBold, "#FFFFFF", "DualHealth")
     text(82, 372, 26, QFont.Weight.Normal, "#C9C9CF", "A health check for your\nPS5 DualSense controller.")
     text(82, 462, 19, QFont.Weight.Normal, "#8A8A93",
-         "Test every part · Fix stick drift\nTrack its health · Xbox / PS4 translator")
+         "Test every part · Fix stick drift\nTrack its health over time · 12 languages")
 
     path = QPainterPath()
     path.addRoundedRect(QRectF(82, 540, 250, 42), 21, 21)
