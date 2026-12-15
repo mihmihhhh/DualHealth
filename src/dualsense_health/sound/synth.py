@@ -278,7 +278,15 @@ def ambient_cached(cache_dir) -> np.ndarray:
     import hashlib
     from pathlib import Path
 
-    key = hashlib.sha1(Path(__file__).read_bytes() + f"{RATE}/{LOOP_S}".encode()).hexdigest()[:12]
+    try:
+        source = Path(__file__).read_bytes()
+    except OSError:
+        # The installed app (PyInstaller) ships compiled modules, not this .py file: reading it failed, and that
+        # silenced every sound after the intro. Key on the app version instead; each release rebuilds the music once.
+        from .. import __version__
+
+        source = f"app {__version__}".encode()
+    key = hashlib.sha1(source + f"{RATE}/{LOOP_S}".encode()).hexdigest()[:12]
     path = Path(cache_dir) / f"ambient-{key}.npy"
     try:
         loop = np.load(path, allow_pickle=False)

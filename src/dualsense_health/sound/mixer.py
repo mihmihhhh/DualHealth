@@ -108,13 +108,17 @@ class Player:
                         self._open()  # as soon as the first sound exists; the loop joins when it's ready
                     if intro:
                         self.play(first)
+        except Exception:  # noqa: BLE001 - no audio is better than a broken app
+            self.enabled = False
+            return
+        try:
             from ..storage.paths import data_dir
 
             self._loop = synth.ambient_cached(data_dir() / "cache")
-            self._ready.set()
-            self._retarget()
-        except Exception:  # noqa: BLE001 - no audio is better than a broken app
-            self.enabled = False
+        except Exception:  # noqa: BLE001 - the music failed: the interface sounds still play, only the music stays off
+            self._loop = None
+        self._ready.set()
+        self._retarget()
 
     def _open(self) -> None:
         if self._stream is not None:

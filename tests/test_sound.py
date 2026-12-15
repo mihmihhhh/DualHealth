@@ -201,3 +201,34 @@ def test_never_falls_back_to_a_windows_alias_that_follows_the_default(monkeypatc
     assert player_mod.pick_output() == 1
     monkeypatch.setattr(sd.default, "device", [0, 3])
     assert player_mod.pick_output() == 1
+
+
+# ---------------------------------------------------------------------------------------------- the installed app
+def test_music_cache_works_without_the_source_file(tmp_path, monkeypatch):
+    """The installed app (PyInstaller) has no synth.py on disk. Reading it used to raise, which silenced every
+    sound after the intro (v0.1.0)."""
+    fake = np.zeros((synth.LOOP_S * synth.RATE, 2), dtype=np.float32)
+    calls = []
+    monkeypatch.setattr(synth, "__file__", str(tmp_path / "missing" / "synth.py"))
+    monkeypatch.setattr(synth, "ambient", lambda: calls.append(1) or fake)
+    first = synth.ambient_cached(tmp_path / "cache")
+    again = synth.ambient_cached(tmp_path / "cache")
+    assert first.shape == again.shape == fake.shape
+    assert calls == [1], "built once, then read from the cache"
+    assert len(list((tmp_path / "cache").glob("ambient-*.npy"))) == 1
+
+
+def test_a_music_failure_keeps_the_interface_sounds(tmp_path, monkeypatch):
+    monkeypatch.delenv("DSH_SILENT", raising=False)
+    monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
+    p = player_mod.Player()
+    monkeypatch.setattr(p, "_open", lambda: None)  # no audio device in tests
+
+    def broken(_cache_dir):
+        raise RuntimeError("music failed")
+
+    monkeypatch.setattr(synth, "ambient_cached", broken)
+    p._render(True)
+    assert p.enabled and p.will_play(), "clicks still play"
+    assert p._loop is None and p._target == 0, "only the music stays off"
+    assert set(synth.ONE_SHOTS) <= set(p._sounds)
