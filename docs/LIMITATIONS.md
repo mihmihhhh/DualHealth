@@ -190,8 +190,9 @@ list at the end rather than deleting it.
 
 ## Platforms
 
-- **Windows 11 has not been tested at all.** Its Bluetooth stack and pairing screens differ from Windows 10. *Not
-  explored* (§67)
+- **Windows 11 has not been tested yet.** DualHealth was tested on Windows 10. In theory it should work on Windows 11 too
+  (same APIs, and CI runs on Windows Server 2025, the Windows 11 generation), but its Bluetooth stack and pairing
+  screens differ, so this is unconfirmed. *Not explored* (§67)
 - **Still open on Windows 10**: headphones; uninstall and reinstall; games and coexistence (Steam Input, DSX,
   DS4Windows, HidHide); the UI pass (60 fps, display scaling, dark/light, reduced motion). *Not explored* (handover §7)
 - **Packaging**: the Windows build is large (~630 MB) and isn't signed (SmartScreen will warn). The installer is built
