@@ -1,3 +1,7 @@
+> **Status 2026-12-15: historical.** This was the plan for the Windows port, written on 2026-12-13. The port, the Compatibility
+> page (the Xbox or PS4 translator) and the in-app guide are done. What is still open, with its evidence, is in
+> `docs/LIMITATIONS.md`; the decisions and measurements are in `docs/PROJECT_NOTES.md`. Read the rest as background.
+
 # DualHealth: Windows handover (written on the Mac, 2026-12-13)
 
 This file is for whoever continues DualHealth on Windows. That may be an agent working on the owner's PC, or the

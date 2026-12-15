@@ -170,8 +170,10 @@ list at the end rather than deleting it.
 
 ## History, tracking and the background
 
-- **Background tracking is off by default**, and closing the window quits the app. There is no tray or menu-bar
-  icon yet; a Windows tray icon is planned. *Gap* (§31, §56)
+- **Background tracking is off by default.** Closing the window quits the app, but the background helper (the tracker,
+  if you switched tracking on, and the translator, if it is on) keeps running without a window. There is no tray or
+  menu-bar icon yet, so the helper is invisible; switch it off in Settings (tracking) or on the Compatibility page
+  (translator). *Gap* (§31, §56, §99)
 - **If the app is killed, up to the last minute of history is lost.** A crash from an error now stops rumble and
   trigger effects at once and is written to the log (§84); a forced kill (Task Manager) still can't clean up.
   *Known problem* (§56, §84)
@@ -182,8 +184,9 @@ list at the end rather than deleting it.
 - **No roll-up of old minutes yet.** A year of 24/7 tracking is ~200 MB. *Gap* (§55, §59)
 - **A real Windows sign-out and sign-in was never done.** The start-at-login command was run by hand instead.
   *Not explored* (§71)
-- **Turn off controller works over Bluetooth only** (a cable keeps the pad on). On the Mac it needs Bluetooth
-  permission and says so if it times out. On Windows it has not run on a real PC yet. *Not explored*
+- **Turn off controller works over Bluetooth only** (a cable keeps the controller on). On the Mac it needs Bluetooth
+  permission and says so if it times out. On Windows the call was checked on a real PC (the radio is found and Windows
+  accepts the request, with no administrator rights), but not yet with a real controller switching off. *Not explored*
 
 ## Platforms
 
@@ -191,8 +194,10 @@ list at the end rather than deleting it.
   explored* (§67)
 - **Still open on Windows 10**: headphones; uninstall and reinstall; games and coexistence (Steam Input, DSX,
   DS4Windows, HidHide); the UI pass (60 fps, display scaling, dark/light, reduced motion). *Not explored* (handover §7)
-- **Packaging**: the Windows build is large (~630 MB) and isn't signed (SmartScreen will warn). An installer is
-  built by CI but not yet tried on a real PC. The macOS .app hasn't been built, signed or notarised. *Gap* (§71, §84)
+- **Packaging**: the Windows build is large (~630 MB) and isn't signed (SmartScreen will warn). The installer is built
+  by CI; it has not been tried on a clean real PC. The Mac app is built by CI and ad-hoc signed, but not notarised, so
+  macOS asks once to open it (README, docs/RELEASE_MAC.md). Only one edition (full or Lite) should be installed at a
+  time. *Gap* (§71, §84)
 - **Windows draws a few symbols as empty boxes** (the menu pill's "⌃"), so Windows uses the words Cross/Circle
   instead of ✕ ○. *Known problem* (§71, §81)
 - **No firmware updates**: the app never flashes firmware, and there is no Sony updater on the Mac. *By design* (§14)
@@ -201,7 +206,7 @@ list at the end rather than deleting it.
 
 - **DualSense V2 (CFI-ZCT2W): untested.** Telling V1 and V2 apart rests on one data point. V2 reportedly has a
   different Bluetooth chip and one microphone. *Not explored* (§16.1, §41)
-- **DualSense Edge: recognised, not supported.** It was never tested with a real Edge. Its profiles may reshape the
+- **DualSense Edge: recognised, not tested.** It was never tested with a real Edge. Its profiles may reshape the
   sticks before the app sees them, and trigger stops shorten travel (not a fault). *Not explored* (§16.6, §60)
 - **PS4 and PS3 controllers: "not supported" message only**, never tried with a real pad. *Not explored* (§46, §60)
 - **No clone or fake check.** Clones without calibration memory are handled read-only. *Not explored* (§30, §46)
@@ -211,7 +216,8 @@ list at the end rather than deleting it.
 
 - **Windows' XInput never sees a DualSense by itself.** XInput-only games need Steam Input, DSX or a translator.
   *Impossible without a virtual pad* (§45, §81)
-- **The translator (Xbox or PS4) works on the owner's controller but is young.**
+- **The translator (Xbox or PS4), on the Compatibility page, is built and tested, but young.** It has run on one
+  controller and one PC, not yet in a real game.
   - It needs the ViGEmBus driver already installed (retired but still working; DualHealth never installs it).
   - It keeps working after you close the window, until you turn it off on the Compatibility page: the background
     tracker holds the virtual pad (it starts with Windows while the translator is on, §99). If that helper can't
@@ -222,7 +228,7 @@ list at the end rather than deleting it.
     choice. EA's games (Battlefield, FC, F1, Apex) are reported to block virtual pads on purpose. No game has been
     tried with anti-cheat running. *Not explored / risk*
   - Tested over USB and Bluetooth (Xbox: every XInput version, DirectInput, SDL; PS4: read back through Windows'
-    HID layer, live, every input), but not yet in a real game. *Not explored / risk* (§85, §86, §98)
+    HID layer, live, every input). *Not explored / risk: no real game yet* (§85, §86, §98)
 - **The PS4 mode can't be a PS3 or PS5 controller.** ViGEmBus presents only Xbox 360 and PS4 pads. PS5 games read
   the DualSense directly anyway, and PC games that know the PS3 pad also know the PS4 one. A virtual PS4 pad has no
   adaptive triggers or HD haptics. *Impossible with this driver* (§98)

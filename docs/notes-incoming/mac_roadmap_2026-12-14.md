@@ -1,4 +1,4 @@
-> **OPEN: work in flight. The post-ship item P1 (Compatibility on Mac) is still waiting for the owner.**
+> **OPEN (one item): the post-ship item P1 (Compatibility on Mac) is still waiting for the owner. Everything numbered 1-19 is in the app; item 20 (demo video) was dropped. Checked 2026-12-15.**
 
 # Mac roadmap, 2026-12-14 evening (Mac agent; owner away, reviews afterwards)
 
