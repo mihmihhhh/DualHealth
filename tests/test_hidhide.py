@@ -235,8 +235,13 @@ def test_not_on_a_mac(monkeypatch):
 
 # ------------------------------------------------------------------------------------------ in the app
 @pytest.fixture
-def app_tr(tmp_path):
+def app_tr(tmp_path, monkeypatch):
     pytest.importorskip("PySide6")
+    from dualsense_health.translator import vigem
+
+    # The pad is a fake, so the ViGEmBus driver is a given here. Not asking the machine keeps the test the same on a
+    # clean PC (GitHub's runners have no ViGEmBus) as on one that has it.
+    monkeypatch.setattr(vigem, "driver_installed", lambda: True)
     from dualsense_health.translator.app import AppTranslator
     from tests.test_translator_traps import FakePad, _qt_hub
 
@@ -367,8 +372,13 @@ def test_tests_never_ask_windows_about_devices():
 
 
 @pytest.fixture
-def app_tr_checks(tmp_path):
+def app_tr_checks(tmp_path, monkeypatch):
     pytest.importorskip("PySide6")
+    from dualsense_health.translator import vigem
+
+    # The pad is a fake, so the ViGEmBus driver is a given here. Not asking the machine keeps the test the same on a
+    # clean PC (GitHub's runners have no ViGEmBus) as on one that has it.
+    monkeypatch.setattr(vigem, "driver_installed", lambda: True)
     from dualsense_health.translator.app import AppTranslator
     from tests.test_translator_traps import FakePad, _qt_hub
 

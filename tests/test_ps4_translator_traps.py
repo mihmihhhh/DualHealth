@@ -417,8 +417,13 @@ def test_the_mac_app_still_starts_with_the_ps4_parts():
 
 # ------------------------------------------------------------------------------------------ in the app
 @pytest.fixture
-def app_tr(tmp_path):
+def app_tr(tmp_path, monkeypatch):
     pytest.importorskip("PySide6")
+    from dualsense_health.translator import vigem
+
+    # The pad is a fake, so the ViGEmBus driver is a given here. Not asking the machine keeps the test the same on a
+    # clean PC (GitHub's runners have no ViGEmBus) as on one that has it.
+    monkeypatch.setattr(vigem, "driver_installed", lambda: True)
     from dualsense_health.monitor import settings
     from dualsense_health.translator.app import AppTranslator
     from dualsense_health.translator.hidhide import Cloak

@@ -181,8 +181,13 @@ def test_the_library_refuses_off_windows(monkeypatch):
 
 # ------------------------------------------------------------------------------------------ in the app
 @pytest.fixture
-def app_translator():
+def app_translator(monkeypatch):
     pytest.importorskip("PySide6")
+    from dualsense_health.translator import vigem
+
+    # The pad is a fake, so the ViGEmBus driver is a given here. Not asking the machine keeps the test the same on a
+    # clean PC (GitHub's runners have no ViGEmBus) as on one that has it.
+    monkeypatch.setattr(vigem, "driver_installed", lambda: True)
     from PySide6.QtCore import QObject, Signal
     from PySide6.QtWidgets import QApplication
 
@@ -224,6 +229,20 @@ def test_switching_on_needs_the_notice_first(app_translator):
     notice.accept()
     ok, _ = tr.set_enabled(True)
     assert ok and tr.engine.running and tr.engine.feed in hub._listeners
+
+
+def test_without_vigembus_switching_on_says_so_and_plugs_nothing_in(app_translator, monkeypatch):
+    """A clean PC (and GitHub's runners): no ViGEmBus. The switch says so in plain words, nothing is plugged in, no
+    tracker is asked, and the setting stays off."""
+    from dualsense_health.monitor import settings
+    from dualsense_health.translator import vigem
+
+    _app, _hub, tr, pads = app_translator
+    notice.accept()
+    monkeypatch.setattr(vigem, "driver_installed", lambda: False)
+    ok, why = tr.set_enabled(True)
+    assert not ok and "ViGEmBus" in why and pads == [] and not tr.engine.running
+    assert not settings.load().get(notice.SETTING)
 
 
 def test_never_on_the_simulator(app_translator):

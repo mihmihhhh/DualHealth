@@ -189,8 +189,13 @@ def test_the_xbox_engine_is_unchanged_and_never_touches_the_light():
 
 # ------------------------------------------------------------------------------------------------ in the app
 @pytest.fixture
-def app_tr():
+def app_tr(monkeypatch):
     pytest.importorskip("PySide6")
+    from dualsense_health.translator import vigem
+
+    # The pad is a fake, so the ViGEmBus driver is a given here. Not asking the machine keeps the test the same on a
+    # clean PC (GitHub's runners have no ViGEmBus) as on one that has it.
+    monkeypatch.setattr(vigem, "driver_installed", lambda: True)
     from dualsense_health.translator.app import LIGHT_BACK, AppTranslator
     from tests.test_translator_traps import _qt_hub
 
