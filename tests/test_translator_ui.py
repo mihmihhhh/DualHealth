@@ -294,16 +294,20 @@ def test_the_help_answer_has_the_three_facts():
     assert "up to you" in answer and "switch it off before" not in answer  # anti-cheat is the person's choice
     assert "Settings ▸" not in answer  # it moved to its own page
     mac = dict(faq.QA)["Compatibility: playing as Xbox or PS4"] if sys.platform != "win32" else ""
-    assert not mac or mac.startswith("Windows only")
+    assert not mac or mac.startswith("Compatibility is Windows only")
 
 
 def test_the_welcome_mentions_the_translator_and_comes_back_once():
     from dualsense_health import about
 
     text = about.welcome_text()
-    assert "optional" in text and "drivers you install yourself" in text and "off until you switch" in text
+    assert "off until you switch" in text
+    if sys.platform == "win32":
+        assert "optional" in text and "drivers you install yourself" in text
+    else:  # a Mac has no translator: the welcome doesn't speak of one
+        assert "translator" not in text and "driver" not in text
     assert about.WELCOME_VERSION >= 3  # everyone who saw an earlier welcome sees this one once
-    assert ("PS4 controller" in about.WELCOME_LEAD) is (sys.platform == "win32")  # a Mac has no translator
+    assert ("Compatibility" in about.WELCOME_LEAD) is (sys.platform == "win32")  # a Mac has no Compatibility
 
 
 def test_the_welcome_with_its_new_line_fits_the_smallest_window(monkeypatch, tmp_path):
