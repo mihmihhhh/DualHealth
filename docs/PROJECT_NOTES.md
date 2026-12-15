@@ -4859,3 +4859,11 @@ one group hung for over an hour. What they were:
 - **The owner's start-at-login entry** was rewritten to point at a temporary copy the PC agent opened the app from
   (`autostart.repair`: the app follows itself). It isn't changed back without the owner's yes. It corrects itself
   the next time the owner opens DualHealth from their usual folder.
+- **The full suite on Windows after the fixes** (6 groups):
+  - 1,855 passed, 67 failed, 17 skipped, and no test trackers were left running.
+  - `test_history_header` (8) and `test_traps::test_health_note_has_its_own_row` failed only because the PC was
+    busy. They all pass when run on their own.
+  - `test_i18n_catalogs` (44): the Lite strings, which the Mac agent translates.
+  - `test_i18n_fit` (14): translated text is cut off with Windows fonts (the welcome sheet at 900 × 600, Arabic
+    Settings, Bengali pills and Help rows). The older code fails the same way, so it isn't new. The detail for
+    the Mac agent is in item 7 of `docs/notes-incoming/owner_ui_notes_2026-12-15_windows.md`.
