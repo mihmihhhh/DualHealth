@@ -5,7 +5,7 @@
 #     powershell -ExecutionPolicy Bypass -File tools\windows\build.ps1 -Lite    DualHealth Lite (no 3D controller, no Overview)
 #
 # Output: dist\DualHealth\DualHealth.exe (+ its _internal folder). Copy the whole DualHealth folder, never the .exe
-# alone. With -Lite: dist\DualHealthLite\DualHealthLite.exe (its own name, so both can be installed side by side). One executable, three roles: the app, `--tracker` (background tracking) and `--games-check`.
+# alone. With -Lite: dist\DualHealthLite\DualHealthLite.exe (its own name; the installer replaces the other edition). One executable, three roles: the app, `--tracker` (background tracking) and `--games-check`.
 # No installer yet. It never changes Windows settings and never touches your data folder (%APPDATA%\DualSenseHealth).
 # Smoke test after the build, on the simulator (no controller needed):
 #     dist\DualHealth\DualHealth.exe --simulate offset

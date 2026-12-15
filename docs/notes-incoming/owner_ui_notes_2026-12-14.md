@@ -190,3 +190,13 @@ app. That covers:
      setting is on.
   9. CPU and memory of the tracker while translating, with `tools/background_bench.py --tracker`. It must stay light,
      because it runs while people play.
+
+**19. One edition installed at a time (owner, 2026-12-15).**
+- Lite and the full app are no longer installed side by side: both are free, and side by side was never tested.
+- On Windows, each Inno setup finds the other edition, asks, and uninstalls it quietly first. The history is kept, so
+  the new edition carries on (docs/RELEASE_LITE.md ▸ One edition at a time).
+- The README's Lite line now says "install one or the other".
+- **Mac (yours):** a dragged-in `.app` can't be stopped. Suggestion: at launch, if the other edition's `.app` is in
+  /Applications, a one-time sheet that offers to move it to the Bin. Its data is shared, so nothing is lost. The README
+  line might also want a Mac clause, and it needs translating if it reaches the app.
+- The tracker and login-entry code that copes with both present stays as a safety net. Don't remove it.

@@ -6,7 +6,7 @@
 #     DSH_BUNDLE=lite             dist\\DualHealthLite\\DualHealthLite.exe: DualHealth Lite, no 3D controller, no Overview.
 #                                 Leaves out QtWebEngine, QtWebChannel, the viewer's web files, the model and the two modules
 #                                 that need them (lists: packaging/bundle_data.py, checked by tests/test_lite_edition.py).
-#                                 Its own exe name, so both can be installed and run side by side.
+#                                 Its own exe name. Only one edition is installed at a time (DualHealth.iss).
 import os
 import re
 import sys

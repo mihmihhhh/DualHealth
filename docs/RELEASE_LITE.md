@@ -52,9 +52,29 @@ The lists are in `packaging/bundle_data.py` and tested in `tests/test_lite_editi
   `DualHealth-Lite-mac.dmg` / `DualHealth-Lite-<v>-mac-arm64.dmg` / `SHA256-mac-lite.txt` to the **same** release.
   The Lite Windows self-test step is `continue-on-error` until it has been seen on a runner.
 
-## Installed together: what is shared and why
+## One edition at a time (owner, 2026-12-15)
 
-Both can be installed and even opened (one at a time) on the same computer.
+**Only one of the two is ever installed.** Both are free, so a person picks one; and having both installed was never
+tested on a real PC. On Windows the installer enforces it:
+
+- Each setup looks for the other edition's uninstall entry (its Inno AppId). If it finds one, it asks: "*X* is
+  installed on this computer. Only one of the two can be installed. Setup will uninstall *X* first…". OK, and it runs
+  that uninstaller quietly, then installs. Cancel, and nothing changes.
+- The quiet uninstall **keeps the history, settings and calibrations**: its "also delete?" question defaults to No.
+  Both editions read the same data folder, so the new one carries on where the old one left off.
+- It also stops the shared background tracker and removes the login entry, as any uninstall does. So the message says
+  to switch background tracking on again in Settings.
+- If the other edition is open, its uninstaller refuses (exit code 2). Setup waits up to 30 s, then says to close it
+  and run setup again.
+- Test: `tests/test_lite_edition.py::test_only_one_edition_is_ever_installed_on_windows` checks that the two AppIds
+  point at each other.
+
+**On the Mac** a `.app` is dragged in, so no installer can stop both being there. That's the Mac agent's call: for
+example, a one-time note at launch when the other app is found.
+
+### If both are present anyway (a Mac, or a copied folder): what is shared
+
+The code below was written when both were allowed, and stays as a safety net.
 
 - **Shared:** the data folder (history, settings, calibrations, logs), the background tracker, the start-at-login entry
   (`com.dualsensehealth.tracker` LaunchAgent / the `DualSenseHealthTracker` Run value) and the one-window lock. The tracker is
@@ -69,23 +89,23 @@ Both can be installed and even opened (one at a time) on the same computer.
 - **Different:** app name, bundle id (`app.dualhealth.DualHealthLite`) / Inno AppId, install folder, Start-menu entry, exe
   name (Windows `DualHealthLite.exe`), taskbar group (`DualHealth.Lite.App`).
 - **Uninstalling one** stops the (shared) tracker and removes the login entry, so tracking is off until it is switched on in
-  the one that remains (its Settings switch then shows Off, truthfully). The Windows uninstaller says that "Yes, delete my
-  history" removes it for both editions.
+  the one that remains (its Settings switch then shows Off, truthfully).
 
-## Windows: not built here. What CI and the PC agent must check
+## Windows: what CI and the PC must check
 
 1. CI builds `build.ps1 -Lite` and `iscc /DLite=1` without error; the artefact list has `DualHealth-Lite-setup.exe`.
 2. The Lite folder has **no** `Qt6WebEngineCore*`, no `_internal\dualsense_health\ui\assets\model`, no `ui\view3d\web`
    (CI checks these). Size of the installer and of the installed folder: write them next to the Mac numbers below.
 3. `DualHealthLite.exe --smoke-test` (needs `DSH_DATA_DIR` set to a throwaway folder; the windowed exe prints one JSON line:
    redirect stdout) prints `"ok": true`, `"edition": "lite"`, `"no_overview": true`, `"no_web_engine": true`.
-4. Install Lite **and** the full app. Start menu shows both; both appear in Settings ▸ Apps; the taskbar shows two groups.
-5. Switch background tracking on in Lite: one `DualHealthLite.exe --tracker` appears; open the full app (it hands over to the
-   open window, or if Lite is closed, starts and sees the tracker, no second one). Task Manager: one tracker only.
-   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` has ONE `DualSenseHealthTracker` value, pointing at the edition that
-   enabled it; opening the other edition does not change it.
+4. Install the full app, then Lite: setup asks, removes the full app (history kept), installs Lite. Start menu and Settings ▸ Apps
+   show only Lite; Lite opens on the same history. Then the other way round.
+5. Switch background tracking on in the full app, then install Lite over it. The full app's tracker is stopped and its
+   `DualSenseHealthTracker` Run value removed. Lite's Settings shows tracking Off; switching it on gives one
+   `DualHealthLite.exe --tracker` and a Run value pointing at Lite.
 6. Compatibility (the translator) works in Lite: Xbox and PS4 mode, HidHide row, the notice; it is the same code.
-7. Uninstall Lite while the full app stays: the full app still opens and finds its history. The Inno prompt names the sharing.
+7. With the other edition open, run the setup: after about 30 s it says to close it, and nothing is changed. Close it,
+   run setup again: it goes through.
 8. SmartScreen: the Lite installer is not signed either (same first-run text as the full one).
 
 ## Measured on the Mac (macOS 27, Apple silicon, 2026-12-15)

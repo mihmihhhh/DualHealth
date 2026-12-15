@@ -257,3 +257,26 @@ def test_both_editions_share_one_data_folder_and_one_window_lock(tmp_path, monke
         monkeypatch.setenv("DSH_EDITION", who)
         seen.add((str(paths.data_dir()), single_instance.server_name()))
     assert len(seen) == 1, "same history and settings; opening the other edition brings the open window forward"
+
+
+def test_only_one_edition_is_ever_installed_on_windows():
+    """Owner, 2026-12-15: Lite and the full app never sit side by side (untested, and both are free). Each Inno setup
+    looks for the OTHER edition's uninstall entry ({AppId}_is1) and removes it first, keeping the shared data."""
+    import re
+
+    iss = (Path(__file__).resolve().parents[1] / "packaging" / "windows" / "DualHealth.iss").read_text(encoding="utf-8")
+    lite, full = iss.split("#else", 1)[0].split("#ifdef Lite", 1)[1], iss.split("#else", 1)[1].split("#endif", 1)[0]
+
+    def grab(block, name):
+        return re.search(rf'#define {name} "([^"]+)"', block).group(1)
+
+    for me, other in ((lite, full), (full, lite)):
+        assert grab(me, "OtherKey") == grab(other, "AppGuid").replace("{{", "{") + "_is1"
+        assert grab(me, "OtherName") == grab(other, "AppName")
+    assert grab(lite, "AppGuid") != grab(full, "AppGuid")
+    code = iss[iss.index("[Code]"):]
+    assert "function InitializeSetup(): Boolean;" in code
+    assert "'{#OtherKey}'" in code and "/VERYSILENT /SUPPRESSMSGBOXES" in code
+    assert "--remove-data" not in code.split("function InitializeUninstall")[0]  # replacing never deletes the history
+    # the other uninstaller keeps the history when silent: its question's default (what /SUPPRESSMSGBOXES picks) is No
+    assert "MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES" in code
