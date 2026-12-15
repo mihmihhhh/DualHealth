@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..i18n import tr
 from .sticks import Verdict
 
 ZONES = list(range(1, 10))
@@ -46,16 +47,19 @@ class MotorResult:
     def summary(self) -> str:
         n = len(self.steps)
         if self.reached == 0:
-            return (f"{self.name} motor didn't move at all (arm stayed parked). The adaptive trigger motor may be "
-                    "dead or disconnected, or another app is overriding the triggers.")
+            return tr("{name} motor didn't move at all (arm stayed parked). The adaptive trigger motor may be "
+                      "dead or disconnected, or another app is overriding the triggers.", name=self.name)
         if self.reached < n:
             missed = [s.zone for s in self.steps if s.settle_s is None]
-            return (f"{self.name} motor reached {self.reached} of {n} positions (missed zone(s) {missed}). "
-                    "It may be weak or the gear may slip. Run the test again to confirm.")
-        speed = f"slowest move {self.slowest_s * 1000:.0f} ms" if self.slowest_s is not None else ""
+            return tr("{name} motor reached {reached} of {total} positions (missed zone(s) {missed}). "
+                      "It may be weak or the gear may slip. Run the test again to confirm.",
+                      name=self.name, reached=self.reached, total=n, missed=missed)
+        ms = (self.slowest_s or 0.0) * 1000
         if self.verdict is Verdict.WATCH:
-            return f"{self.name} motor reached every position, but slowly ({speed}). Keep an eye on it."
-        return f"{self.name} motor works: reached all {n} positions, {speed}."
+            return tr("{name} motor reached every position, but slowly (slowest move {ms:.0f} ms). "
+                      "Keep an eye on it.", name=self.name, ms=ms)
+        return tr("{name} motor works: reached all {total} positions, slowest move {ms:.0f} ms.",
+                  name=self.name, total=n, ms=ms)
 
 
 def analyse_motor(name: str, steps: list[MotorStep]) -> MotorResult:

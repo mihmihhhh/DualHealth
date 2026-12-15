@@ -13,6 +13,16 @@
 // while nobody is there (the app says "engaged": a presented web frame costs ~0.65 % of a core per frame per second), and
 // with reduced motion (one still frame).
 const SPEED = 9; // px per second of the first layer (the second runs a little slower, the other way) = ui/waves.py
+// The opening whip (ui/waves.py clock()): the shared wave clock runs fast for the first second and eases down to the
+// slow motion, clock(t) = t + EXTRA * (1 - e^(-t/TAU)). After ~12 TAU only a constant phase offset is left, so the
+// compositor's linear animations below are exact from then on; the opening titles hand over to this page 4 s in.
+const WHIP_PX = 320; // = waves.WHIP_PX
+const WHIP_TAU = 0.45; // s = waves.WHIP_TAU
+const WHIP_EXTRA_S = WHIP_PX / SPEED;
+export function warp(ms) { // app clock ms -> phase ms
+  const t = ms / 1000;
+  return (t <= 0 ? t : t + WHIP_EXTRA_S * (1 - Math.exp(-t / WHIP_TAU))) * 1000;
+}
 const BAND = 0.56; // height of the wave band as a fraction of the window
 const CENTRE = 0.5; // where its middle sits, as a fraction of the window's height: the same on every page (ui/waves.py)
 const INK = { dark: [243, 244, 246], light: [11, 11, 12] }; // theme.TEXT
@@ -73,7 +83,7 @@ export function initBackground({ theme, offsetS = 0, epochS = 0, reduced = () =>
       if (typeof L.canvas.animate !== "function") continue;
       L.anim = L.canvas.animate([{ transform: `translate3d(${a}px,0,0)` }, { transform: `translate3d(${b}px,0,0)` }],
                                 { duration: dur, iterations: Infinity, easing: "linear" });
-      L.anim.currentTime = reduced() ? 40000 % dur : clockMs() % dur;
+      L.anim.currentTime = warp(reduced() ? 40000 : clockMs()) % dur;
       L.anim.pause();
     }
     sync();
@@ -99,7 +109,7 @@ export function initBackground({ theme, offsetS = 0, epochS = 0, reduced = () =>
     setCentre(cy) { centre = Math.max(0.2, Math.min(0.8, cy)); layout(); }, // (unused: the ribbon is centred in the window on every page)
     fadeIn(seconds) { // the lines appear (the opening titles hand over to them: `seconds` = how long the fade takes)
       if (seconds !== undefined) host.style.setProperty("--bgfade", Math.max(0.01, seconds) + "s"); // (a hand-off: at once)
-      for (const L of layers) if (L.anim && !running && !reduced()) L.anim.currentTime = clockMs() % L.anim.effect.getTiming().duration;
+      for (const L of layers) if (L.anim && !running && !reduced()) L.anim.currentTime = warp(clockMs()) % L.anim.effect.getTiming().duration;
       shown = true; host.classList.add("on"); sync(); // (re-phased to the app's clock just before it first plays)
     },
     setEngaged(on) { engaged = !!on; sync(); }, // the app: someone is there / nobody for a while

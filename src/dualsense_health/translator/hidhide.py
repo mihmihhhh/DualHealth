@@ -24,6 +24,8 @@ import sys
 from collections.abc import Iterable
 from pathlib import Path
 
+from ..i18n import tr
+
 DEVICE = r"\\.\HidHide"
 JOURNAL = "hidhide_journal.json"
 SONY = 0x054C
@@ -220,7 +222,7 @@ class Driver:
 
     def __init__(self) -> None:
         if sys.platform != "win32" or os.environ.get("DSH_NO_HIDHIDE"):
-            raise HidHideError("HidHide is for Windows.")
+            raise HidHideError(tr("HidHide is for Windows."))
         import ctypes
         from ctypes import wintypes
 
@@ -231,7 +233,7 @@ class Driver:
     def __enter__(self) -> Driver:
         h = self._k32.CreateFileW(DEVICE, 0x80000000, 3, None, 3, 0, None)  # GENERIC_READ, share r/w, OPEN_EXISTING
         if h in (None, self._wt.HANDLE(-1).value):
-            raise HidHideError("HidHide isn't running (is it installed? a restart may be needed after installing).")
+            raise HidHideError(tr("HidHide isn't running (is it installed? a restart may be needed after installing)."))
         self._h = h
         return self
 
@@ -256,12 +258,12 @@ class Driver:
             size = got.value
         ok, raw = self._io(code, out_size=max(size, 2) + 2)
         if not ok:
-            raise HidHideError("Couldn't read HidHide's settings.")
+            raise HidHideError(tr("Couldn't read HidHide's settings."))
         return parse_multi_sz(raw)
 
     def _set_list(self, code: int, items: list[str]) -> None:
         if not self._io(code, multi_sz(items))[0]:
-            raise HidHideError("Couldn't change HidHide's settings.")
+            raise HidHideError(tr("Couldn't change HidHide's settings."))
 
     def whitelist(self) -> list[str]:
         return self._get_list(GET_WHITELIST)
@@ -278,12 +280,12 @@ class Driver:
     def active(self) -> bool:
         ok, raw = self._io(GET_ACTIVE, out_size=1)
         if not ok:
-            raise HidHideError("Couldn't read HidHide's state.")
+            raise HidHideError(tr("Couldn't read HidHide's state."))
         return bool(raw[:1] == b"\x01")
 
     def set_active(self, on: bool) -> None:
         if not self._io(SET_ACTIVE, b"\x01" if on else b"\x00")[0]:
-            raise HidHideError("Couldn't switch HidHide on.")
+            raise HidHideError(tr("Couldn't switch HidHide on."))
 
     def add_session(self, ids: list[str]) -> bool:
         """The newer per-process hide list (dropped by the driver when we exit). False if this HidHide hasn't it."""
@@ -368,7 +370,8 @@ class Cloak:
             if add_white:
                 d.set_whitelist(white + add_white)
                 if not _has(d.whitelist(), image):
-                    raise HidHideError("HidHide didn't accept DualHealth on its allowed list, so nothing was hidden.")
+                    raise HidHideError(
+                        tr("HidHide didn't accept DualHealth on its allowed list, so nothing was hidden."))
             if add_black:
                 d.set_blacklist(black + add_black)
             if not active:

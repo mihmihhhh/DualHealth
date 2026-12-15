@@ -112,9 +112,22 @@ def test_every_licence_text_is_found_for_the_build():
         import collect_licenses as cl
     finally:
         sys.path.pop(0)
-    assert cl.missing() == []
+    gaps = cl.missing()
     dests = {d for _, d in cl.datas()}
-    assert "licenses" in dests and any(d.startswith(str(Path("licenses") / "PySide6")) for d in dests)
+    if sys.platform != "win32":
+        # The macOS/Linux PySide6 wheels carry no licence file in their dist-info (the Windows wheels the shipped app is
+        # built from do), so on a dev machine only those four Qt-family "no licence file" gaps are tolerated. Everything
+        # the repo ships (own files, the LGPL/GPL texts) and every other dependency must still be present, and the
+        # Windows/CI run keeps the strict check below.
+        qt = {f"{n}: no licence file in its package"
+      for n in ("PySide6", "PySide6_Essentials", "PySide6_Addons", "shiboken6")}
+        gaps = [g for g in gaps if g not in qt]
+    else:
+        assert any(d.startswith(str(Path("licenses") / "PySide6")) for d in dests)
+    assert gaps == []
+    shipped = {Path(src).name for src, d in cl.datas() if d == "licenses"}
+    assert {"LGPL-3.0.txt", "GPL-3.0.txt"} <= shipped  # Qt's terms always come from the repo's licenses/ folder
+    assert "licenses" in dests
 
 
 def test_the_build_carries_the_licences_and_a_version():

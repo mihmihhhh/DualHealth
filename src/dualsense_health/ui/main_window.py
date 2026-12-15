@@ -31,16 +31,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import edition, i18n
+from ..i18n import mark, tr
 from ..storage import registry
 from . import theme
 from .about_sheet import AboutSheet
 from .ambient import AmbientStage
 from .brand import APP_NAME, BrandMark
 from .chrome_fade import ChromeFader
-from .cue_hint import WIDTH as CUE_HINT_WIDTH
-from .cue_hint import CueHint
-from .design import FadeStack, RoundButton, fade_in
-from .hub import ControllerHub
+from .design import FadeStack, RoundButton, ask_choice, fade_in
+from .hub import OTHER_PAD_TEXT, ControllerHub
 from .notice import NoticeBar, NoticeWatcher
 from .offline import OFFLINE_GRACE_MS, VEIL_WAIT_MS, OfflineVeil
 from .page_menu import MenuPanel, PageMenu
@@ -57,9 +57,22 @@ from .pages.troubleshoot import TroubleshootPage
 from .register import RegisterSheet
 from .welcome import WelcomeSheet
 
-XBOX = "PS to Xbox"  # Windows only: Mac games already understand the DualSense (§85); its own page (owner, 2026-12-14)
-PAGES = ("Overview", "Sticks", "Buttons", "Triggers", "Haptics", "Sound & light", "Touch & motion", "History",
-         *((XBOX,) if sys.platform == "win32" else ()), "Help", "Settings")
+# the page ids (English, used in code and by the tests); the nav and the list paint them through tr()
+XBOX = mark("Compatibility")  # Windows only (Mac games already understand the DualSense, §85): its own page
+# The first page. The full app opens on the Overview (the 3D controller). DualHealth Lite has no 3D controller and so no
+# Overview: it opens on Sticks (the most used test, calm and useful at once), and the Overview's other half, the status
+# chips with the Checkup and Internals-only buttons, becomes its own page, "Checkup", beside the test pages.
+OVERVIEW = mark("Overview")
+CHECKUP = mark("Checkup")  # Lite only: the Overview page without the 3D controller
+if edition.lite():
+    PAGES = (mark("Sticks"), mark("Buttons"), mark("Triggers"), mark("Haptics"), mark("Sound & light"),
+             mark("Touch & motion"), CHECKUP, mark("History"), *((XBOX,) if sys.platform == "win32" else ()),
+             mark("Help"), mark("Settings"))
+else:
+    PAGES = (OVERVIEW, mark("Sticks"), mark("Buttons"), mark("Triggers"), mark("Haptics"), mark("Sound & light"),
+             mark("Touch & motion"), mark("History"), *((XBOX,) if sys.platform == "win32" else ()), mark("Help"),
+             mark("Settings"))
+DASHBOARD = CHECKUP if edition.lite() else OVERVIEW  # the page DashboardPage is
 CORNER = ("Help", "Settings")  # listed after the hairline in the page menu; L1/R1 skip them
 NOTICE_ROW = 46  # the health note's own row under the navigation
 MIN_HEIGHT = 600
@@ -185,7 +198,7 @@ SOUND_DEFAULTS_DELAY_MS = 15000  # Windows sets the controller's sound up 8–12
 class MainWindow(QMainWindow):
     def __init__(self, simulate: str | None = None) -> None:
         super().__init__()
-        self.setWindowTitle(APP_NAME + (f"  ·  simulated: {simulate}" if simulate else ""))
+        self.setWindowTitle(tr("{app}  ·  simulated: {name}", app=APP_NAME, name=simulate) if simulate else APP_NAME)
         if simulate is None:
             from ..monitor import lease
 
@@ -202,6 +215,7 @@ class MainWindow(QMainWindow):
 
         stage = AmbientStage()
         self.stage = stage
+        self.styler = theme.ScopedStyle(stage, self._style_roots)
         theme.REDUCED_MOTION = stage.reduced_motion
         root = QVBoxLayout(stage)
         root.setContentsMargins(44, 34, 44, 28)
@@ -216,7 +230,7 @@ class MainWindow(QMainWindow):
         brand.setContentsMargins(0, 0, 0, 0)
         brand.setSpacing(4)
         self.title = BrandMark()  # the DualSense outline + "DualHealth" (§41)
-        self.subtitle = QLabel("Looking for a controller…")
+        self.subtitle = QLabel(tr("Looking for a controller…"))
         self.subtitle.setObjectName("subtitle")
         brand.addWidget(self.title)
         brand.addWidget(self.subtitle)
@@ -229,7 +243,7 @@ class MainWindow(QMainWindow):
         self.nav.changed.connect(self.show_page)
         top.addWidget(self.nav, 0, Qt.AlignmentFlag.AlignTop)
         top.addStretch(1)
-        self.theme_btn = RoundButton("theme", "Light / dark")
+        self.theme_btn = RoundButton("theme", tr("Light / dark"))
         self.theme_btn.clicked.connect(self.toggle_theme)
         self.corner_btns = {}
         right = QHBoxLayout()
@@ -251,11 +265,14 @@ class MainWindow(QMainWindow):
 
         # pages
         self.stack = FadeStack()
-        self.pages = [DashboardPage(self.hub), SticksPage(self.hub), ButtonsPage(self.hub), TriggersPage(self.hub),
+        self.pages = [SticksPage(self.hub), ButtonsPage(self.hub), TriggersPage(self.hub),
                       HapticsPage(self.hub), AudioLightsPage(self.hub), SensorsPage(self.hub), HistoryPage(self.hub),
                       *(self._xbox_page() if XBOX in PAGES else ()),
                       TroubleshootPage(self.hub, self.go),
                       SettingsPage(self.hub, self.set_theme, self.set_reduced_motion)]
+        self.dashboard = DashboardPage(self.hub)  # the Overview (3D controller + chips) or Lite's Checkup page
+        self.pages.insert(PAGES.index(DASHBOARD), self.dashboard)  # in the order of PAGES
+        assert len(self.pages) == len(PAGES)
         for page in self.pages:
             self.stack.addWidget(fit(page))  # a page that can't fit a short window scrolls instead of squashing
         root.addWidget(self.stack, 1)
@@ -283,18 +300,11 @@ class MainWindow(QMainWindow):
         keep = self.actions.sizePolicy()
         keep.setRetainSizeWhenHidden(True)
         self.actions.setSizePolicy(keep)
-        # light cues are found where a test starts, not only in Settings: a quiet line at the bottom-left of the test
-        # pages (ui/cue_hint.py). The same width is kept free on the right, so the pills stay centred.
-        self.cue_hint = CueHint(self.hub)
-        self.cue_hint.go_to.connect(self.go)
-        bottom.addWidget(self.cue_hint, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft)
+        # (light cues are found where a test starts: the last row of the test pages' menu button, ui/cue_menu.py)
         bottom.addWidget(self.hints, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft)
         bottom.addStretch(1)
         bottom.addWidget(self.actions, 0, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter)
         bottom.addStretch(1)
-        bottom.addSpacing(CUE_HINT_WIDTH)
-        for sig in ("connected", "disconnected"):
-            getattr(self.hub, sig).connect(lambda *_: self.cue_hint.refresh())
         root.addLayout(bottom)
         # no hint text any more (owner, 2026-12-13: "it reads too AI"): what it said now lives where it is needed
         # (tooltips on the actions, the test's own instruction, Help ▸ Questions); passing messages use the soft pill
@@ -304,8 +314,8 @@ class MainWindow(QMainWindow):
         self.menu_panel = MenuPanel(self.nav, stage)
 
         # Ctrl+1 … Ctrl+9 = Overview … Help (the nine pages before Settings), Ctrl+, = Settings (UX explore #20: the
-        # FAQ now says exactly this); nothing happens while the registration sheet is open (#25). PS to Xbox (Windows)
-        # takes no number, so Help stays Ctrl+9 on both systems.
+        # FAQ now says exactly this); nothing happens while the registration sheet is open (#25). Compatibility
+        # (Windows) takes no number, so Help stays Ctrl+9 on both systems.
         numbered = [i for i, name in enumerate(PAGES) if name not in (XBOX, "Settings")][:9]
         for n, i in enumerate(numbered, start=1):
             QShortcut(f"Ctrl+{n}", self, activated=lambda i=i: self._shortcut_page(i))
@@ -326,7 +336,8 @@ class MainWindow(QMainWindow):
         history = self.pages[PAGES.index("History")]
         history.issues_open.connect(lambda n: self.nav.set_badge("History", n))  # a small number, no badge shape
         self.hub.connected.connect(self._on_connected)
-        self.hub.disconnected.connect(lambda r: (self.subtitle.setText("Not connected"), self._colour_status(False)))
+        self.hub.disconnected.connect(
+            lambda r: (self.subtitle.setText(tr("Not connected")), self._colour_status(False)))
         self.offline = OfflineVeil(stage, lambda: self.go("Help"), lambda: self.hub.other_pad)
         from .hold_hint import HoldHint
 
@@ -360,7 +371,7 @@ class MainWindow(QMainWindow):
         cfg = app_settings.load()
         self.sound = player()
         self._bloom_targets = [brand_w, self.nav, right_w, self.stack, self.hints, self.actions]
-        self.hero = self.pages[0].hero  # the Overview's 3D controller: it arrives first, the UI follows (_bloom)
+        self.hero = self.dashboard.hero  # the 3D controller (Lite: its stand-in): it arrives first, the UI follows
         self._chrome_in = False
         # the 3D view fills the window behind everything: while it is zoomed in on, the chrome steps back (fades, and
         # lets the mouse through), and returns as the camera comes out
@@ -425,6 +436,7 @@ class MainWindow(QMainWindow):
                 self.intro.finished.connect(lambda: setattr(self, "intro", None))
                 self.intro.start()
             else:
+                self.stage.settle_waves()  # no titles, no whip: the slow background motion from the first frame
                 self._bloom()
 
     # ------------------------------------------------------------------------------------------ controller nav
@@ -648,8 +660,6 @@ class MainWindow(QMainWindow):
         owners.add(who) if covered else owners.discard(who)
         self._covering = owners
         self.actions.setVisible(not owners)
-        if hasattr(self, "cue_hint"):
-            self.cue_hint.setEnabled(not owners)  # not clickable under a sheet; the veil hides the page's own line
         if hasattr(self, "nav"):
             self.nav.setEnabled(not owners & {"sheet", "translator"})  # the menu pill can't be reached under a sheet
         if hasattr(self, "hero"):
@@ -669,8 +679,6 @@ class MainWindow(QMainWindow):
             self.hold_hint.dismiss()  # the hold cue belongs to Buttons only
         self.stack.setCurrentIndex(i)
         self.hints.setCurrentIndex(i)
-        if hasattr(self, "cue_hint"):
-            self.cue_hint.set_page(PAGES[i])
         QTimer.singleShot(0, self._update_veil)
         self.actions.setCurrentIndex(i)
         if changed and not self.stage.reduced_motion and self.actions.graphicsEffect() is None:
@@ -771,7 +779,7 @@ class MainWindow(QMainWindow):
         welcome is due again (its flag went with the settings) and shows the next time the app starts; the controller
         is asked about again when it next connects."""
         self._controller_name = ""
-        self.subtitle.setText(self.hub.info.transport_name if self.hub.info is not None else "Not connected")
+        self.subtitle.setText(self.hub.info.transport_name if self.hub.info is not None else tr("Not connected"))
         self.pages[PAGES.index("History")].refresh(force=True)
 
     def _xbox_page(self) -> tuple:
@@ -780,7 +788,7 @@ class MainWindow(QMainWindow):
         return (XboxPage(self.hub),)
 
     def ask_translator(self) -> None:
-        """PS to Xbox ▸ Xbox translator, first time on: the notice. Agreeing accepts it and switches on (§85)."""
+        """Compatibility ▸ Xbox translator, first time on: the notice. Agreeing accepts it and switches on (§85)."""
         if any(s.isVisible() for s in self._sheets()):
             return
         if self.nav.is_open():
@@ -824,9 +832,10 @@ class MainWindow(QMainWindow):
         charging (under 20 %): the word "low" and the watch colour, so an empty pad never looks like a full one
         (N-6)."""
         charging = s.charging.name in ("CHARGING", "FULL")
-        charge = {"CHARGING": "  ·  charging", "FULL": "  ·  full"}.get(s.charging.name, "")
+        charge_word = {"CHARGING": tr("charging"), "FULL": tr("full")}.get(s.charging.name, "")
+        charge = f"  ·  {charge_word}" if charge_word else ""
         low = s.battery_range[1] <= 20 and not charging
-        battery = f"{s.battery_label} low" if low else s.battery_label
+        battery = tr("{battery} low", battery=s.battery_label) if low else s.battery_label
         name = getattr(self, "_controller_name", "")
         short = "BT" if self._transport == "Bluetooth" else self._transport
         room = max(60, self.brand_w.width() - 4)
@@ -845,10 +854,14 @@ class MainWindow(QMainWindow):
                 break
         if not text:
             text = fm.elidedText(f"{battery}{charge}  ·  {name or short}", Qt.TextElideMode.ElideRight, room)
+        text = i18n.bidi(text)  # Arabic: "80–90%" and "USB" keep their own order inside the line
         if self.subtitle.text() != text:
             self.subtitle.setText(text)
-            self.subtitle.setToolTip(f"{name + '  ·  ' if name else ''}{self._transport}  ·  {s.battery_label}"
-                                     f"{charge}{'  ·  charge soon' if low else ''}")
+            parts = [name] if name else []
+            parts += [self._transport, s.battery_label]
+            parts += [charge_word] if charge_word else []
+            parts += [tr("charge soon")] if low else []
+            self.subtitle.setToolTip("  ·  ".join(parts))
         self._colour_status(low)
 
     def _colour_status(self, low: bool) -> None:
@@ -861,8 +874,9 @@ class MainWindow(QMainWindow):
         """A status from the hub (errors, "PS4 pad: not supported"): never clipped mid-word in the 140–150 px line.
         An older pad is just "DualShock 4 found": the veil in the middle says the rest, once (UX explore #24)."""
         other = getattr(self.hub, "other_pad", None)
-        if other and text.endswith("not supported"):
-            text = f"{other.split(' (')[0]} found"
+        name, _sep, family = other.partition(" (") if other else ("", "", "")
+        if other and text == tr(OTHER_PAD_TEXT, family=family.rstrip(")")):
+            text = tr("{pad} found", pad=name)
         fm = self.subtitle.fontMetrics()
         self.subtitle.setText(fm.elidedText(text, Qt.TextElideMode.ElideRight, max(60, self.brand_w.width() - 4)))
         self.subtitle.setToolTip(text)
@@ -886,19 +900,58 @@ class MainWindow(QMainWindow):
         mode = "dark" if theme.MODE == "light" else "light"
         QTimer.singleShot(30, lambda: self._apply_theme(mode))
 
+    def _style_roots(self) -> list[QWidget]:
+        """The widgets that carry the theme's style sheet (theme.ScopedStyle): everything on the stage, with the pages
+        of the stack one by one (a page is restyled when it is shown, not with its hidden siblings)."""
+        roots: list[QWidget] = []
+        for child in self.stage.children():
+            if not isinstance(child, QWidget) or child.isWindow():
+                continue
+            if child is self.stack:
+                roots.extend(self.stack.widget(i) for i in range(self.stack.count()))
+            else:
+                roots.append(child)
+        return roots
+
     def _apply_theme(self, mode: str) -> None:
         self._status_key = None  # the status line is re-coloured for the new theme on the next state
         if mode == theme.MODE:
             return
-        theme.apply(QApplication.instance(), mode)
+        self.styler.switch(mode)  # the visible widgets now, the hidden pages when they are next shown
         for w in self.findChildren(QWidget):
-            w.update()
+            if w.isVisible():
+                w.update()
         self.update()
         theme.save_mode(mode)  # the settings write (fsync) after the visible change, not before it
 
     def closeEvent(self, event) -> None:  # noqa: N802
+        if not self._close_allowed():
+            event.ignore()  # "Keep the window open" (or Esc): nothing is closed, nothing is lost
+            return
         self.shutdown_once()
         super().closeEvent(event)
+
+    def _close_allowed(self) -> bool:
+        """The translator on means a game may be using the virtual controller: closing the window would take it
+        away, so ask first (item 18). Only for a person closing the window: quitting the app, Windows logging off
+        and the like go through shutdown_once() and never ask (nobody could answer)."""
+        from ..translator import notice
+
+        tr_ = getattr(self, "translator", None)
+        if getattr(self, "_shut_down", False) or tr_ is None or not tr_.close_needs_asking():
+            return True
+        choices = [notice.CLOSE_ANYWAY]
+        keep = tr_.can_keep_running()
+        if keep:
+            choices.insert(0, notice.CLOSE_KEEP)
+        answer = ask_choice(self, notice.CLOSE_TITLE, notice.CLOSE_TEXT_BACKGROUND if keep else notice.CLOSE_TEXT,
+                            choices, notice.CLOSE_STAY)
+        if answer is None:
+            return False
+        if keep and answer == 0:
+            return tr_.keep_running_after_close()
+        tr_.close_anyway()
+        return True
 
     def shutdown_once(self) -> None:
         """The app's tidy close, run once by whichever comes first: the window closing, app.quit() (aboutToQuit) or
@@ -995,7 +1048,7 @@ def main() -> None:
     from .. import applog
 
     applog.setup("app")  # a local error log: the packaged app has no console (§84)
-    if os.environ.get("DSH_NO_3D") != "1":
+    if os.environ.get("DSH_NO_3D") != "1" and not edition.lite():  # Lite never loads the viewer (nor QtWebEngine)
         try:  # registers the dsh3d:// scheme the 3D view is served from: Qt wants it before the QApplication
             from .view3d import widget as _view3d  # noqa: F401
         except Exception:  # noqa: BLE001 - no QtWebEngine: the Overview keeps its 2D orbit
@@ -1026,6 +1079,7 @@ def main() -> None:
     from . import windows_icon
 
     windows_icon.apply(app)  # Windows only: our icon on the window and taskbar, not Python's
+    i18n.apply_direction(app)
     theme.apply(app)
     app.setFont(theme.ui_font(13, QFont.Weight.Normal))
     w = MainWindow(simulate=simulate)

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="64" viewBox="0 0 320 64" role="img" aria-label="Download DualHealth Lite for Windows">
+  <rect x="0.5" y="0.5" width="319" height="63" rx="32" fill="#FFFFFF" stroke="#52525B" stroke-opacity="0.35"/>
+  <g transform="translate(34 20)" fill="#0E0E10">
+    <rect x="0" y="0" width="11" height="11" rx="1"/><rect x="13" y="0" width="11" height="11" rx="1"/>
+    <rect x="0" y="13" width="11" height="11" rx="1"/><rect x="13" y="13" width="11" height="11" rx="1"/>
+  </g>
+  <text x="74" y="30" fill="#0E0E10" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="18" font-weight="600">Download Lite for Windows</text>
+  <text x="74" y="48" fill="#52525B" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5">Same features, no 3D controller</text>
+</svg>

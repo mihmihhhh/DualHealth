@@ -1,26 +1,42 @@
 """Overview: the controller is the only hero. Three quiet chips underneath say whether anything needs attention.
-"Check internals" runs the internal health check (§39) and lists its results in place of the chips."""
+"Check internals" runs the internal health check (§39) and lists its results in place of the chips.
+
+In the Lite edition (edition.py) there is no 3D controller and no Overview: the same page is "Checkup", the chips and
+the two buttons without the hero above them (a stand-in object answers for the hero, ui/lite_hero.py)."""
 
 from __future__ import annotations
 
-import re
 import time
 from collections import deque
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
+from ... import edition, i18n
 from ...diagnostics import cause as cz
 from ...diagnostics import checkup as cu
 from ...diagnostics.sticks import analyse_rest
+from ...i18n import fmt_datetime, tr
 from ...protocol.input_report import ControllerState
 from ...storage import calibration_log
 from ..checkup import CheckupRunner
 from ..design import Chip, Pill, StepDots, fade_in
 from ..hub import ControllerHub, ControllerInfo
 from ..internal_check import InternalCheckRunner
-from ..widgets.hero3d import ControllerHero
 from .common import VerdictRow, actions_bar, label
+
+
+def make_hero(hub):
+    """The 3D controller (full edition) or its stand-in (Lite). hero3d is imported only when it is used, so a Lite build
+    never loads it, nor the 3D viewer behind it."""
+    if edition.lite():
+        from ..lite_hero import NoHero
+
+        return NoHero(hub)
+    from ..widgets.hero3d import ControllerHero
+
+    return ControllerHero(hub)
+
 
 FAIL_NOTE_MS = 6000  # a one-off message fades back to the chips (brief rule 4)
 STATUS_H = 84  # the chips and the check's words share this slot under the hero
@@ -34,7 +50,9 @@ def with_cause(detail: str, cause: str, note: str, verdict: str) -> str:
     if not detail:
         return note
     label = cz.LABEL[cz.Cause(cause)]
-    return f"{label}: {detail[0].lower()}{detail[1:]}" if detail[:2] != detail[:2].upper() else f"{label}: {detail}"
+    if detail[:2] != detail[:2].upper() and i18n.current() == i18n.DEFAULT:
+        detail = detail[0].lower() + detail[1:]  # English only: the explanation runs on from the label (not for German)
+    return tr("{label}: {detail}", label=label, detail=detail)
 
 
 class ResultRow(QWidget):
@@ -46,9 +64,10 @@ class ResultRow(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         detail = with_cause(item.detail, getattr(item, "cause", ""), getattr(item, "cause_note", ""),
                             item.verdict)
-        lay.addWidget(VerdictRow(item.verdict, f"{item.name}  ·  {item.result}", detail), 1)
+        title = tr("{name}  ·  {result}", name=item.name, result=item.result)
+        lay.addWidget(VerdictRow(item.verdict, title, detail), 1)
         if item.fix_page:
-            b = Pill(f"Open {item.fix_page}")
+            b = Pill(tr("Open {page}", page=tr(item.fix_page)))
             b.setObjectName("secondary")
             b.clicked.connect(lambda _c=False, p=item.fix_page: go(p))
             lay.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
@@ -67,14 +86,27 @@ class DashboardPage(QWidget):
         lay.setSpacing(12)
         # the live 3D DualSense with its colour swatches; the 2D orbit stands in until it has drawn (or for good if
         # 3D is unavailable)
-        self.hero = ControllerHero(hub)
+        self.hero = make_hero(hub)
         self.orbit = self.hero.orbit
-        lay.addWidget(self.hero, 1)
+        if isinstance(self.hero, QWidget):
+            lay.addWidget(self.hero, 1)
+        else:  # Lite: the chips and the check sit in the middle of a quiet page, with one line saying what it is for
+            lay.addStretch(2)
+            lead = label(tr("A health summary of your controller. Checkup runs everything in one guided minute; "
+                            "Internals only takes about 5 seconds."), "muted")
+            lead.setWordWrap(True)
+            lead.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+            lead.setMaximumWidth(560)
+            lead_row = QHBoxLayout()
+            lead_row.addStretch(1)
+            lead_row.addWidget(lead)
+            lead_row.addStretch(1)
+            lay.addLayout(lead_row)
 
         chips = QHBoxLayout()
         chips.setSpacing(36)
         chips.addStretch(1)
-        self.chip_sticks = Chip("Sticks", "", target="Sticks")
+        self.chip_sticks = Chip(tr("Sticks"), "", target="Sticks")
         self.chip_calib = Chip("", "", target="Sticks")
         self.chip_link = Chip("", "", target="Help")
         for c in (self.chip_sticks, self.chip_calib, self.chip_link):
@@ -131,17 +163,19 @@ class DashboardPage(QWidget):
         row.addWidget(self.results)
         row.addStretch(1)
         lay.addLayout(row)
+        if not isinstance(self.hero, QWidget):
+            lay.addStretch(3)
 
-        self.check_btn = Pill("Internals only")
+        self.check_btn = Pill(tr("Internals only"))
         self.check_btn.setObjectName("secondary")
-        self.check_btn.setToolTip("About 5 seconds. Leave the controller still on a table. Nothing is saved to it.")
-        self.skip_btn = Pill("Skip step")
+        self.check_btn.setToolTip(tr("About 5 seconds. Leave the controller still on a table. Nothing is saved to it."))
+        self.skip_btn = Pill(tr("Skip step"))
         self.skip_btn.setObjectName("secondary")
         self.skip_btn.hide()
-        self.checkup_btn = Pill("Checkup")
-        self.checkup_btn.setToolTip("Internals, drift, vibration, trigger motors, sticks, buttons and triggers in one "
-                                    "guided minute, ending in a single grade.")
-        self.done_btn = Pill("Done")
+        self.checkup_btn = Pill(tr("Checkup"))
+        self.checkup_btn.setToolTip(tr("Internals, drift, vibration, trigger motors, sticks, buttons and triggers in "
+                                       "one guided minute, ending in a single grade."))
+        self.done_btn = Pill(tr("Done"))
         self.done_btn.setObjectName("secondary")
         self.done_btn.hide()
         self.done_btn.clicked.connect(self.close_results)
@@ -181,7 +215,7 @@ class DashboardPage(QWidget):
         self._calib_entry = calibration_log.last_permanent(info.mac)
         self._cal = info.calibration
         self._rest_now = {}
-        self.chip_calib.set("No saved calibration" if self._calib_entry is None else "Calibration checking", "")
+        self.chip_calib.set(tr("No saved calibration") if self._calib_entry is None else tr("Calibration checking"), "")
 
     def on_disconnected(self, _reason: str) -> None:
         for c in (self.chip_sticks, self.chip_calib, self.chip_link):
@@ -217,7 +251,7 @@ class DashboardPage(QWidget):
         self.step_title.setStyleSheet("")
         self._show_status(True)
         self.check_btn.setEnabled(False)
-        self.checkup_btn.setText("Stop")
+        self.checkup_btn.setText(tr("Stop"))
         self.checkup_btn.setObjectName("secondary")
         self.step_title.show()
         self.check_status.show()
@@ -229,13 +263,13 @@ class DashboardPage(QWidget):
 
         self.dots.set(index, len(cu.STEPS))
         self.step_title.setText(text)
-        self.check_status.setText(f"{index + 1} of {len(cu.STEPS)}  ·  {title}")
+        self.check_status.setText(tr("{step} of {total}  ·  {title}", step=index + 1, total=len(cu.STEPS), title=title))
         self.skip_btn.setVisible(cu.STEPS[index][3])  # hands-on steps can be skipped
         fade_in(self.step_title)
 
     def _end_checkup_ui(self) -> None:
         self.check_btn.setEnabled(True)
-        self.checkup_btn.setText("Checkup")
+        self.checkup_btn.setText(tr("Checkup"))
         self.checkup_btn.setObjectName("")
         self.checkup_btn.update()
         self.skip_btn.hide()
@@ -263,14 +297,15 @@ class DashboardPage(QWidget):
     def _on_checkup(self, result) -> None:
         self._end_checkup_ui()
         skipped = sum(1 for i in result.items if i.verdict == "info")
-        self.step_title.setText(f"Grade {result.grade}" + (f" · {skipped} skipped" if skipped else ""))
+        self.step_title.setText(tr("Grade {grade} · {n} skipped", grade=result.grade, n=skipped) if skipped
+                                else tr("Grade {grade}", grade=result.grade))
         self.step_title.setStyleSheet("font-size: 34px; font-weight: 300;")
         self._compact(True)  # the results need room: the hero steps back now, once
         self.done_btn.show()
         self._show_status(True)
         self.step_title.show()
         self.check_status.show()
-        self.check_status.setText(re.sub(r"\s*\d+ not checked\.$", "", result.headline))  # "skipped" is in the grade
+        self.check_status.setText(result.lead)  # "skipped" is in the grade
         self._clear_results()
         # problems first (each with its way to the fix); everything fine on one quiet line; then what wasn't checked
         order = {"bad": 0, "watch": 1}
@@ -279,24 +314,34 @@ class DashboardPage(QWidget):
         # one short line per group; the names are in the tooltip (a run-on list of nine names wrapped raggedly)
         fine = [i.name for i in result.items if i.verdict == "good"]
         if fine:
-            row = VerdictRow("good", f"{len(fine)} fine", quiet=True)
+            row = VerdictRow("good", tr("{n} fine", n=len(fine)), quiet=True)
             row.setToolTip(", ".join(fine))
             self.results_lay.addWidget(row)
         unchecked = [i.name for i in result.items if i.verdict == "info"]
         if unchecked:
-            row = VerdictRow("info", f"{len(unchecked)} skipped", quiet=True)
-            row.setToolTip("Not checked: " + ", ".join(unchecked))
+            row = VerdictRow("info", tr("{n} skipped", n=len(unchecked)), quiet=True)
+            row.setToolTip(tr("Not checked: {names}", names=", ".join(unchecked)))
             self.results_lay.addWidget(row)
-        self.results_lay.addWidget(self._hardware_row(result.hardware_summary))
+        causes = [cz.Cause(i.cause) if i.cause else (cz.Cause.NONE if i.verdict == "good" else cz.Cause.UNSURE)
+                  for i in result.items]  # the same reading as Checkup.hardware_summary
+        self.results_lay.addWidget(self._hardware_row(result.hardware_summary, causes))
         self.results.show()
         fade_in(self.results)
 
     @staticmethod
-    def _hardware_row(summary: str) -> QWidget:
-        """The closing 'Hardware or not?' answer (§53): red when a part needs a repair, otherwise calm."""
-        level = "bad" if "Hardware:" in summary else "good" if "Nothing wrong" in summary else "info"
-        head, _, rest = summary.partition("? ")
-        return VerdictRow(level, head + "?", rest)
+    def _hardware_row(summary: str, causes: list) -> QWidget:
+        """The closing 'Hardware or not?' answer (§53): red when a part needs a repair, otherwise calm. The level
+        comes from the causes, never from the words (they are translated)."""
+        flagged = (cz.Cause.HARDWARE, cz.Cause.FIXABLE, cz.Cause.SETUP, cz.Cause.UNSURE)
+        level = ("bad" if cz.Cause.HARDWARE in causes else "good" if not any(c in flagged for c in causes)
+                 else "info")
+        head = tr("Hardware or not?")
+        if summary.startswith(head):
+            rest = summary[len(head):].strip()
+        else:
+            head, _, rest = summary.partition("? ")
+            head += "?"
+        return VerdictRow(level, head, rest)
 
     def _go(self, page: str) -> None:
         win = self.window()
@@ -340,8 +385,9 @@ class DashboardPage(QWidget):
                 item.widget().deleteLater()
         for c, d in zip(report.checks, report.diagnoses, strict=False):  # problems keep their explanation + cause
             detail = with_cause(c.detail, d.cause.value, d.line(), c.verdict)
-            self.results_lay.addWidget(VerdictRow(c.verdict, f"{c.name}  ·  {c.result}", detail))
-        self.results_lay.addWidget(self._hardware_row(report.hardware_summary))
+            self.results_lay.addWidget(VerdictRow(c.verdict, tr("{name}  ·  {result}", name=c.name, result=c.result),
+                                                  detail))
+        self.results_lay.addWidget(self._hardware_row(report.hardware_summary, [d.cause for d in report.diagnoses]))
         self.results.show()
         fade_in(self.results)
 
@@ -362,7 +408,8 @@ class DashboardPage(QWidget):
         changed_state = self.chip_link.verdict != ("good" if good else "watch")
         if shown != last_shown and (now - last_at >= 2.0 or last_shown is None) or changed_state:
             self._rate_shown = (shown, now)
-            text = f"Signal {shown} Hz" if good else f"Signal {shown} Hz · {st.dropped} lost"
+            text = (tr("Signal {hz} Hz", hz=shown) if good
+                    else tr("Signal {hz} Hz · {dropped} lost", hz=shown, dropped=st.dropped))
             if self.chip_link.text() != text:
                 self.chip_link.set(text, "good" if good else "watch")
 
@@ -381,18 +428,17 @@ class DashboardPage(QWidget):
                 self._rest_now[side] = analyse_rest(list(buf)).offset_pct
         if len(self._rest_now) == 2:
             worst = max(self._rest_now.values())
-            text = "Sticks centred" if worst <= 2.5 else f"Sticks {worst:.0f}% off centre"
+            text = tr("Sticks centred") if worst <= 2.5 else tr("Sticks {pct:.0f}% off centre", pct=worst)
             verdict = "good" if worst <= 2.5 else "watch" if worst < 8 else "bad"
             if self.chip_sticks.text() != text:
                 self.chip_sticks.set(text, verdict)
             entry = self._calib_entry
             if entry is not None:
-                tm = time.localtime(entry.when)
-                day = f"{tm.tm_mday} {time.strftime('%b', tm)}"  # no %-d: not supported on Windows
+                day = fmt_datetime(entry.when, "d MMM")  # month name in the language; no %-d (not on Windows)
                 if entry.kind == "range" or worst <= 2.5:
-                    t, v = f"Calibration saved {day}, still holding", "good"
+                    t, v = tr("Calibration saved {day}, still holding", day=day), "good"
                 else:
-                    t, v = f"Calibration saved {day}, slipped", "watch"
+                    t, v = tr("Calibration saved {day}, slipped", day=day), "watch"
                 if self.chip_calib.text() != t:
                     self.chip_calib.set(t, v)
 

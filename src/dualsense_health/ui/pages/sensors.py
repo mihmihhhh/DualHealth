@@ -8,16 +8,18 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ...diagnostics.motion import analyse_motion
 from ...diagnostics.touchpad import COLS, ROWS, TouchCoverage, jitter_px
+from ...i18n import mark, tr
 from ...protocol.constants import TOUCHPAD_HEIGHT, TOUCHPAD_WIDTH
 from ...protocol.input_report import ControllerState
 from .. import theme
 from ..cue_flow import CueFlow
+from ..cue_menu import CueMenu
 from ..design import Chip, Pill, glow
 from ..hub import ControllerHub
-from .common import actions_bar, label, prose, set_prose, status_slot, verdict_badge
+from .common import actions_bar, label, menu_pill, prose, set_prose, status_slot, verdict_badge
 from .haptics import RESULT_WORDS, StatusFlash, centred
 
-IDLE_LINE = "Touch the pad"
+IDLE_LINE = tr("Touch the pad")
 MOTION_SECONDS = 5
 JITTER_SECONDS = 3
 
@@ -28,6 +30,7 @@ class PadView(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.coverage = TouchCoverage()
         self.fingers: list[tuple[int, int]] = []
 
@@ -69,6 +72,7 @@ class TiltDial(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.tilt = (0.0, 0.0)  # (right-left, front-back) in g
         self._shown = (0.0, 0.0)
         self.setMinimumSize(110, 130)
@@ -99,10 +103,11 @@ class TiltDial(QWidget):
         p.setBrush(QColor(theme.TEXT))
         p.drawEllipse(b, 5, 5)
         f = theme.label_font(10)
-        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2)
+        if theme.tracking_ok():
+            f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2)
         p.setFont(f)
         p.setPen(QColor(theme.MUTED))
-        p.drawText(QRectF(0, self.height() - 18, self.width(), 16), Qt.AlignmentFlag.AlignCenter, "TILT")
+        p.drawText(QRectF(0, self.height() - 18, self.width(), 16), Qt.AlignmentFlag.AlignCenter, tr("Tilt").upper())
 
 
 class PadWithDial(QWidget):
@@ -113,6 +118,7 @@ class PadWithDial(QWidget):
 
     def __init__(self, pad: PadView, dial: TiltDial) -> None:
         super().__init__()
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # physical: never mirrored (RTL)
         self.pad, self.dial = pad, dial
         pad.setParent(self)
         dial.setParent(self)
@@ -150,9 +156,9 @@ class SensorsPage(QWidget):
         chips = QHBoxLayout()
         chips.setSpacing(36)
         chips.addStretch(1)
-        self.chip_cover = Chip("Covered 0%", "todo")
-        self.chip_two = Chip("Two fingers", "todo")
-        self.chip_click = Chip("Click", "todo")
+        self.chip_cover = Chip(tr("Covered {pct}%", pct=0), "todo")
+        self.chip_two = Chip(tr("Two fingers"), "todo")
+        self.chip_click = Chip(tr("Click"), "todo")
         for c in (self.chip_cover, self.chip_two, self.chip_click):
             chips.addWidget(c)
         chips.addStretch(1)
@@ -178,13 +184,15 @@ class SensorsPage(QWidget):
         self.motion_detail.setMinimumHeight(46)  # a line reserved (a prose line is ~35 px + its 10 px paragraph gap)
         lay.addWidget(centred(self.motion_detail))
 
-        clear = Pill("Clear")
+        clear = Pill(tr("Clear"))
         clear.setObjectName("secondary")
-        self.jitter_btn = Pill("Check steadiness")
+        self.jitter_btn = Pill(tr("Check steadiness"))
         self.jitter_btn.setObjectName("secondary")
-        self.motion_btn = Pill("Check motion")
-        self.motion_btn.setToolTip("Controller flat on a table, hands off.")
-        self.actions = actions_bar(clear, self.jitter_btn, self.motion_btn)
+        self.motion_btn = Pill(tr("Check motion"))
+        self.motion_btn.setToolTip(tr("Controller flat on a table, hands off."))
+        self.more = menu_pill(tr("More"), [], kind="ghost")  # holds the light-cue choice, as the other pages' lists do
+        self.cue_menu = CueMenu(hub, self.more.menu_, self.more)
+        self.actions = actions_bar(self.more, clear, self.jitter_btn, self.motion_btn)
 
         clear.clicked.connect(self.clear)
         self.jitter_btn.clicked.connect(lambda: self._timed("jitter", JITTER_SECONDS))
@@ -212,10 +220,11 @@ class SensorsPage(QWidget):
             return
         self._last_info = info
         pct, two, click = info
-        self.chip_cover.set(f"Covered {pct}%", "good" if pct >= 100 else "todo")
-        self.chip_two.set("Two fingers", "good" if two else "todo")
-        self.chip_click.set("Click", "good" if click else "todo")
-        self.pad_info.setText(f"Covered {pct}% · two fingers {'seen' if two else 'not yet'} · clicks {c.clicks}")
+        self.chip_cover.set(tr("Covered {pct}%", pct=pct), "good" if pct >= 100 else "todo")
+        self.chip_two.set(tr("Two fingers"), "good" if two else "todo")
+        self.chip_click.set(tr("Click"), "good" if click else "todo")
+        self.pad_info.setText(tr("Covered {pct}% · two fingers {state} · clicks {clicks}", pct=pct,
+                                 state=tr("seen") if two else tr("not yet"), clicks=c.clicks))
 
     def on_state(self, s: ControllerState) -> None:
         if not self.isVisible():
@@ -232,8 +241,8 @@ class SensorsPage(QWidget):
             self._frame = getattr(self, "_frame", 0) + 1
             if self._frame % 8 == 0:  # the raw numbers, for those who ask: in the tooltip, not on the page (#27)
                 g = cal.gyro_dps(s.gyro_raw)
-                tip = (f"Tilt. Gyro {g[0]:.1f}  {g[1]:.1f}  {g[2]:.1f} °/s\nAccelerometer {a[0]:.2f}  {a[1]:.2f}  "
-                       f"{a[2]:.2f} g")
+                tip = tr("Tilt. Gyro {gx:.1f}  {gy:.1f}  {gz:.1f} °/s\nAccelerometer {ax:.2f}  {ay:.2f}  {az:.2f} g",
+                         gx=g[0], gy=g[1], gz=g[2], ax=a[0], ay=a[1], az=a[2])
                 self.dial.setToolTip(tip)
                 self.pad.setToolTip("")
 
@@ -276,11 +285,11 @@ class SensorsPage(QWidget):
         self.timer.stop()
         self.hub.end_recording()
         self._mode = None
-        self._say("Disconnected during the test, so there's no result. Reconnect and try again.", flash=True)
+        self._say(tr("Disconnected during the test, so there's no result. Reconnect and try again."), flash=True)
 
     def _timed(self, mode: str, seconds: int) -> None:
         if self.hub.ds is None:
-            self._say("Connect the controller first.", flash=True)
+            self._say(tr("Connect the controller first."), flash=True)
             return
         if self._mode is not None:
             return  # already running (double click)
@@ -290,7 +299,7 @@ class SensorsPage(QWidget):
         if mode == "motion":
             self.motion_detail.setText("")
             self.motion_detail.setToolTip("")
-        self._say("Hold one finger still on the pad." if mode == "jitter" else "Controller flat. Hands off.")
+        self._say(tr("Hold one finger still on the pad.") if mode == "jitter" else tr("Controller flat. Hands off."))
         # steadiness: white, then blue while a finger is held; motion: white, then red (hands off)
         self._cue.begin("ready", then="go" if mode == "jitter" else "stop")
         self.timer.start(seconds * 1000)
@@ -303,33 +312,41 @@ class SensorsPage(QWidget):
             pts = [(t.x, t.y) for s in samples for t in s.touch[:1] if t.active]
             if len(pts) < 50:
                 self._cue.end()
-                self._say("No finger found. Hold one finger still and try again.", flash=True)
+                self._say(tr("No finger found. Hold one finger still and try again."), flash=True)
                 return
             j = jitter_px(pts)
             verdict = "good" if j < 4 else "watch" if j < 10 else "bad"
-            self._result(self.jitter_result, verdict, "Steadiness · " + RESULT_WORDS[verdict],
-                         f"The finger wandered {j:.1f} px while held still.")  # the unit lives in the tooltip (P2-13)
+            self._result(self.jitter_result, verdict, tr("Steadiness · {verdict}", verdict=RESULT_WORDS[verdict]),
+                         tr("The finger wandered {px:.1f} px while held still.", px=j))  # unit in the tooltip (P2-13)
             self._cue.done()
             from ...health import issues
 
-            issues.report_result(self.hub, "touch:steadiness", verdict,
-                                 "Touchpad reads a still finger steadily" if verdict == "good"
-                                 else "Touchpad reading wanders", f"{j:.1f} px while held still", "touch_motion_test")
+            issues.report_result(
+                self.hub,
+                "touch:steadiness",
+                verdict,
+                mark("Touchpad reads a still finger steadily")
+                if verdict == "good"
+                else mark("Touchpad reading wanders"),
+                f"{j:.1f} px while held still",
+                "touch_motion_test",
+            )
             return
         cal = self.hub.info.calibration if self.hub.info else None
         if not cal or not samples:
             self._cue.end()
-            self._say("The controller didn't send motion data.", flash=True)
+            self._say(tr("The controller didn't send motion data."), flash=True)
             return
         r = analyse_motion([cal.gyro_dps(s.gyro_raw) for s in samples], [cal.accel_g(s.accel_raw) for s in samples])
-        text = "Motion · retest" if r.moved else "Motion · " + RESULT_WORDS[r.verdict.value]
+        text = (tr("Motion · retest") if r.moved
+                else tr("Motion · {verdict}", verdict=RESULT_WORDS[r.verdict.value]))
         self._result(self.motion_result, "watch" if r.moved else r.verdict.value, text, r.summary())
         if r.moved:
             plain = r.summary()
         elif r.verdict.value == "good":
-            plain = "The motion sensors sit still and read gravity correctly."
+            plain = tr("The motion sensors sit still and read gravity correctly.")
         else:
-            plain = "The motion sensors drift while the controller is still. Gyro aiming may wander."
+            plain = tr("The motion sensors drift while the controller is still. Gyro aiming may wander.")
         set_prose(self.motion_detail, plain)
         if r.moved:
             self._cue.end()  # a moved controller is a retest: no green
@@ -339,6 +356,7 @@ class SensorsPage(QWidget):
             from ...health import issues
 
             issues.report_result(self.hub, "motion:sensors", r.verdict.value,
-                                 "Motion sensors steady" if r.verdict.value == "good" else "Motion sensors drift",
+                                 (mark("Motion sensors steady") if r.verdict.value == "good"
+                                 else mark("Motion sensors drift")),
                                  r.summary(), "touch_motion_test")
         self.motion_detail.setToolTip(r.summary())  # gyro drift, noise and gravity in numbers, for those who ask

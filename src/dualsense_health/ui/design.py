@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import mark, tr
 from . import theme
 
 # Gentle in, gentle out: OutCubic snapped to 70 % in the first third and crawled the rest, which read as a jolt plus
@@ -463,12 +464,12 @@ class TextNav(QWidget):
 
     # density: 0 roomy, 1 tighter, 2 narrow window (shorter names). The window picks it from its width.
     DENSITY = ((11, 14, 8), (10.5, 11, 4), (10, 9, 2))  # label size, inner padding, gap
-    SHORT = {"Sound & light": "Sound", "Touch & motion": "Motion"}
+    SHORT = {"Sound & light": mark("Sound"), "Touch & motion": mark("Motion")}  # ids -> short names, via tr()
 
     def width_for(self, level: int) -> int:
         size, inner, gap = self.DENSITY[level]
         fm = QFontMetrics(theme.label_font(size))
-        names = [self.SHORT.get(t, t) if level >= 2 else t for t in self.full_items]
+        names = [tr(self.SHORT.get(t, t) if level >= 2 else t) for t in self.full_items]
         return sum(fm.horizontalAdvance(t.upper()) + 2 * inner for t in names) + gap * (len(names) - 1) + 2 * self.PAD
 
     def set_density(self, level: int) -> None:
@@ -480,7 +481,7 @@ class TextNav(QWidget):
         self.font_ = theme.label_font(size)
         self.setFont(self.font_)
         fm = QFontMetrics(self.font_)
-        self._widths = [fm.horizontalAdvance(t.upper()) + 2 * self.INNER_X for t in self.items]
+        self._widths = [fm.horizontalAdvance(tr(t).upper()) + 2 * self.INNER_X for t in self.items]
         self.setFixedSize(sum(self._widths) + self.GAP * (len(self.items) - 1) + 2 * self.PAD, self.HEIGHT)
         if hasattr(self, "_anim") and self.index < len(self.items):  # snap the lit pill to its new slot
             self._anim.stop()
@@ -592,7 +593,8 @@ class TextNav(QWidget):
             lit = max(self._lit(i), 0.45 if i == self._hover else 0.0)
             # inactive names: MUTED, not SUBTLE: on the light nav's tinted glass SUBTLE fell to 4.3:1 (UX audit P2-17)
             p.setPen(mix(theme.MUTED, theme.TEXT, lit))
-            p.drawText(QRectF(self._left(i), 0, self._widths[i], r.height()), Qt.AlignmentFlag.AlignCenter, t.upper())
+            p.drawText(QRectF(self._left(i), 0, self._widths[i], r.height()), Qt.AlignmentFlag.AlignCenter,
+                       tr(t).upper())
 
 
 # ---------------------------------------------------------------------------------------- crossfade
@@ -714,7 +716,7 @@ class Chip(QLabel):
         self.setFixedSize(self.fontMetrics().horizontalAdvance(text) + (20 if verdict else 4) + extra, 22)
         self.setCursor(Qt.CursorShape.PointingHandCursor if link else Qt.CursorShape.ArrowCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus if link else Qt.FocusPolicy.NoFocus)
-        self.setToolTip(f"Open {self.target}" if link else "")
+        self.setToolTip(tr("Open {page}", page=tr(self.target)) if link else "")
         if self.parentWidget() is not None:
             fade_in(self, theme.DURATION)
         self.update()
@@ -744,25 +746,27 @@ class Chip(QLabel):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect())
+        rtl = self.isRightToLeft()  # the light comes first: at the right edge in a mirrored window
+        dot_x = r.width() - 6 if rtl else 6.0
         x = 2.0
         if self.verdict == "todo":  # a check not done yet: hollow point, so it reads as a to-do, not a result
             p.setPen(QPen(QColor(theme.MUTED), 1))
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawEllipse(QPointF(6, r.center().y()), 2.8, 2.8)
+            p.drawEllipse(QPointF(dot_x, r.center().y()), 2.8, 2.8)
             x = 17.0
         elif self.verdict:
             col = theme.VERDICT_COLOURS.get(self.verdict, theme.MUTED)
-            glow(p, QPointF(6, r.center().y()), 7, col, 0.35)
+            glow(p, QPointF(dot_x, r.center().y()), 7, col, 0.35)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(col))
-            p.drawEllipse(QPointF(6, r.center().y()), 2.6, 2.6)
+            p.drawEllipse(QPointF(dot_x, r.center().y()), 2.6, 2.6)
             x = 17.0
         p.setPen(QColor(theme.TEXT if self.verdict not in ("", "todo") else theme.MUTED))
         f = self.font()
         f.setUnderline(self.linked() and (self._hover or self.hasFocus()))
         p.setFont(f)
-        p.drawText(QRectF(x, 0, r.width() - x, r.height()), Qt.AlignmentFlag.AlignVCenter,
-                   self.text() + ("  ›" if self.linked() else ""))
+        text_r = QRectF(0, 0, r.width() - x, r.height()) if rtl else QRectF(x, 0, r.width() - x, r.height())
+        p.drawText(text_r, Qt.AlignmentFlag.AlignVCenter, self.text() + ("  ›" if self.linked() else ""))
 
 
 class StepDots(QWidget):
@@ -794,7 +798,7 @@ __all__ = ["Chip", "FadeStack", "Pill", "QPoint", "RoundButton", "Stage", "StepD
 _PLAIN_QUESTION = QMessageBox.question  # tests and tools patch this to answer for the user; ask() honours that
 
 
-def ask(parent: QWidget, title: str, text: str, yes: str, no: str = "Not now") -> bool:
+def ask(parent: QWidget, title: str, text: str, yes: str, no: str | None = None) -> bool:
     """A calm confirmation (UX audit P2-9): the app's own colours, no "?" icon, buttons named for what they do, short
     text. The safe answer is the default, so Enter or Esc never confirms something permanent by accident."""
     if QMessageBox.question is not _PLAIN_QUESTION:  # patched by a test or a tool: let it answer
@@ -807,8 +811,25 @@ def ask(parent: QWidget, title: str, text: str, yes: str, no: str = "Not now") -
     box.setText(title)
     box.setInformativeText(text)
     yes_b = box.addButton(yes, QMessageBox.ButtonRole.AcceptRole)
-    no_b = box.addButton(no, QMessageBox.ButtonRole.RejectRole)
+    no_b = box.addButton(no or tr("Not now"), QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(no_b)
     box.setEscapeButton(no_b)
     box.exec()
     return box.clickedButton() is yes_b
+
+
+def ask_choice(parent: QWidget, title: str, text: str, choices: list[str], cancel: str) -> int | None:
+    """A calm question with several answers: the index of the one chosen, or None for `cancel` (also Esc and the
+    window's close button). Same look as ask(); the safe answer, `cancel`, is the default."""
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Icon.NoIcon)
+    box.setWindowTitle(title)
+    box.setText(title)
+    box.setInformativeText(text)
+    buttons = [box.addButton(c, QMessageBox.ButtonRole.ActionRole) for c in choices]
+    cancel_b = box.addButton(cancel, QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(cancel_b)
+    box.setEscapeButton(cancel_b)
+    box.exec()
+    clicked = box.clickedButton()
+    return buttons.index(clicked) if clicked in buttons else None

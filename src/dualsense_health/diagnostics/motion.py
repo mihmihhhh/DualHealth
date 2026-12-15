@@ -6,6 +6,7 @@ import math
 import statistics
 from dataclasses import dataclass
 
+from ..i18n import tr
 from .sticks import Verdict
 
 GYRO_BIAS_OK = 1.0  # °/s
@@ -25,13 +26,14 @@ class MotionResult:
 
     def summary(self) -> str:
         if self.moved:
-            return "The controller moved during the test. Put it flat on a table, don't touch it, and retest."
+            return tr("The controller moved during the test. Put it flat on a table, don't touch it, and retest.")
         b = max(abs(x) for x in self.gyro_bias)
-        g = f"gravity reads {self.gravity_g:.2f} g (should be 1.00)"
         if self.verdict is Verdict.GOOD:
-            return f"Motion sensors work: gyro drift {b:.2f}°/s, noise {self.gyro_noise:.2f}°/s, {g}."
-        return (f"Motion sensors look off: gyro drift {b:.2f}°/s, noise {self.gyro_noise:.2f}°/s, {g}. "
-                "Gyro aiming may slowly wander.")
+            return tr("Motion sensors work: gyro drift {drift:.2f}°/s, noise {noise:.2f}°/s, gravity reads "
+                      "{gravity:.2f} g (should be 1.00).", drift=b, noise=self.gyro_noise, gravity=self.gravity_g)
+        return (tr("Motion sensors look off: gyro drift {drift:.2f}°/s, noise {noise:.2f}°/s, gravity reads "
+                   "{gravity:.2f} g (should be 1.00).", drift=b, noise=self.gyro_noise, gravity=self.gravity_g)
+                + " " + tr("Gyro aiming may slowly wander."))
 
 
 def analyse_motion(gyro: list[tuple[float, float, float]], accel: list[tuple[float, float, float]]) -> MotionResult:

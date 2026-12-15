@@ -16,6 +16,7 @@ from PySide6.QtCore import QObject, QProcess, QPropertyAnimation, Qt, QTimer, Si
 from PySide6.QtWidgets import QFileDialog, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ... import launch
+from ...i18n import tr
 from ..design import EASE, Pill, fade_in
 from .common import VerdictDot, prose, prose_html
 
@@ -24,7 +25,8 @@ LAYER_ORDER = ("usb", "hid", "sdl", "native")
 STATUS_LEVEL = {"good": "good", "watch": "watch", "bad": "bad", "info": "info"}
 VERDICT_LEVEL = {"native": "good", "steam": "good", "xinput": "watch", "dinput": "watch", "unknown": "info"}
 # The state is said in words as well as colour (UX audit P2-14): same four words on every page.
-STATE_WORD = {"good": "Good", "watch": "Worth a look", "bad": "Needs attention", "info": "Info"}  # sentence case
+STATE_WORD = {"good": tr("Good"), "watch": tr("Worth a look"), "bad": tr("Needs attention"),
+              "info": tr("Info")}  # sentence case
 # Help text. The app font (Hind) already carries generous leading: at common.PROSE_LINE's 150 % a wrapped line sits
 # ~2.4 em from the last, so a paragraph gap no longer reads as a gap. 105 % is a calm ~1.7 em, and the paragraph gap
 # is clearly larger than the line gap (owner readability request, 2026-12-13).
@@ -91,7 +93,7 @@ class StateRow(QWidget):
     def __init__(self, level: str, title: str, detail: str = "", tooltip: str = "") -> None:
         super().__init__()
         self.level = level
-        word = STATE_WORD.get(level, "Info")
+        word = STATE_WORD.get(level, STATE_WORD["info"])
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 6, 0, 6)
         lay.setSpacing(10)
@@ -116,7 +118,7 @@ class StateRow(QWidget):
             self.detail = help_prose(detail, "muted", 560)
             col.addWidget(self.detail)
         lay.addLayout(col, 1)
-        self.setAccessibleName(f"{title}, {word}")
+        self.setAccessibleName(tr("{title}, {word}", title=title, word=word))
         if tooltip:
             self.setToolTip(tooltip)
 
@@ -132,11 +134,11 @@ class GamesCheck(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(14)
-        lay.addWidget(help_prose("Plug the controller in with a cable, then check. Each line below is one way "
-                                 "games can see it.", "faint", 560))
+        lay.addWidget(help_prose(tr("Plug the controller in with a cable, then check. Each line below is one way "
+                                    "games can see it."), "faint", 560))
         buttons = QHBoxLayout()
-        self.check_btn = Pill("Check this computer")
-        self.game_btn = Pill("Check a game…")
+        self.check_btn = Pill(tr("Check this computer"))
+        self.game_btn = Pill(tr("Check a game…"))
         self.game_btn.setObjectName("secondary")
         buttons.addWidget(self.check_btn)
         buttons.addWidget(self.game_btn)
@@ -167,7 +169,7 @@ class GamesCheck(QWidget):
         self._clear(self.rows)
         self._layers, self._presses, self._buf = {}, {}, b""
         stop_flash(self.status)
-        set_help_prose(self.status, "Checking…")
+        set_help_prose(self.status, tr("Checking…"))
         self.check_btn.setEnabled(False)
         p = QProcess(self)
         cmd = launch.child_command(launch.GAMES_CHECK, "--live", str(LIVE_S))  # `-m …` from source, a switch frozen
@@ -200,21 +202,23 @@ class GamesCheck(QWidget):
             self._render()
         elif "listening" in msg:
             seen = [m for m in self._layers.values() if m["layer"] in ("sdl", "native") and m["status"] == "good"]
-            set_help_prose(self.status, "Now press any button on the controller…" if seen else
-                      "Games can't see it yet.\n\nTry the tips above, then check again.")
+            set_help_prose(self.status, tr("Now press any button on the controller…") if seen else
+                           tr("Games can't see it yet.") + "\n\n" + tr("Try the tips above, then check again."))
         elif "press" in msg:
             first = msg["press"] not in self._presses
             self._presses[msg["press"]] = msg["button"]
             if first:
                 self._render()
-            names = {"sdl": "Games (SDL)", "native": "Mac games" if sys.platform == "darwin" else "Xbox games"}
-            got = ", ".join(f"{names.get(k, k)} saw {v}" for k, v in self._presses.items())
-            set_help_prose(self.status, f"Inputs arrive. {got}.")  # every press: the latest button each layer saw
+            names = {"sdl": tr("Games (SDL)"),
+                     "native": tr("Mac games") if sys.platform == "darwin" else tr("Xbox games")}
+            got = ", ".join(tr("{layer} saw {button}", layer=names.get(k, k), button=v)
+                            for k, v in self._presses.items())
+            set_help_prose(self.status, tr("Inputs arrive. {got}.", got=got))  # every press: latest button per layer
         elif msg.get("done"):
             if not self._presses and any(m["status"] == "good" for k, m in self._layers.items() if k in ("sdl",
                                                                                                         "native")):
-                set_help_prose(self.status, "Games can see it, but no button press arrived.\n\n"
-                                            "Press a button during the check, or try another cable.")
+                set_help_prose(self.status, tr("Games can see it, but no button press arrived.") + "\n\n"
+                               + tr("Press a button during the check, or try another cable."))
 
     def _render(self) -> None:
         self._clear(self.rows)
@@ -222,7 +226,8 @@ class GamesCheck(QWidget):
             m = self._layers.get(key)
             if m is None:
                 continue
-            title = m["title"] + (f"  ·  {self._presses[key]} ✓" if key in self._presses else "")
+            title = (tr("{title}  ·  {button} ✓", title=m["title"], button=self._presses[key]) if key in self._presses
+                     else m["title"])
             detail = m["detail"] + (f"\n\n{m['tip']}" if m.get("tip") else "")  # the tip is its own paragraph
             self.rows.addWidget(StateRow(STATUS_LEVEL.get(m["status"], "info"), title,
                                          detail if m["status"] != "good" else ""))
@@ -234,7 +239,7 @@ class GamesCheck(QWidget):
         self._proc = None
         self.check_btn.setEnabled(True)
         if not self._layers:
-            flash(self.status, "The check couldn't run on this computer.")
+            flash(self.status, tr("The check couldn't run on this computer."))
         # the checker opened the controller like a game would: put our own trigger/light state back
         if self.hub.ds is not None:
             self.hub.send(self.hub.output)
@@ -242,16 +247,16 @@ class GamesCheck(QWidget):
     # ------------------------------------------------------------------------------------------ game
     def pick_game(self) -> None:
         if sys.platform == "darwin":
-            path, _ = QFileDialog.getOpenFileName(self, "Choose a game", "/Applications",
-                                                  "Games (*.app *.exe);;All files (*)")
+            path, _ = QFileDialog.getOpenFileName(self, tr("Choose a game"), "/Applications",
+                                                  f"{tr('Games')} (*.app *.exe);;{tr('All files')} (*)")
         else:
-            path = QFileDialog.getExistingDirectory(self, "Choose the game's folder")
+            path = QFileDialog.getExistingDirectory(self, tr("Choose the game's folder"))
         if path:
             self.scan_game(path)
 
     def scan_game(self, path: str) -> None:
         self._clear(self.game_rows)
-        self.game_rows.addWidget(help_prose("Looking at the game's files…", "muted", 560))
+        self.game_rows.addWidget(help_prose(tr("Looking at the game's files…"), "muted", 560))
 
         def work() -> None:
             from ...diagnostics.game_support import scan
@@ -269,7 +274,7 @@ class GamesCheck(QWidget):
         if isinstance(rep, Exception):
             note = help_prose("", "muted", 560)
             self.game_rows.addWidget(note)
-            flash(note, f"Couldn't read that game: {rep}")
+            flash(note, tr("Couldn't read that game: {error}", error=str(rep)))
             return
         from pathlib import Path
 
@@ -277,12 +282,12 @@ class GamesCheck(QWidget):
         detail = rep.detail + (f"\n\n{rep.tip}" if rep.tip else "")
         if getattr(rep, "advice", ""):  # Windows: the Xbox translator and HidHide for this game (§90)
             detail += f"\n\n{rep.advice}"
-        row = StateRow(VERDICT_LEVEL.get(rep.verdict, "info"), f"{name}: {rep.title}", detail,
-                       "\n".join(rep.evidence) or "No controller libraries found.")
+        row = StateRow(VERDICT_LEVEL.get(rep.verdict, "info"), tr("{name}: {title}", name=name, title=rep.title),
+                       detail, "\n".join(rep.evidence) or tr("No controller libraries found."))
         self.game_rows.addWidget(row)
         fade_in(row)
         if rep.evidence:
-            self.game_rows.addWidget(help_prose("Found: " + "; ".join(rep.evidence[:4]), "faint", 560))
+            self.game_rows.addWidget(help_prose(tr("Found: {list}", list="; ".join(rep.evidence[:4])), "faint", 560))
 
     # ------------------------------------------------------------------------------------------ util
     @staticmethod

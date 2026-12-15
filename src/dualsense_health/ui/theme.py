@@ -9,10 +9,16 @@ Controls: primary = solid ink pill; secondary = hairline outline pill. Informati
 
 from __future__ import annotations
 
+import contextlib
+import gc
+import sys
 from pathlib import Path
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QEvent, QObject, QSettings
 from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtWidgets import QWidget
+
+from .. import i18n
 
 # One "key" (§38): pitch black / pure white, cool greys, and verdict colours softened to sit at the same gentle
 # intensity (nothing shouts). ACCENT is NEUTRAL (= ink; owner, 2026-12-13: no blue; UX explore #8): the only colours in
@@ -41,6 +47,49 @@ VERDICT_COLOURS: dict[str, str] = {}
 SANS = "Hind"
 MONO = "Hind"  # no monospace voice any more (the PlayStation look has none); kept as a name for older call sites
 FAMILIES = ["SST", "Playstation SST", "SST Pro", "Hind"]  # SST only if the user has it installed
+
+# Languages the primary fonts do not cover. Hind has Latin (with Polish/German/French/Spanish accents) and Devanagari;
+# the bundled IBM Plex Sans adds Cyrillic; CJK, Bengali and Arabic come from the system, named per platform so each
+# language gets its own regional cut (a Japanese line must not render with Chinese Han glyph shapes). Qt falls
+# back one glyph at a time along this list, so a mixed line (Latin product name inside Arabic) still works.
+SYSTEM_FONTS = {
+    "darwin": {"zh_CN": ["PingFang SC", "Hiragino Sans GB"], "ja": ["Hiragino Sans", "Hiragino Kaku Gothic ProN"],
+               "hi": ["Kohinoor Devanagari", "Devanagari Sangam MN"], "bn": ["Kohinoor Bangla", "Bangla Sangam MN"],
+               "ar": ["Geeza Pro", "SF Arabic", "Arial"], "ru": ["Helvetica Neue"]},
+    "win32": {"zh_CN": ["Microsoft YaHei UI", "Microsoft YaHei"], "ja": ["Yu Gothic UI", "Meiryo UI"],
+              "hi": ["Nirmala UI"], "bn": ["Nirmala UI"], "ar": ["Segoe UI", "Tahoma"], "ru": ["Segoe UI"]},
+    "linux": {"zh_CN": ["Noto Sans CJK SC"], "ja": ["Noto Sans CJK JP"], "hi": ["Noto Sans Devanagari"],
+              "bn": ["Noto Sans Bengali"], "ar": ["Noto Sans Arabic"], "ru": ["Noto Sans"]},
+}
+# scripts whose letters join or stack: letter-spacing would pull them apart (Arabic) or break matras (Devanagari,
+# Bengali), so the tracked capitals of the labels are never tracked in these
+JOINED_SCRIPTS = ("ar", "hi", "bn")
+
+
+def families_for(lang: str, platform: str = sys.platform) -> list[str]:
+    """The font list for a language: the app's fonts first, then what the language needs."""
+    base = ["SST", "Playstation SST", "SST Pro", "Hind"]
+    if lang == "ru":
+        base.append("IBM Plex Sans")
+    table = SYSTEM_FONTS["darwin" if platform == "darwin" else "win32" if platform == "win32" else "linux"]
+    return base + table.get(lang, [])
+
+
+# Qt's line box for CJK and Arabic fallback fonts is taller than Hind's at the same pixel size (a 12 px Japanese line
+# measured 32 px against 24 px for Latin at 120 %), so running text scales its line-height percentage down to keep the
+# same rhythm (and Settings inside 1280 x 820)
+LINE_SCALE = {"ja": 0.78, "ar": 0.93}
+
+
+def line_scale() -> float:
+    return LINE_SCALE.get(i18n.current(), 1.0)
+
+
+def tracking_ok() -> bool:
+    return i18n.current() not in JOINED_SCRIPTS
+
+
+FAMILIES = families_for(i18n.current())
 
 MODE = "dark"
 BG = INK = TEXT = MUTED = FAINT = HAIRLINE = OUTLINE = OUTLINE_HOVER = HOVER_FILL = ""
@@ -167,7 +216,7 @@ def ui_font(size: float = 13, weight: QFont.Weight = QFont.Weight.Normal, tracki
         f.setFeature(QFont.Tag("tnum"), 1)
     except (AttributeError, TypeError):
         pass
-    if tracking:
+    if tracking and tracking_ok():
         f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, tracking)
     f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     return f
@@ -181,6 +230,10 @@ def label_font(size: float = 11) -> QFont:
 def stylesheet() -> str:
     chevron = (_ASSETS / f"chevron_{'dark' if MODE == 'dark' else 'light'}.svg").as_posix()
     families = ", ".join(f"'{f}'" for f in FAMILIES)
+
+    def spacing(px: int) -> str:
+        return f"letter-spacing: {px}px;" if tracking_ok() else ""
+
     # a menu row under the pointer: a clear tint, not the near-black HOVER_FILL (owner: hover must be visible)
     menu_hover = "rgba(255, 255, 255, 0.11)" if MODE == "dark" else "rgba(0, 0, 0, 0.07)"
     return f"""
@@ -194,13 +247,13 @@ QScrollBar:vertical {{ width: 4px; background: transparent; margin: 2px; }}
 QScrollBar::handle:vertical {{ background: {FAINT}; border-radius: 2px; min-height: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
 #card {{ background: transparent; border: none; }}
-#title {{ font-size: 13px; font-weight: 500; letter-spacing: 3px; }}
+#title {{ font-size: 13px; font-weight: 500; {spacing(3)} }}
 #subtitle {{ color: {MUTED}; font-size: 12px; }}
 #muted {{ color: {MUTED}; }}
 #faint {{ color: {SUBTLE}; font-size: 12px; }}
 #big {{ font-size: 56px; font-weight: 300; }}
 #value {{ font-size: 15px; }}
-#eyebrow {{ color: {MUTED}; font-size: 12px; font-weight: 500; letter-spacing: 2px; }}
+#eyebrow {{ color: {MUTED}; font-size: 12px; font-weight: 500; {spacing(2)} }}
 #instruction {{ font-size: 22px; font-weight: 300; }}
 QLineEdit {{ background: transparent; border: 1px solid {OUTLINE}; border-radius: 20px; padding: 9px 18px;
     min-height: 20px; selection-background-color: {ACCENT}; selection-color: {PRIMARY_FG}; }}
@@ -230,11 +283,87 @@ QMessageBox {{ background: {MENU_BG}; }}
 """
 
 
+@contextlib.contextmanager
+def repolishing():
+    """Wrap every style-sheet change that walks existing widgets (app.setStyleSheet, widget.setStyleSheet, setFont).
+
+    Qt takes a list of raw widget pointers and repolishes them one by one, running Python code on the way (event
+    filters, the tooltip hooks). If Python's cyclic garbage collector runs inside that code and collects a window an
+    earlier test or screen left in a reference cycle, Qt deletes its widgets while the walk still holds their pointers:
+    a use-after-free (a segmentation fault; "access violation" on Windows) in `apply`, seen when
+    tests/test_explore_flows_help_settings.py was followed by tests/test_intro.py in one process. So the collector
+    is paused for the walk (it is not needed: a pause of a few milliseconds) and resumes as it was."""
+    was = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if was:
+            gc.enable()
+
+
 def apply(app, mode: str | None = None) -> None:
     load_fonts()
     _set_constants(mode or saved_mode())
-    app.setFont(ui_font(13))
-    app.setStyleSheet(stylesheet())
+    with repolishing():
+        app.setFont(ui_font(13))
+        app.setStyleSheet(stylesheet())
     from . import apptip  # every tooltip of the app is drawn on the app's glass (apptip.py), not by the system
 
     apptip.install(app)
+
+
+class ScopedStyle(QObject):
+    """The theme switch without the app-wide repolish (owner notes 2026-12-14, item 11).
+
+    `QApplication.setStyleSheet` repolishes every widget of the process: 185-240 ms on the main thread, during which
+    the click sound, the waves and every animation stood still. Here the sheet lives on a handful of ROOTS instead
+    (the nav, the header, each page, each sheet: `roots()`, children of `stage`), because a sheet set on a widget
+    repolishes only that widget's subtree. A switch restyles the roots on screen at once and marks the hidden ones
+    stale; a stale root takes the new sheet the moment it is shown (its Show event), before its first painted frame.
+    The app-wide sheet from `apply()` stays under them untouched (the first look at start-up); a root's own sheet
+    overrides it rule for rule, and a root's earlier own sheet (`_dsh_base`, e.g. a scroll area's transparent
+    background) is kept after the theme's, so it still wins. While the window is not shown there is nothing to be
+    lazy about: every root is restyled at once (a grab() of a hidden window must look right)."""
+
+    def __init__(self, stage: QWidget, roots) -> None:
+        super().__init__(stage)
+        self._stage, self._roots = stage, roots
+        self._sheet = ""
+        self._active = False  # false until the first switch: before that the app-wide sheet is right
+        stage.installEventFilter(self)
+
+    def switch(self, mode: str) -> None:
+        """Make `mode` current (constants and sheet), and restyle the roots: visible now, hidden on their next Show."""
+        _set_constants(mode)
+        self._sheet, self._active = stylesheet(), True
+        lazy = self._stage.isVisible()
+        with repolishing():
+            for root in self._roots():
+                self._style(root, lazy)
+
+    def _style(self, root: QWidget, lazy: bool = True) -> None:
+        if not lazy or root.isVisible():
+            self._set(root)
+        else:
+            if not getattr(root, "_dsh_hooked", False):
+                root._dsh_hooked = True
+                root.installEventFilter(self)
+            root._dsh_stale = True
+
+    def _set(self, root: QWidget) -> None:
+        if not hasattr(root, "_dsh_base"):
+            root._dsh_base = root.styleSheet()
+        root._dsh_stale = False
+        root.setStyleSheet(self._sheet + root._dsh_base)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        kind = event.type()
+        if kind == QEvent.Type.Show and getattr(obj, "_dsh_stale", False):
+            with repolishing():
+                self._set(obj)
+        elif kind == QEvent.Type.ChildPolished and obj is self._stage and self._active:
+            child = event.child()  # a root made after the first switch (it was styled by the start-up sheet)
+            if isinstance(child, QWidget) and not child.isWindow() and not hasattr(child, "_dsh_base"):
+                self._style(child, lazy=self._stage.isVisible())
+        return False

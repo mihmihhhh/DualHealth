@@ -1,4 +1,4 @@
-"""The Xbox controller as games see it (PS to Xbox page): every input of the Xbox 360 pad, lit from the very report
+"""The Xbox controller as games see it (Compatibility page): every input of the Xbox 360 pad, lit from the very report
 the translator sends (translator/xusb.from_state), so what lights here is exactly what a game receives.
 
 Same language as the DualSense constellation (widgets/glyphs.py): outlines, pressed = lit, inputs already seen stay
@@ -11,6 +11,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
+from ...i18n import tr
 from ...translator import xusb
 from .. import theme
 from ..design import mix
@@ -63,32 +64,21 @@ def seen(r: xusb.XusbReport) -> set[str]:
     return out
 
 
-class XboxPadView(QWidget):
-    """Set a report with `set_report`; `tested` holds every input seen so far (`reset` clears it)."""
+class PadBase(QWidget):
+    """What both pads share: the inputs seen so far (`tested`), the lit ones (`_on`), the pens, letters and captions.
+    A pad is physical: it is drawn left to right in every language, Arabic included."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.report = xusb.XusbReport()
         self.tested: set[str] = set()
         self._on: set[str] = set()
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.setMinimumSize(420, 230)
-        self.setAccessibleName("Xbox controller as games see it")
 
     def reset(self) -> None:
         self.tested.clear()
         self.update()
 
-    def set_report(self, r: xusb.XusbReport) -> bool:
-        """True when this report showed an input for the first time."""
-        on = pressed(r)
-        new = seen(r) - self.tested
-        if r != self.report or on != self._on or new:
-            self.report, self._on = r, on
-            self.tested |= new
-            self.update()
-        return bool(new)
-
-    # ------------------------------------------------------------------------------------------ painting
     def _colours(self, key: str) -> tuple[QPen, QColor | None]:
         base = theme.TEXT if key in self.tested else theme.GLYPH
         if key in self._on:
@@ -106,22 +96,62 @@ class XboxPadView(QWidget):
         p.setFont(f)
         colour = QColor(theme.BG) if key in self._on else QColor(theme.TEXT if key in self.tested else theme.GLYPH)
         p.setPen(colour)
-        p.drawText(QRectF(c.x() - 30, c.y() - 15, 60, 30), Qt.AlignmentFlag.AlignCenter, text)
+        # the rect is taller than the ink so the font's whole line box fits (the fit audit measures it)
+        p.drawText(QRectF(c.x() - 30, c.y() - 24, 60, 48), Qt.AlignmentFlag.AlignCenter, text)
 
     def _caption(self, p: QPainter, text: str, c: QPointF) -> None:
         f = QFont(theme.ui_font(19))
         p.setFont(f)
         p.setPen(QColor(theme.MUTED))
-        p.drawText(QRectF(c.x() - 70, c.y() - 14, 140, 28), Qt.AlignmentFlag.AlignCenter, text)
+        p.drawText(QRectF(c.x() - 70, c.y() - 20, 140, 40), Qt.AlignmentFlag.AlignCenter, text)
 
-    def paintEvent(self, _e) -> None:  # noqa: N802
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    def _stick(self, p: QPainter, key: str, click: str, centre: tuple[float, float], tilt: tuple[float, float]) -> None:
+        """A stick: the ring it moves in, and the cap following the values games get (tilt is -1…1, down is +)."""
+        hair = QColor(theme.HAIRLINE if theme.MODE == "dark" else theme.FAINT)
+        sx, sy = centre
+        p.setPen(QPen(hair, 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(QPointF(sx, sy), 50, 50)
+        c = QPointF(sx + tilt[0] * 26, sy + tilt[1] * 26)
+        pen, fill = self._colours(click)
+        moved, _ = self._colours(key)
+        p.setPen(QPen(mix(moved.color(), theme.GLYPH_LIT, 0.6 if key in self._on else 0.0), 1.3)
+                 if fill is None else pen)
+        p.setBrush(fill if fill is not None else Qt.BrushStyle.NoBrush)
+        p.drawEllipse(c, 24, 24)
+
+    def _fit_view(self, p: QPainter) -> None:
+        """Scale the drawing's own X0..X1 × 0..Y1 space into the widget, centred."""
         w, h = X1 - X0, Y1
         scale = min(self.width() / w, self.height() / h)
         p.translate((self.width() - w * scale) / 2, (self.height() - h * scale) / 2)
         p.scale(scale, scale)
         p.translate(-X0, 0)
+
+
+class XboxPadView(PadBase):
+    """Set a report with `set_report`; `tested` holds every input seen so far (`reset` clears it)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.report = xusb.XusbReport()
+        self.setAccessibleName(tr("Xbox controller as games see it"))
+
+    def set_report(self, r: xusb.XusbReport) -> bool:
+        """True when this report showed an input for the first time."""
+        on = pressed(r)
+        new = seen(r) - self.tested
+        if r != self.report or on != self._on or new:
+            self.report, self._on = r, on
+            self.tested |= new
+            self.update()
+        return bool(new)
+
+    # ------------------------------------------------------------------------------------------ painting
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self._fit_view(p)
         r = self.report
 
         # triggers: LT / RT fill from the bottom with how deep they are pulled
@@ -148,26 +178,16 @@ class XboxPadView(QWidget):
 
         # Back · Guide · Start
         self._shape(p, "back", lambda: p.drawRoundedRect(QRectF(405, 166, 30, 18), 9, 9))
-        self._caption(p, "Back", QPointF(420, 204))
+        self._caption(p, tr("Back"), QPointF(420, 204))
         self._shape(p, "guide", lambda: p.drawEllipse(QPointF(500, 175), 24, 24))
-        self._caption(p, "Guide", QPointF(500, 218))
+        self._caption(p, tr("Guide"), QPointF(500, 218))
         self._shape(p, "start", lambda: p.drawRoundedRect(QRectF(565, 166, 30, 18), 9, 9))
-        self._caption(p, "Start", QPointF(580, 204))
+        self._caption(p, tr("Start"), QPointF(580, 204))
 
         # sticks: the left one high (Xbox layout), the right one low; the cap follows the values games get
-        hair = QColor(theme.HAIRLINE if theme.MODE == "dark" else theme.FAINT)
-        for key, click, (sx, sy), (x, y) in (("ls", "l3", (265, 255), (r.lx, r.ly)),
-                                             ("rs", "r3", (625, 380), (r.rx, r.ry))):
-            p.setPen(QPen(hair, 1))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawEllipse(QPointF(sx, sy), 50, 50)
-            c = QPointF(sx + x / 32767 * 26, sy - y / 32767 * 26)  # XInput up is +: the screen's up is -
-            pen, fill = self._colours(click)
-            moved, _ = self._colours(key)
-            p.setPen(QPen(mix(moved.color(), theme.GLYPH_LIT, 0.6 if key in self._on else 0.0), 1.3)
-                     if fill is None else pen)
-            p.setBrush(fill if fill is not None else Qt.BrushStyle.NoBrush)
-            p.drawEllipse(c, 24, 24)
+        for key, click, centre, (x, y) in (("ls", "l3", (265, 255), (r.lx, r.ly)),
+                                           ("rs", "r3", (625, 380), (r.rx, r.ry))):
+            self._stick(p, key, click, centre, (x / 32767, -y / 32767))  # XInput up is +: the screen's up is -
 
         # d-pad: a plus of four keys, low on the left (Xbox layout)
         dx0, dy0 = 375, 380

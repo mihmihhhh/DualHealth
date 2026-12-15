@@ -103,9 +103,9 @@ def test_the_waves_stay_quieter_than_the_uis_own_hairlines_in_both_themes():
 def test_a_layer_is_a_seamless_tile_that_slides_both_ways():
     per = 640
     assert waves.line_y(3, 0, per, 460, 820) == pytest.approx(waves.line_y(3, per, per, 460, 820))
-    a, b = waves.offset(1.0, 1.0, per), waves.offset(1.0 + 1 / 60, 1.0, per)
+    a, b = waves.offset(20.0, 1.0, per), waves.offset(20.0 + 1 / 60, 1.0, per)  # (20 s in: past the opening whip)
     assert 0 < b - a < 0.2  # sub-pixel per 60 Hz frame
-    c, d = waves.offset(1.0, -0.62, per), waves.offset(1.0 + 1 / 60, -0.62, per)
+    c, d = waves.offset(20.0, -0.62, per), waves.offset(20.0 + 1 / 60, -0.62, per)
     assert d < c  # the second layer runs the other way
     assert 0 <= waves.offset(1e6, 1.0, per) < per and 0 <= waves.offset(1e6, -0.62, per) <= per
 

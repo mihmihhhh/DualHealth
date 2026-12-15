@@ -23,24 +23,26 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from ..i18n import mark, tr, trn
+
 LEVELS = ("watch", "bad")
 RANK = {"good": 0, "info": 0, "watch": 1, "bad": 2}
 ACTIVE, RESOLVED = "active", "resolved"
 QUIET_DAYS = 14  # not seen for this long while still open: the screen can say "not seen lately"
 
 # What a source is called in the log, in plain words (the screen may show it).
-SOURCES = {
-    "tracking": "during play",
-    "checkup": "Checkup",
-    "internal": "Check internals",
-    "buttons_test": "the bounce test",
-    "sticks_test": "the stick check",
-    "calibration": "a calibration",
-    "triggers_test": "the trigger test",
-    "haptics_test": "the haptics check",
-    "sound_test": "the sound test",
-    "lights_test": "the light test",
-    "touch_motion_test": "the touch and motion check",
+SOURCES = {  # the words are translated where shown (tr(SOURCES[source]))
+    "tracking": mark("during play"),
+    "checkup": mark("Checkup"),
+    "internal": mark("Check internals"),
+    "buttons_test": mark("the bounce test"),
+    "sticks_test": mark("the stick check"),
+    "calibration": mark("a calibration"),
+    "triggers_test": mark("the trigger test"),
+    "haptics_test": mark("the haptics check"),
+    "sound_test": mark("the sound test"),
+    "lights_test": mark("the light test"),
+    "touch_motion_test": mark("the touch and motion check"),
 }
 
 
@@ -171,10 +173,11 @@ def from_summary(s) -> tuple[list[tuple[str, str, str, str]], list[str]]:
     for b in s.buttons:
         key = f"button:{b.key}:bounce"
         if b.level in LEVELS:
-            bits = [f"{b.chatter} bounces in {b.presses} presses"] if b.chatter else []
+            bits = ([trn("{n} bounce in {presses} presses", "{n} bounces in {presses} presses", b.chatter,
+                         presses=b.presses)] if b.chatter else [])
             if b.short:
-                bits.append(f"{b.short} impossibly short presses")
-            problems.append((key, b.level, f"{b.name} is bouncing", ", ".join(bits)))
+                bits.append(trn("{n} impossibly short press", "{n} impossibly short presses", b.short))
+            problems.append((key, b.level, tr("{name} is bouncing", name=b.name), ", ".join(bits)))
         elif b.presses >= 200:  # enough clean presses to call it fine
             fine.append(key)
     for f in s.findings:
@@ -221,8 +224,8 @@ def from_internal(report: dict) -> tuple[list[tuple[str, str, str, str]], list[s
         key = f"internal:{c.get('key')}"
         verdict = c.get("verdict")
         if verdict in LEVELS:
-            problems.append((key, verdict, f"{c.get('name', 'Internal check')}: {c.get('result', '')}".strip(": "),
-                             str(c.get("detail") or "")))
+            title = tr("{name}: {result}", name=c.get("name", tr("Internal check")), result=c.get("result", ""))
+            problems.append((key, verdict, title.strip(": "), str(c.get("detail") or "")))
         elif verdict == "good":
             fine.append(key)
     return problems, fine
@@ -235,7 +238,7 @@ def from_checkup(result: dict) -> tuple[list[tuple[str, str, str, str]], list[st
         key = f"checkup:{it.get('kind')}"
         verdict = it.get("verdict")
         if verdict in LEVELS:
-            title = f"{it.get('name', 'Checkup')}: {it.get('result', '')}".strip(": ")
+            title = tr("{name}: {result}", name=it.get("name", tr("Checkup")), result=it.get("result", "")).strip(": ")
             problems.append((key, verdict, title, str(it.get("detail") or it.get("cause_note") or "")))
         elif verdict == "good":
             fine.append(key)

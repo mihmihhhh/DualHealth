@@ -211,8 +211,11 @@ list at the end rather than deleting it.
 - **Windows' XInput never sees a DualSense by itself.** XInput-only games need Steam Input, DSX or a translator.
   *Impossible without a virtual pad* (§45, §81)
 - **The translator (Xbox or PS4) works on the owner's controller but is young.**
-  - It needs the ViGEmBus driver already installed (retired but still working; DualHealth never installs it), and
-    runs only while the app is open (the PS to Xbox page).
+  - It needs the ViGEmBus driver already installed (retired but still working; DualHealth never installs it).
+  - It keeps working after you close the window, until you turn it off on the Compatibility page: the background
+    tracker holds the virtual pad (it starts with Windows while the translator is on, §99). If that helper can't
+    start, the window runs it itself and asks before closing. Turning *Track in the background* off stops
+    recording only, never the translator.
   - Games that also read the DualSense may show two controllers: the optional HidHide hides it (§87–90).
   - Games with kernel anti-cheat may block a virtual pad or flag an account: using it with them is the person's
     choice.

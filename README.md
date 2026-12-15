@@ -15,8 +15,31 @@ Test every part, fix stick drift, and keep a record of how your controller is do
     <img src="docs/assets/download-windows-dark.svg" width="320" alt="Download DualHealth for Windows">
   </picture>
 </a>
+<a href="../../releases/latest/download/DualHealth-mac.dmg">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/download-mac-light.svg">
+    <img src="docs/assets/download-mac-dark.svg" width="320" alt="Download DualHealth for Mac">
+  </picture>
+</a>
 
-<sub>Windows 10 and 11 · macOS from source · <a href="../../releases">All releases</a></sub>
+<br>
+
+<a href="../../releases/latest/download/DualHealth-Lite-setup.exe">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/download-lite-windows-light.svg">
+    <img src="docs/assets/download-lite-windows-dark.svg" width="320" alt="Download DualHealth Lite for Windows">
+  </picture>
+</a>
+<a href="../../releases/latest/download/DualHealth-Lite-mac.dmg">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/download-lite-mac-light.svg">
+    <img src="docs/assets/download-lite-mac-dark.svg" width="320" alt="Download DualHealth Lite for Mac">
+  </picture>
+</a>
+
+<sub><b>Lite</b>: the same features, without the 3D controller; much lighter (on the Mac a 32 MB download instead of 115 MB,
+and about a quarter of the memory). Both can be installed together.</sub><br>
+<sub>Windows 10 and 11 · Macs with Apple silicon (M1 and later) · <a href="../../releases">All releases</a></sub>
 
 <br><br>
 
@@ -38,7 +61,7 @@ Test every part, fix stick drift, and keep a record of how your controller is do
 | **Stick drift, fixed** | Recalibrate the sticks. It's temporary until you choose to keep it, with undo and restore. |
 | **History** | Follows drift, battery life, button bounces, phantom presses and knocks over weeks, and tells you calmly when something is getting worse. Export a report to share. |
 | **Background tracking** | Optional. Keeps the history going while you play, using almost no power. |
-| **Controller translator** | Windows, optional. Games that don't know the DualSense can see it as an **Xbox** or a **PS4** controller. |
+| **Controller translator** (the **Compatibility** page) | Windows, optional. Games that don't know the DualSense can see it as an **Xbox** or a **PS4** controller, and it keeps working after you close the window, until you turn it off. |
 | **Live 3D view** | A 3D DualSense that mirrors yours: every press, tilt and trigger pull. |
 
 For the **DualSense**, over **USB or Bluetooth**. The DualSense Edge is recognised but not tested yet.
@@ -48,11 +71,11 @@ For the **DualSense**, over **USB or Bluetooth**. The DualSense Edge is recognis
 <table>
   <tr>
     <td width="50%"><img src="docs/assets/screens/history.png" alt="History: findings on the left, stick drift, battery and time connected charts on the right"></td>
-    <td width="50%"><img src="docs/assets/screens/translator.png" alt="The controller translator page, with an Xbox controller lit by your DualSense"></td>
+    <td width="50%"><img src="docs/assets/screens/translator.png" alt="The Compatibility page, with an Xbox controller lit by your DualSense"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>History</b>: what's changing, in plain words</sub></td>
-    <td align="center"><sub><b>Controller translator</b>: Xbox or PS4, your choice</sub></td>
+    <td align="center"><sub><b>Compatibility</b>: the controller translator, Xbox or PS4</sub></td>
   </tr>
 </table>
 
@@ -72,10 +95,36 @@ For the **DualSense**, over **USB or Bluetooth**. The DualSense Edge is recognis
 **Uninstall:** Settings ▸ Apps ▸ DualHealth ▸ Uninstall. It asks whether to keep your history. Keeping it is the
 default, so a reinstall carries on where you left off.
 
+**DualHealth Lite** is the same app without the 3D controller (and so without the Overview page): every test,
+calibration, the History, the known issues, light cues, Compatibility, the 12 languages and background tracking stay.
+Install **[DualHealth-Lite-setup.exe](../../releases/latest/download/DualHealth-Lite-setup.exe)** the same way. It can be
+installed next to the full app: they share your history and settings and the one background tracker, and only one window
+is open at a time.
+
 ### macOS
 
-A Mac download is on its way. Until then, DualHealth runs from source on macOS: see
-[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). It takes three commands.
+1. **[Download DualHealth for Mac](../../releases/latest/download/DualHealth-mac.dmg)** (`DualHealth-mac.dmg`).
+   It is for Macs with Apple silicon (M1 and later).
+2. Open the downloaded file and drag **DualHealth** onto **Applications**. Then open it from **Applications**, not
+   from the disk image.
+3. Plug in your DualSense with a USB cable, or pair it over Bluetooth, and open DualHealth.
+
+> **"DualHealth can't be opened"?** The app isn't notarised by Apple yet, so macOS asks once. **Right-click**
+> DualHealth in Applications, choose **Open**, then **Open** again. On macOS 15 or later, if there is no Open button, go to
+> **System Settings ▸ Privacy & Security** and press **Open Anyway**. After that it opens like any app.
+> macOS may also ask for **Bluetooth** and **Input Monitoring** access: DualHealth uses them only to read your
+> controller, never your keyboard.
+
+**Uninstall:** switch off background tracking in Settings, then drag DualHealth to the Trash. Your history stays in
+`~/Library/Application Support/DualSenseHealth` until you delete that folder yourself.
+
+**DualHealth Lite** is the same app without the 3D controller (and so without the Overview page), a smaller and lighter
+download: **[DualHealth-Lite-mac.dmg](../../releases/latest/download/DualHealth-Lite-mac.dmg)**. Install and open it the same
+way (**DualHealth Lite** onto **Applications**). It can sit next to the full app: they share your history and settings and
+the one background tracker, and only one window is open at a time.
+
+On an Intel Mac, or to change the code, run DualHealth from source: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+It takes three commands.
 
 <br>
 
@@ -106,8 +155,9 @@ getting worse.
 <br>
 Usually not. Most PC games and everything started from Steam already understand the DualSense. The translator is
 for the games that don't: it makes them see an Xbox controller, or a PS4 controller if you pick PS4. It needs the
-free ViGEmBus driver, which you install yourself. Anti-cheat games weren't fully tested, so using it with them is
-up to you.
+free ViGEmBus driver, which you install yourself. Once it's on, it keeps working after you close the window, until
+you turn it off on the Compatibility page (a small background helper holds the virtual controller). Anti-cheat games
+weren't fully tested, so using it with them is up to you.
 </details>
 
 <details>

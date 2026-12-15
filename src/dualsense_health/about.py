@@ -6,7 +6,9 @@ Every sentence here must stay TRUE. Checked 2026-12-14 against the code:
 - no network code anywhere in src/ (the only links open the browser on a click: the 3D model's credits);
 - data lives in the data folder (storage/paths.py) and the logs in its logs/ folder;
 - the controller is changed permanently only by "Keep permanently", asked first, over the USB cable;
-- tracking at login only through the Settings switch (off by default);
+- tracking at login only through the Settings switch (off by default); the tracker opens the controller shared and
+  only reads it, and the open app writes only during a test or calibration the person starts, or while the translator
+  is on (off by default): hence "DualHealth only reads your controller" (item 12, owner 2026-12-14);
 - no drivers installed and Windows settings never changed (the translator, Xbox or PS4, uses ViGEmBus only if it's
   already there, after its own notice: translator/notice.py).
 """
@@ -17,16 +19,17 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__
+from . import __version__, edition
+from .i18n import mark, tr
 
-APP_NAME = "DualHealth"
+APP_NAME = edition.app_name()  # "DualHealth Lite" in the Lite edition
 COPYRIGHT = "Copyright (c) 2026 M"
 LICENCE = "MIT License"
-NOT_AFFILIATED = ("DualSense and PlayStation are trademarks of Sony Interactive Entertainment. DualHealth is an "
-                  "independent project, not affiliated with or endorsed by Sony.")
+NOT_AFFILIATED = tr("DualSense and PlayStation are trademarks of Sony Interactive Entertainment. DualHealth is an "
+                    "independent project, not affiliated with or endorsed by Sony.")
 
 # Raise when the promises change: everyone sees the notice again once.
-WELCOME_VERSION = 3  # 3: the translator can also be a PS4 controller (§98)
+WELCOME_VERSION = 4  # 3: the translator can also be a PS4 controller (§98). 4: DualHealth only reads your controller
 SETTING = "welcome_seen"  # the WELCOME_VERSION last acknowledged (0 = never)
 
 
@@ -36,23 +39,34 @@ class Point:
     text: str
 
 
-WELCOME_TITLE = "Welcome to DualHealth"
-WELCOME_LEAD = ("A health check for your DualSense: it tests, calibrates and keeps a record of how it's doing."
-                + (" It can also let games that don't know the DualSense use it, as an Xbox or PS4 controller."
-                   if sys.platform == "win32" else ""))
+WELCOME_TITLE = tr("Welcome to DualHealth Lite") if edition.lite() else tr("Welcome to DualHealth")
+WELCOME_LEAD = tr("A health check for your DualSense: it tests, calibrates and keeps a record of how it's doing.")
+if sys.platform == "win32":
+    WELCOME_LEAD = tr("A health check for your DualSense: it tests, calibrates and keeps a record of how it's doing."
+                      " It can also let games that don't know the DualSense use it, as an Xbox or PS4 controller.")
 WELCOME_POINTS = (
-    Point("Stays on this computer",
-          "Your history, calibrations and settings are saved here only. Nothing is sent anywhere: no account, no "
-          "analytics, no ads."),
-    Point("Changes only what you ask for",
-          "Tests and calibrations are temporary until you choose Keep, and a permanent save only happens over the "
-          "USB cable. Background tracking and the translator are off until you switch them on. The translator is "
-          "optional and needs drivers you install yourself."),
-    Point("Not made by Sony",
-          "An independent app that talks to the controller over the same connection games use."),
+    Point(tr("Stays on this computer"),
+          tr("Your history, calibrations and settings are saved here only. Nothing is sent anywhere: no account, no "
+             "analytics, no ads.")),
+    Point(tr("Changes only what you ask for"),
+          tr("Tests and calibrations are temporary until you choose Keep, and a permanent save only happens over the "
+             "USB cable. Background tracking and the translator are off until you switch them on. The translator is "
+             "optional and needs drivers you install yourself.")),
+    Point(tr("Not made by Sony"),
+          tr("An independent app that talks to the controller over the same connection games use.")),
 )
-WELCOME_BUTTON = "Got it"
-WELCOME_FOOT = "You can read this again in Settings ▸ About."
+READS_ONLY = tr("DualHealth only reads your controller. Your games, Steam Input and other tools keep working as "
+                "usual.")
+# Windows has the translator, which writes to nothing but a virtual controller and only when the person turns it on
+READS_ONLY_WINDOWS = tr("Unless you turn on Compatibility, DualHealth only reads your controller. Your games, Steam "
+                        "Input and other tools keep working as usual.")
+WELCOME_POINTS = (
+    *WELCOME_POINTS[:2],
+    Point(tr("Plays well with your other tools"), READS_ONLY_WINDOWS if sys.platform == "win32" else READS_ONLY),
+    *WELCOME_POINTS[2:],
+)
+WELCOME_BUTTON = tr("Got it")
+WELCOME_FOOT = tr("You can read this again in Settings ▸ About.")
 
 
 def welcome_due(cfg: dict | None = None) -> bool:
@@ -106,19 +120,21 @@ def facts() -> list[tuple[str, str]]:
         qt = PySide6.__version__
     except Exception:  # noqa: BLE001
         qt = "?"
+    edition_row = [(mark("Edition"), tr("Lite: the same app, without the 3D controller."))] if edition.lite() else []
     return [
-        ("Version", __version__),
-        ("System", f"{_os_name()}, Python {sys.version.split()[0]}, Qt {qt}"),
-        ("Data folder", str(data_dir())),
-        ("Logs", str(applog.log_dir())),
-        ("Licence", f"{LICENCE}. {COPYRIGHT}."),
-        ("Trademarks", NOT_AFFILIATED),
+        (mark("Version"), __version__),
+        *edition_row,
+        (mark("System"), f"{_os_name()}, Python {sys.version.split()[0]}, Qt {qt}"),
+        (mark("Data folder"), str(data_dir())),
+        (mark("Logs"), str(applog.log_dir())),
+        (mark("Licence"), f"{LICENCE}. {COPYRIGHT}."),
+        (mark("Trademarks"), NOT_AFFILIATED),
     ]
 
 
 def support_text() -> str:
     """Copy-paste block for a bug report: versions and paths only, nothing about the person or their controller."""
-    return "\n".join(f"{k}: {v}" for k, v in facts() if k in ("Version", "System"))
+    return "\n".join(f"{k}: {v}" for k, v in facts() if k in ("Version", "Edition", "System"))
 
 
 def _os_name() -> str:

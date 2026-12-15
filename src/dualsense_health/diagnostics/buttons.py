@@ -8,6 +8,7 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass, field
 
+from ..i18n import tr, trn
 from ..protocol.input_report import ControllerState
 
 CHATTER_MS = 15.0  # release → press again faster than this = bouncing contact
@@ -92,10 +93,15 @@ def chatter_summary(name: str, expected: int, st: ButtonStats | None) -> tuple[s
     chatter = st.chatter if st else 0
     short = st.too_short if st else 0
     if got == 0:
-        return "watch", f"{name} wasn't pressed. Start the test and tap it about {expected} times."
+        return "watch", tr("{name} wasn't pressed. Start the test and tap it about {expected} times.",
+                           name=name, expected=expected)
     if chatter or short:
-        return "bad", (f"{name}: {got} presses registered, with {chatter} bounce(s) and {short} impossibly short "
-                       "press(es). The contact may be dirty or worn.")
+        return "bad", tr("{name}: {got} presses registered, with {chatter} bounce(s) and {short} impossibly short "
+                         "press(es). The contact may be dirty or worn.",
+                         name=name, got=got, chatter=chatter, short=short)
     if got < MIN_TAPS:
-        return "watch", f"Only {got} taps of {name}: not enough to judge. Tap it about {expected} times and retest."
-    return "good", f"{name} works: {got} taps registered cleanly, no bouncing."
+        return "watch", trn("Only {n} taps of {name}: not enough to judge. Tap it about {expected} times and "
+                            "retest.", "Only {n} taps of {name}: not enough to judge. Tap it about {expected} "
+                            "times and retest.", got, name=name, expected=expected)
+    return "good", trn("{name} works: {n} taps registered cleanly, no bouncing.",
+                       "{name} works: {n} taps registered cleanly, no bouncing.", got, name=name)

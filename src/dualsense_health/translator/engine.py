@@ -165,6 +165,16 @@ class Translator:
         self.last_light = want
         self._send_light(want)
 
+    def device_returned(self) -> None:
+        """The DualSense is back (or a different one is): its motors are off and its light bar is its own again.
+        The game's colour goes out again; its rumble does not (a request from before the drop must not buzz on)."""
+        with self._rumble_lock:
+            if self.last_light is not None:
+                self._pending_light = self.last_light
+            self.last_light = None
+            self.last_rumble = (0, 0)
+            self._pending = None
+
     def stop(self) -> None:
         """Unplug the virtual pad and stop any rumble the game left on. Safe twice."""
         with self._lock:

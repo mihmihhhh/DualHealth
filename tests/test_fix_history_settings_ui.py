@@ -148,8 +148,11 @@ def test_the_page_has_one_heading_style_for_findings_known_issues_and_charts(dri
 
 
 def test_history_fits_without_scrolling_at_1280(driver):
+    """Whole, on both systems: the pinned Export header and the conclusion line no longer cost the page 6 px of
+    scrolling on the Mac's taller fonts (owner item 15, 2026-12-14)."""
     _d, page = seeded_history(driver)
-    assert page.content.verticalScrollBar().maximum() == 0
+    overflow = page.content.verticalScrollBar().maximum()
+    assert overflow == 0, f"the History page overflows its window by {overflow} px"
 
 
 def test_every_dot_has_its_severity_word(driver):

@@ -14,7 +14,7 @@ def fake(monkeypatch, tmp_path):
     monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path / "data"))
     state = {"tracker": 1234, "login": True, "stopped": False, "app_open": False}
 
-    def stop():
+    def stop(**_kw):
         state.update(stopped=True, tracker=None, login=False)
 
     monkeypatch.setattr(control, "running_pid", lambda: state["tracker"])

@@ -49,6 +49,9 @@ class TipWindow(QWidget):
     def _lay_out(self, text: str) -> None:
         self._doc.setDefaultFont(theme.ui_font(12))
         self._doc.setDocumentMargin(0)
+        opt = self._doc.defaultTextOption()  # the tip reads in the window's direction (Arabic: right to left)
+        opt.setTextDirection(QGuiApplication.layoutDirection())
+        self._doc.setDefaultTextOption(opt)
         if text.lstrip().startswith("<"):  # rich text only when it says so
             self._doc.setHtml(text)
         else:

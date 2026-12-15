@@ -84,7 +84,8 @@ def test_an_issue_says_when_it_began_and_what_changed_last(store):
     l1 = next(i for i in issues.known(store, A) if i.key == "button:l1:bounce")
     assert ki.first_noticed(l1, NOW).endswith("during play") and ki.first_noticed(l1, NOW).startswith("First noticed")
     assert ki.latest(l1, NOW) == "Confirmed by the bounce test · 2 days ago"
-    assert [what for _day, what in ki.timeline(l1, NOW)] == ["Noticed during play", "Confirmed by the bounce test"]
+    # the first sighting is the header's one "First noticed" line: the timeline starts at the first CHANGE
+    assert [what for _day, what in ki.timeline(l1, NOW)] == ["Confirmed by the bounce test"]
 
 
 # ------------------------------------------------------------------------------------------------ the section
@@ -129,11 +130,11 @@ def test_the_timeline_opens_and_stays_open_through_a_refresh(app, store):
     assert row.timeline.isHidden() and row.toggle.text == "Timeline"
     row.toggle.set_open(True, emit=True)
     assert not row.timeline.isHidden() and row.toggle.text == "Hide timeline"
-    assert len(row.timeline.lines) == len(row.issue.log) == 2
+    assert len(row.timeline.lines) == len(row.issue.log) - 1 == 1  # the first sighting is not repeated
     issues.note(store, A, "button:l1:bounce", "bad", "L1 is bouncing", "", "checkup", ago(0))  # one more line
     w.set_issues(issues.known(store, A), NOW)
     again = w.open_rows()[0]
-    assert not again.timeline.isHidden() and len(again.timeline.lines) == 3
+    assert not again.timeline.isHidden() and len(again.timeline.lines) == 2
 
 
 def test_the_empty_state_is_one_calm_line(app, store):
@@ -234,3 +235,99 @@ def test_the_page_menu_shows_a_small_count_on_history(app):
     assert menu.badges == {}
     menu.set_badge("History", -2)
     assert menu.badges == {}
+
+
+# ------------------------------------------------------------------------------------------------ notes 5 and 6
+def all_text(row) -> str:
+    """Everything a row says on screen, as the person reads it."""
+    texts = [row.title.text(), row.began.text(), row.level.text, row.advice.text()]
+    if not row.latest.isHidden():
+        texts.append(row.latest.text())
+    texts += [d.text() + " " + t.text() for d, t in row.timeline.lines]
+    return " | ".join(texts)
+
+
+def test_a_newly_noticed_issue_shows_just_the_one_first_noticed_line(app, store):
+    issues.note(store, A, "stick:left:drift", "watch", "Left stick rests off centre", "", "tracking", ago(3))
+    w = shown(store)
+    row = w.open_rows()[0]
+    assert row.began.text() == f"First noticed {ki.day(ago(3), NOW)} during play"
+    assert row.latest.isHidden() and row.toggle.isHidden() and row.timeline.lines == []  # nothing changed since
+    assert all_text(row).count("noticed") == 0 + 1  # "First noticed", once
+    assert ki.day(ago(3), NOW) in all_text(row) and all_text(row).count(ki.day(ago(3), NOW)) == 1  # the date, once
+
+
+def test_the_date_is_not_repeated_by_the_latest_line_or_the_timeline(app, store):
+    issues.note(store, A, "stick:left:drift", "watch", "Left stick rests off centre", "", "tracking", ago(30))
+    issues.note(store, A, "stick:left:drift", "bad", "Left stick rests off centre", "", "tracking", ago(9))  # worse
+    issues.note(store, A, "stick:left:drift", "bad", "Left stick rests off centre", "", "sticks_test", ago(2))
+    w = shown(store)
+    row = w.open_rows()[0]
+    row.toggle.set_open(True, emit=True)
+    text = all_text(row)
+    assert text.count("First noticed") == 1 and text.count("Noticed") == 0  # never again, as a timeline line
+    assert ki.day(ago(30), NOW) in row.began.text() and ki.day(ago(30), NOW) not in text.replace(row.began.text(), "")
+    assert row.latest.text() == "Confirmed by the stick check · 2 days ago"
+    assert [what for _d, what in ki.timeline(row.issue, NOW)] == ["Got worse during play",
+                                                                  "Confirmed by the stick check"]
+
+
+def test_the_latest_line_appears_only_when_something_changed_after_the_first_sighting(store):
+    issues.note(store, A, "impact", "watch", "10 hard knocks recorded", "", "tracking", ago(5))
+    one = issues.known(store, A)[0]
+    assert ki.latest(one, NOW) == "" and ki.timeline(one, NOW) == []
+    issues.note(store, A, "impact", "watch", "10 hard knocks recorded", "", "tracking", ago(4))  # seen again: no change
+    assert ki.latest(issues.known(store, A)[0], NOW) == ""
+    issues.note(store, A, "impact", "bad", "30 hard knocks recorded", "", "tracking", ago(1))  # got worse
+    assert ki.latest(issues.known(store, A)[0], NOW) == "Got worse during play · yesterday"
+    issues.passed(store, A, "impact", "tracking", "", ago(0))
+    fixed = issues.known(store, A)[0]
+    assert [what for _d, what in ki.timeline(fixed, NOW)] == ["Got worse during play",
+                                                              "Fixed: a clean result during play"]
+
+
+def test_a_bounce_only_a_tap_test_saw_is_worth_a_look_not_needs_attention(app, store):
+    # the owner's case: "6 bounces in 1,511 presses is fine, still playable" (the tap test calls any bounce bad)
+    issues.note(store, A, "button:l1:bounce", "bad", "L1 is bouncing", "6 bounces in 1,511 presses", "buttons_test",
+                ago(1))
+    w = shown(store)
+    row = w.open_rows()[0]
+    assert row.level.text == "Worth a look" and row.shown == "watch"
+    assert "Needs attention" not in all_text(row)
+    assert row.advice_kind == "physical" and "dirty or worn switch" in row.advice.text()
+
+
+def test_a_bounce_the_tracker_saw_at_a_real_rate_still_needs_attention(app, store):
+    issues.note(store, A, "button:l1:bounce", "bad", "L1 is bouncing", "13 bounces in 627 presses", "tracking", ago(6))
+    issues.note(store, A, "button:l1:bounce", "bad", "L1 is bouncing", "", "buttons_test", ago(1))  # a test agrees
+    w = shown(store)
+    row = w.open_rows()[0]
+    assert row.level.text == "Needs attention" and row.shown == "bad"
+
+
+def test_every_row_says_whether_it_is_fixable_here_or_needs_a_physical_fix(app, store):
+    issues.note(store, A, "stick:left:drift", "bad", "Left stick rests 6.0% off centre", "", "tracking", ago(2))
+    issues.note(store, A, "trigger:left:motor", "bad", "L2 motor stalls", "", "triggers_test", ago(2))
+    issues.note(store, A, "lights:lightbar", "bad", "A colour was missing on a side light.", "", "lights_test", ago(2))
+    w = shown(store)
+    by = {r.issue.key: r for r in w.open_rows()}
+    assert by["stick:left:drift"].advice_kind == "here" and "Sticks ▸ Fix" in by["stick:left:drift"].advice.text()
+    motor = by["trigger:left:motor"]
+    assert motor.advice_kind == "physical" and motor.level.text == "Needs attention"
+    assert by["lights:lightbar"].level.text == "Worth a look"  # never in the way of playing
+    assert all(not r.advice.isHidden() for r in w.open_rows())
+    # a fixed issue has nothing left to advise
+    issues.passed(store, A, "stick:left:drift", "calibration", "", ago(0))
+    w.set_issues(issues.known(store, A), NOW)
+    assert w.fixed_rows()[0].advice.isHidden()
+
+
+def test_the_open_list_is_ordered_by_how_loudly_each_reads(app, store):
+    issues.note(store, A, "lights:lightbar", "bad", "A colour was missing on a side light.", "", "lights_test", ago(1))
+    issues.note(store, A, "impact", "watch", "10 hard knocks recorded", "", "tracking", ago(5))
+    issues.note(store, A, "stick:left:drift", "bad", "Left stick rests 6.0% off centre", "", "tracking", ago(9))
+    w = shown(store)
+    keys = [r.issue.key for r in w.open_rows()]
+    assert keys[0] == "stick:left:drift"  # the one that can affect play leads; the two mild ones follow, newest first
+    assert keys[1:] == ["lights:lightbar", "impact"]
+

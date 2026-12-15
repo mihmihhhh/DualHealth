@@ -25,7 +25,7 @@ only they can change.
 - [ ] `uv run python tools/readme_shots.py`: the README screenshots, from the finished UI. It needs a real screen.
 - [ ] Look at every picture. It shows the current design, with no debug overlays and no half-loaded 3D view, and
       the sample history tells a calm, realistic story.
-- [ ] If the pages changed, update `SHOTS` in `tools/readme_shots.py` (for example a renamed "PS to Xbox" page, or
+- [ ] If the pages changed, update `SHOTS` in `tools/readme_shots.py` (for example the "Compatibility" page, or
       a new page worth showing) and the README's `<img>` tags together.
 - [ ] `uv run python tools/social_preview.py`. The owner uploads it: repo Settings ▸ General ▸ Social preview.
 - [ ] `docs/assets/icon.png` matches the app icon (`tools/make_app_icon.py`), if the icon changed.
@@ -37,7 +37,7 @@ Read README.md line by line with the app open. Each sentence must be true and us
 - [ ] **The tagline and "What it does" table:** every feature named the way the app names it. Add anything new,
       such as lighting controls, the gyro switch or the History conclusion; remove anything that's gone.
 - [ ] **The translator:**
-  - the page's name, if it was renamed from "PS to Xbox";
+  - the page's name, (renamed from "PS to Xbox" on 2026-12-14);
   - Xbox and PS4 as offered;
   - "anti-cheat is up to you";
   - "needs ViGEmBus you install yourself".

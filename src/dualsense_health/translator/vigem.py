@@ -20,6 +20,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from ..i18n import mark, tr
 from .xusb import XusbReport
 
 ERROR_NONE = 0x20000000
@@ -29,15 +30,15 @@ PLUG_RETRY_S = 0.5
 UNPLUG_SETTLE_S = 0.05
 _KEEP_ALIVE: list = []  # (rumble callback, target) of unplugged pads: see VirtualPad.close
 ERRORS = {
-    0xE0000001: "The ViGEmBus driver isn't installed.",
-    0xE0000002: "No free slot for another virtual controller (four are already in use).",
-    0xE0000005: "Already connected.",
-    NOT_PLUGGED_IN: "Windows didn't finish setting up the virtual controller. Try again in a moment.",
-    0xE0000008: "The ViGEmBus driver is a different version than expected.",
-    0xE0000009: "The ViGEmBus driver couldn't be opened.",
-    0xE0000012: "Already connected.",
-    0xE0000013: "The ViGEmBus driver couldn't be opened.",
-}
+    0xE0000001: mark("The ViGEmBus driver isn't installed."),
+    0xE0000002: mark("No free slot for another virtual controller (four are already in use)."),
+    0xE0000005: mark("Already connected."),
+    NOT_PLUGGED_IN: mark("Windows didn't finish setting up the virtual controller. Try again in a moment."),
+    0xE0000008: mark("The ViGEmBus driver is a different version than expected."),
+    0xE0000009: mark("The ViGEmBus driver couldn't be opened."),
+    0xE0000012: mark("Already connected."),
+    0xE0000013: mark("The ViGEmBus driver couldn't be opened."),
+}  # shown through tr(ERRORS[code])
 DLL = Path(__file__).resolve().parents[1] / "native" / "ViGEmClient.dll"
 X360, DS4 = "x360", "ds4"  # the two controllers ViGEmBus can present
 
@@ -67,13 +68,14 @@ def library():
         if _lib is not None:
             return _lib
         if sys.platform != "win32":
-            raise VigemError("The translator is for Windows (Mac games see the DualSense directly).")
+            raise VigemError(tr("The translator is for Windows (Mac games see the DualSense directly)."))
         if ctypes.sizeof(ctypes.c_void_p) != 8:
-            raise VigemError("The translator needs 64-bit Windows.")
+            raise VigemError(tr("The translator needs 64-bit Windows."))
         try:
             lib = ctypes.WinDLL(str(DLL))
         except OSError as exc:
-            raise VigemError(f"The translator's library is missing ({exc.__class__.__name__}).") from exc
+            raise VigemError(tr("The translator's library is missing ({reason}).",
+                                reason=exc.__class__.__name__)) from exc
         vp, u, us = ctypes.c_void_p, ctypes.c_uint, ctypes.c_ushort
         for name, args, res in (("vigem_alloc", (), vp), ("vigem_free", (vp,), None), ("vigem_connect", (vp,), u),
                                 ("vigem_disconnect", (vp,), None), ("vigem_target_x360_alloc", (), vp),
@@ -107,9 +109,10 @@ def ds4_callback_type():
                               DS4_LIGHTBAR_COLOR, ctypes.c_void_p)
 
 
-def _check(code: int, what: str) -> None:
+def _check(code: int, failed: str) -> None:
+    """`failed` is the whole sentence to say when `code` is unknown (a mark()ed template with {code})."""
     if code != ERROR_NONE:
-        raise VigemError(ERRORS.get(code, f"{what} failed (ViGEm error 0x{code:08X})."))
+        raise VigemError(tr(ERRORS[code]) if code in ERRORS else tr(failed, code=code))
 
 
 def driver_installed() -> bool:
@@ -149,7 +152,7 @@ class VirtualPad:
 
             self._callback = ds4_callback_type()(cb4)
             _check(lib.vigem_target_ds4_register_notification(client, target, self._callback, None),
-                   "Listening for rumble and the light bar")
+                   mark("Listening for rumble and the light bar failed (ViGEm error 0x{code:08X})."))
         elif on_rumble is not None:
             def cb(_client, _target, large, small, _led, _user):
                 try:
@@ -159,19 +162,19 @@ class VirtualPad:
 
             self._callback = rumble_callback_type()(cb)  # kept referenced: freed, the driver would call into nothing
             _check(lib.vigem_target_x360_register_notification(client, target, self._callback, None),
-                   "Listening for rumble")
+                   mark("Listening for rumble failed (ViGEm error 0x{code:08X})."))
 
     @classmethod
     def open(cls, on_rumble: Callable[[int, int], None] | None = None, kind: str = X360,
              on_light: Callable[[int, int, int], None] | None = None) -> VirtualPad:
         lib = library()
         if not driver_installed():
-            raise VigemError(ERRORS[0xE0000001])
+            raise VigemError(tr(ERRORS[0xE0000001]))
         client = lib.vigem_alloc()
         if not client:
-            raise VigemError("Out of memory.")
+            raise VigemError(tr("Out of memory."))
         try:
-            _check(lib.vigem_connect(client), "Connecting to ViGEmBus")
+            _check(lib.vigem_connect(client), mark("Connecting to ViGEmBus failed (ViGEm error 0x{code:08X})."))
         except VigemError:
             lib.vigem_free(client)
             raise
@@ -190,7 +193,7 @@ class VirtualPad:
         if target is None:
             lib.vigem_disconnect(client)
             lib.vigem_free(client)
-            _check(code, "Plugging in the virtual controller")
+            _check(code, mark("Plugging in the virtual controller failed (ViGEm error 0x{code:08X})."))
         try:
             return cls(lib, client, target, on_rumble, kind, on_light)
         except VigemError:

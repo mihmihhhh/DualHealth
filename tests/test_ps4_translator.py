@@ -5,6 +5,7 @@ view through Windows' HID layer) is tools/ps4_translator_check.py, run on the ow
 
 from __future__ import annotations
 
+import sys
 import threading
 import types
 
@@ -209,11 +210,15 @@ def app_tr():
     notice.accept()
     yield hub, tr, pads, LIGHT_BACK
     tr.shutdown()
+    settings.save(notice.KIND_SETTING, notice.XBOX)  # the scratch folder is shared: the next test file starts on Xbox
 
 
-def test_xbox_is_the_default_and_ps4_is_a_saved_choice(app_tr):
+def test_xbox_is_the_default_and_ps4_is_a_saved_choice(app_tr, monkeypatch):
     from dualsense_health.monitor import settings
+    from dualsense_health.translator import vigem
 
+    monkeypatch.setattr(sys, "platform", "win32")  # off Windows status() says unsupported
+    monkeypatch.setattr(vigem, "driver_installed", lambda: True)
     _hub, tr, pads, _b = app_tr
     assert notice.kind({}) == notice.XBOX and settings.DEFAULTS[notice.KIND_SETTING] == notice.XBOX
     tr.set_kind(notice.PLAYSTATION)

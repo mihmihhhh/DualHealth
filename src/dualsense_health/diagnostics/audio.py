@@ -24,6 +24,7 @@ import numpy as np
 
 from ..haptics import audio as hd_audio
 from ..haptics.waveforms import SR
+from ..i18n import tr
 from ..protocol.constants import Transport
 from ..protocol.output_report import (
     PATH_HEADPHONES,
@@ -50,10 +51,10 @@ BLOCK = 1024  # frames per input block (~21 ms at 48 kHz)
 
 AUDIO_FIELDS = ("speaker_volume", "headphone_volume", "mic_volume", "audio_path", "speaker_preamp")
 
-DISCONNECTED = "Disconnected during the test, so there's no result. Reconnect and try again."
-BT_MESSAGE = ("Audio tests need the USB cable for now. Over Bluetooth the controller's audio travels in output "
-              "report 0x32/0x34, which this app doesn't send yet.")
-SIM_MESSAGE = "Not available on a simulated controller."
+DISCONNECTED = tr("Disconnected during the test, so there's no result. Reconnect and try again.")
+BT_MESSAGE = tr("Audio tests need the USB cable for now. Over Bluetooth the controller's audio travels in output "
+                "report 0x32/0x34, which this app doesn't send yet.")
+SIM_MESSAGE = tr("Not available on a simulated controller.")
 
 
 def mic_settings_path(platform: str = sys.platform, windows_build: int | None = None) -> str:
@@ -61,29 +62,30 @@ def mic_settings_path(platform: str = sys.platform, windows_build: int | None = 
     if platform == "win32":
         if windows_build is None:
             windows_build = sys.getwindowsversion().build
-        return ("Settings › Privacy › Microphone › \"Allow desktop apps to access your microphone\""
+        return (tr("Settings › Privacy › Microphone › \"Allow desktop apps to access your microphone\"")
                 if windows_build < 22000 else
-                "Settings › Privacy & security › Microphone › \"Let desktop apps access your microphone\"")
+                tr("Settings › Privacy & security › Microphone › \"Let desktop apps access your microphone\""))
     if platform == "darwin":
-        return "System Settings › Privacy & Security › Microphone"
+        return tr("System Settings › Privacy & Security › Microphone")
     return ""
 
 
 def mic_blocked_text(platform: str = sys.platform, windows_build: int | None = None) -> str:
     where = mic_settings_path(platform, windows_build)
-    system = {"win32": "Windows", "darwin": "macOS"}.get(platform, "The system")
-    if not where:
-        return ("No signal at all. The system may be blocking the microphone, or the controller's microphone is "
-                "switched off.")
-    return f"No signal at all. {system} may be blocking the microphone ({where}), or the controller's microphone is " \
-           "switched off."
+    system = {"win32": "Windows", "darwin": "macOS"}.get(platform)  # product names: not translated
+    if not where or system is None:
+        return (tr("No signal at all.") + " "
+                + tr("The system may be blocking the microphone, or the controller's microphone is switched off."))
+    return (tr("No signal at all.") + " "
+            + tr("{system} may be blocking the microphone ({where}), or the controller's microphone is switched "
+                 "off.", system=system, where=where))
 
 
 def mic_settings_hint(platform: str = sys.platform) -> str:
     if platform == "darwin":  # the Mac's wording, unchanged
-        return "On macOS check System Settings › Privacy & Security › Microphone."
+        return tr("On macOS check System Settings › Privacy & Security › Microphone.")
     where = mic_settings_path(platform)
-    return f"Check {where}." if where else ""
+    return tr("Check {where}.", where=where) if where else ""
 
 
 MIC_BLOCKED = mic_blocked_text()
@@ -149,11 +151,12 @@ class ToneResult:
         if self.silent:
             return MIC_BLOCKED
         if self.detected:
-            return (f"The microphone heard the speaker: {self.peak_hz:.0f} Hz tone, "
-                    f"{self.snr_db:.0f} dB above the room noise.")
+            return tr("The microphone heard the speaker: {hz:.0f} Hz tone, {db:.0f} dB above the room noise.",
+                      hz=self.peak_hz, db=self.snr_db)
         if self.snr_db >= 6 and abs(self.peak_hz - self.expected_hz) > 25:
-            return f"The microphone heard something else ({self.peak_hz:.0f} Hz), not the test tone."
-        return "The microphone didn't hear the speaker. The speaker or the microphone may be faulty."
+            return tr("The microphone heard something else ({hz:.0f} Hz), not the test tone.", hz=self.peak_hz)
+        return (tr("The microphone didn't hear the speaker.") + " "
+                + tr("The speaker or the microphone may be faulty."))
 
 
 def loudest_window(x: np.ndarray, sr: int, seconds: float) -> np.ndarray:
@@ -237,21 +240,21 @@ def analyse_mic(levels: Sequence[float], block_s: float = BLOCK / SR, quiet_s: f
     lv = np.asarray(list(levels), dtype=np.float64)
     split = int(quiet_s / block_s)
     if len(lv) < split + 5:
-        return MicResult(Verdict.BAD, -99, -99, 0, True, muted, "The recording was too short to judge.")
+        return MicResult(Verdict.BAD, -99, -99, 0, True, muted, tr("The recording was too short to judge."))
     quiet, loud = lv[:split], lv[split:]
     floor, peak = float(np.median(quiet)), float(np.percentile(loud, 95))
     floor_db, peak_db = to_db(floor), to_db(peak)
     rise = peak_db - floor_db
     if float(lv.max()) < 1e-9:
-        msg = "The microphone is muted. Press the mute button and try again." if muted else MIC_BLOCKED
+        msg = tr("The microphone is muted. Press the mute button and try again.") if muted else MIC_BLOCKED
         return MicResult(Verdict.BAD, -99, -99, 0, True, muted, msg)
     if rise >= 12 and peak_db >= -55:
-        return MicResult(Verdict.GOOD, floor_db, peak_db, rise, False, muted, "The microphone hears you.")
+        return MicResult(Verdict.GOOD, floor_db, peak_db, rise, False, muted, tr("The microphone hears you."))
     if rise >= 6 and peak_db >= -65:
         return MicResult(Verdict.WATCH, floor_db, peak_db, rise, False, muted,
-                         "The microphone is faint. Try again closer, near the mute button.")
+                         tr("The microphone is faint. Try again closer, near the mute button."))
     return MicResult(Verdict.BAD, floor_db, peak_db, rise, False, muted,
-                     "The microphone didn't pick up your voice. Speak or tap close to the mute button.")
+                     tr("The microphone didn't pick up your voice. Speak or tap close to the mute button."))
 
 
 # ------------------------------------------------------------------------------------------------ jack + mute
@@ -263,10 +266,10 @@ class Jack:
     @property
     def text(self) -> str:
         if self.headphones and self.mic:
-            return "Headset plugged in"
+            return tr("Headset plugged in")
         if self.headphones:
-            return "Headphones plugged in"
-        return "Headphone jack empty"
+            return tr("Headphones plugged in")
+        return tr("Headphone jack empty")
 
 
 def jack_of(state) -> Jack | None:
@@ -295,8 +298,8 @@ class MuteButton:
 
 # ------------------------------------------------------------------------------------------------ backend
 # After a replug or a controller restart Windows brings the controller's sound back 8–12 s after the controller (§80)
-SOUND_STARTING = ("The controller's sound is still starting after it reconnected (Windows takes up to ~15 s). "
-                  "Try again in a few seconds.")
+SOUND_STARTING = tr("The controller's sound is still starting after it reconnected (Windows takes up to ~15 s). "
+                    "Try again in a few seconds.")
 
 
 class SoundDeviceBackend:
@@ -317,7 +320,7 @@ class SoundDeviceBackend:
         try:
             sd.play(buf, SR, device=device)
         except Exception as exc:  # noqa: BLE001
-            raise AudioError(f"Couldn't play on the controller's audio device ({exc}).") from exc
+            raise AudioError(tr("Couldn't play on the controller's audio device ({error}).", error=exc)) from exc
 
     def stop(self) -> None:
         if sd is not None:
@@ -334,7 +337,7 @@ class SoundDeviceBackend:
                                     dtype="float32", callback=lambda indata, *_a: on_block(indata.copy()))
             stream.start()
         except Exception as exc:  # noqa: BLE001
-            raise AudioError(f"Couldn't open the microphone ({exc}). "
+            raise AudioError(tr("Couldn't open the microphone ({error}).", error=exc) + " "
                              + mic_settings_hint()) from exc
         return stream
 
@@ -353,7 +356,7 @@ class SoundDeviceBackend:
                 time.sleep(0.02)
             sd.stop()
         except Exception as exc:  # noqa: BLE001
-            raise AudioError(f"Couldn't record from the microphone ({exc}). "
+            raise AudioError(tr("Couldn't record from the microphone ({error}).", error=exc) + " "
                              + mic_settings_hint()) from exc
         return np.asarray(rec)
 
@@ -393,7 +396,7 @@ class AudioTester:
     # --- availability
     def unavailable_reason(self) -> str | None:
         if self.hub.ds is None:
-            return "Connect the controller first."
+            return tr("Connect the controller first.")
         if getattr(self.hub, "simulate", None) is not None:
             return SIM_MESSAGE
         if self.hub.ds.transport is not Transport.USB:
@@ -401,7 +404,7 @@ class AudioTester:
         if not self.backend.available() or self.backend.output_device() is None:
             if hd_audio.starting():
                 return SOUND_STARTING
-            return "The controller's USB audio device wasn't found. Unplug it, plug it in again and retry."
+            return tr("The controller's USB audio device wasn't found. Unplug it, plug it in again and retry.")
         return None
 
     def _require(self, need_input: bool = False) -> None:
@@ -409,7 +412,7 @@ class AudioTester:
         if why:
             raise AudioError(why)
         if need_input and self.backend.input_device() is None:
-            raise AudioError("The controller's microphone wasn't found in the audio devices.")
+            raise AudioError(tr("The controller's microphone wasn't found in the audio devices."))
 
     def _send(self, state: OutputState) -> None:
         if not self.hub.send(state):
@@ -459,7 +462,7 @@ class AudioTester:
         self._require()
         jack = jack_of(self.hub.latest())
         if jack is None or not jack.headphones:
-            raise AudioError("Plug headphones into the controller's 3.5 mm jack first.")
+            raise AudioError(tr("Plug headphones into the controller's 3.5 mm jack first."))
         buf = headphone_signal()
         self._route(PATH_HEADPHONES, speaker=False)
         self.backend.play(buf, self.backend.output_device())
@@ -512,7 +515,7 @@ class AudioTester:
     def start_loopback(self, freq: float = LOOPBACK_HZ, seconds: float = 1.0) -> Job:
         self._require(need_input=True)
         if self.busy:
-            raise AudioError("Another audio test is still running.")
+            raise AudioError(tr("Another audio test is still running."))
         tone = to_channels(sine(freq, seconds, LOOPBACK_AMP, ramp=0.05))
         pad = np.zeros((int(SR * 0.6), 4), dtype=np.float32)  # time for the room and the USB buffers
         buf = np.concatenate([tone, pad])
@@ -530,7 +533,7 @@ class AudioTester:
             except AudioError as exc:
                 job.error = str(exc)
             except Exception as exc:  # noqa: BLE001 - a worker must never die silently
-                job.error = f"The speaker check failed ({exc})."
+                job.error = tr("The speaker check failed ({error}).", error=exc)
             finally:
                 job.done.set()
 
@@ -543,7 +546,7 @@ class AudioTester:
             job = self.start_loopback(freq)
             if not job.wait(8.0):
                 job.cancelled = True
-                raise AudioError("The speaker check timed out.")
+                raise AudioError(tr("The speaker check timed out."))
             if job.error:
                 raise AudioError(job.error)
             if job.cancelled or job.result is None:

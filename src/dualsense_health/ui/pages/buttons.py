@@ -11,24 +11,31 @@ from PySide6.QtWidgets import QLabel, QSizePolicy, QToolTip, QVBoxLayout, QWidge
 
 from ...diagnostics import cause as cz
 from ...diagnostics.buttons import ButtonTracker, chatter_summary
+from ...i18n import mark, store, tr, trn
 from ...protocol.input_report import ControllerState
 from .. import theme
 from ..cue_flow import CueFlow
+from ..cue_menu import CueMenu
 from ..design import Pill
 from ..hub import ControllerHub
 from ..widgets.glyphs import DPAD, FACE, H, InputConstellation, W
-from .common import actions_bar, clear_badge, label, prose, set_prose, status_slot, verdict_badge
+from .common import actions_bar, clear_badge, label, menu_pill, prose, set_prose, status_slot, verdict_badge
 from .haptics import StatusFlash, centred
 
+# the names are shown through button_name() (= tr(NAMES[key])); the controller's own labels (L1, Create, PS…) are brand
+# names and stay as they are
 BUTTONS = [
-    ("cross", "Cross"), ("circle", "Circle"), ("square", "Square"), ("triangle", "Triangle"),  # words (§71)
-    ("dpad_up", "D-pad up"), ("dpad_down", "D-pad down"), ("dpad_left", "D-pad left"), ("dpad_right", "D-pad right"),
+    ("cross", mark("Cross")), ("circle", mark("Circle")), ("square", mark("Square")),
+    ("triangle", mark("Triangle")),  # words (§71)
+    ("dpad_up", mark("D-pad up")), ("dpad_down", mark("D-pad down")), ("dpad_left", mark("D-pad left")),
+    ("dpad_right", mark("D-pad right")),
     ("l1", "L1"), ("r1", "R1"), ("l2", "L2"), ("r2", "R2"),
     ("l3", "L3"), ("r3", "R3"), ("create", "Create"), ("options", "Options"),
-    ("ps", "PS"), ("touchpad", "Touchpad click"), ("mute", "Mute"),
+    ("ps", "PS"), ("touchpad", mark("Touchpad click")), ("mute", mark("Mute")),
 ]
 NAMES = dict(BUTTONS)
-WORDS = {"cross": "Cross", "circle": "Circle", "square": "Square", "triangle": "Triangle"}  # in sentences, a bare
+WORDS = {"cross": mark("Cross"), "circle": mark("Circle"), "square": mark("Square"),
+         "triangle": mark("Triangle")}  # in sentences, a bare
 # "✕ · check again" read like a failure mark (final audit N-12)
 CHATTER_TAPS = 20
 
@@ -44,6 +51,11 @@ def _part_boxes() -> dict[str, QRectF]:
     for name, (dx, dy) in FACE.items():
         boxes[name] = (770 + dx * 46, 236 + dy * 46, 21, 21)
     return {k: QRectF(cx - hw, cy - hh, hw * 2, hh * 2) for k, (cx, cy, hw, hh) in boxes.items()}
+
+
+def button_name(key: str, words: bool = False) -> str:
+    """The English name of an input (`words`: in a sentence, the face buttons as words), in the language shown."""
+    return tr((WORDS if words else {}).get(key) or NAMES.get(key, key))
 
 
 PART_BOXES = _part_boxes()
@@ -154,7 +166,7 @@ class LabelledConstellation(InputConstellation):
             p.drawRoundedRect(r, min(r.width(), r.height()) / 2, min(r.width(), r.height()) / 2)
         if self._hover is not None:
             r = PART_BOXES[self._hover]
-            text = NAMES.get(self._hover, self._hover)
+            text = tr(NAMES.get(self._hover, self._hover))
             if self._hover in ("l2", "r2", "l1", "r1"):
                 text = self._hover.upper()
             f = theme.ui_font(14)
@@ -162,9 +174,9 @@ class LabelledConstellation(InputConstellation):
             tw = p.fontMetrics().horizontalAdvance(text) + 8
             above = r.center().y() > 150
             y = r.top() - 30 if above else r.bottom() + 8
-            tr = QRectF(r.center().x() - tw / 2, y, tw, 22)
+            box = QRectF(r.center().x() - tw / 2, y, tw, 22)
             p.setPen(QColor(theme.TEXT))
-            p.drawText(tr, Qt.AlignmentFlag.AlignCenter, text)
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
         p.end()
 
 
@@ -191,11 +203,13 @@ class ButtonsPage(QWidget):
         lay.addWidget(self.bounce_result, 0, Qt.AlignmentFlag.AlignHCenter)
         lay.addWidget(centred(self.bounce_detail))
 
-        self.bounce_btn = Pill("Check bounce")
-        reset = Pill("Reset")
+        self.bounce_btn = Pill(tr("Check bounce"))
+        reset = Pill(tr("Reset"))
         reset.setObjectName("secondary")
         reset.clicked.connect(self.reset_all)
-        self.actions = actions_bar(reset, self.bounce_btn)
+        self.more = menu_pill(tr("More"), [], kind="ghost")  # holds the light-cue choice, as the other pages' lists do
+        self.cue_menu = CueMenu(hub, self.more.menu_, self.more)
+        self.actions = actions_bar(self.more, reset, self.bounce_btn)
 
         self.bounce_btn.clicked.connect(self.toggle_bounce)
         self._bounce: ButtonTracker | None = None
@@ -243,22 +257,25 @@ class ButtonsPage(QWidget):
     def _update_progress(self) -> None:
         done = len(self._seen)
         # nothing pressed yet: the counter itself says what to do (the bottom-left hint is gone, owner 2026-12-13)
-        text = ("PRESS EVERY BUTTON ONCE" if done == 0 else f"{done} / {len(BUTTONS)} TESTED" if done < len(BUTTONS)
-                else "ALL 19 WORK")
+        text = (tr("Press every button once").upper() if done == 0 else
+                tr("{done} / {total} tested", done=done, total=len(BUTTONS)).upper() if done < len(BUTTONS)
+                else tr("All 19 work").upper())
         if self.count.text() != text:
             self.count.setText(text)
         left = [key for key, _name in BUTTONS if key not in self._seen]
         self.ctrl.set_missing(left if done else [])  # the last few untested parts pulse on the drawing
         tip = self._details()
         if 0 < len(left) <= 4:
-            tip = "Still to press: " + ", ".join(NAMES[k] for k in left) + ("\n" + tip if tip else "")
+            tip = tr("Still to press: {names}", names=", ".join(button_name(k) for k in left)) + (
+                "\n" + tip if tip else "")
         self.count.setToolTip(tip)
 
     def _details(self) -> str:
         rows = []
         for key, st in sorted(self.hub.buttons.snapshot().items()):
-            flags = (" · bounced" if st.chatter else "") + (" · too short" if st.too_short else "")
-            rows.append(f"{NAMES.get(key, key)}: ×{st.presses}, avg {st.mean_ms:.0f} ms{flags}")
+            flags = (" · " + tr("bounced") if st.chatter else "") + (" · " + tr("too short") if st.too_short else "")
+            rows.append(tr("{name}: ×{presses}, avg {avg:.0f} ms{flags}", name=button_name(key), presses=st.presses,
+                           avg=st.mean_ms, flags=flags))
         return "\n".join(rows)
 
     def _refresh_counts(self) -> None:
@@ -271,14 +288,15 @@ class ButtonsPage(QWidget):
             if not stats:
                 return
             key = max(stats, key=lambda k: stats[k].presses)
-            name = WORDS.get(key, NAMES.get(key, key))
+            name = button_name(key, words=True)
             others = [k for k in stats if k != key and stats[k].presses >= 2]
             if others:
-                other = WORDS.get(others[0], NAMES.get(others[0], others[0]))
-                self._say(f"Tap only one button: it hears {name} and {other}.")
+                other = button_name(others[0], words=True)
+                self._say(tr("Tap only one button: it hears {name} and {other}.", name=name, other=other))
                 self._cue.show("go")
             else:
-                self._say(f"Tap {name} about {CHATTER_TAPS} times.   {stats[key].presses}")
+                self._say(trn("Tap {name} about {n} time.   {presses}", "Tap {name} about {n} times.   {presses}",
+                              CHATTER_TAPS, name=name, presses=stats[key].presses))
                 # blue while tapping; red (hands off) once there are enough taps to judge
                 self._cue.show("stop" if stats[key].presses >= CHATTER_TAPS else "go")
 
@@ -292,47 +310,54 @@ class ButtonsPage(QWidget):
             self._bounce = ButtonTracker()
             self.hub.add_listener(self._bounce.feed)
             self._cue.begin("ready")  # white: get ready; blue at the first tap
-            self.bounce_btn.setText("Done")
-            self._say(f"Tap one button {CHATTER_TAPS} times.")
+            self.bounce_btn.setText(tr("Done"))
+            self._say(trn("Tap one button {n} time.", "Tap one button {n} times.", CHATTER_TAPS))
             clear_badge(self.bounce_result)
             self._detail("")
             return
         tracker, self._bounce = self._bounce, None
         self.hub.remove_listener(tracker.feed)
-        self.bounce_btn.setText("Check bounce")
+        self.bounce_btn.setText(tr("Check bounce"))
         self._say("")
         stats = tracker.snapshot()
         if not stats:
             self._cue.end()
-            self._say("No button was tapped.", flash=True)
+            self._say(tr("No button was tapped."), flash=True)
             return
         key = max(stats, key=lambda k: stats[k].presses)  # the button you were testing
-        name = WORDS.get(key, NAMES.get(key, key))
+        name_en = WORDS.get(key) or NAMES.get(key, key)  # the stored issue titles below stay English
+        name = button_name(key, words=True)
         verdict, text = chatter_summary(name, CHATTER_TAPS, stats[key])
         others = [k for k in stats if k != key and stats[k].presses >= 2]
         if others and verdict != "bad":  # a second button was heard: the test is void, not "worth a look"
             verdict = "watch"
-            text = f"{name} and {WORDS.get(others[0], NAMES.get(others[0], others[0]))} were both tapped."
+            text = tr("{name} and {other} were both tapped.", name=name, other=button_name(others[0], words=True))
         # "watch" here always means "not enough to judge": say retest, like the other pages (UX explore #19)
-        verdict_badge(self.bounce_result, verdict, {"good": f"{name} · clean",
-                                                    "watch": f"{name} · retest",
-                                                    "bad": f"{name} · bouncing"}[verdict])
+        verdict_badge(self.bounce_result, verdict, {"good": tr("{name} · clean", name=name),
+                                                    "watch": tr("{name} · retest", name=name),
+                                                    "bad": tr("{name} · bouncing", name=name)}[verdict])
         if verdict == "watch":
             self._cue.end()  # a retest is no result: no green
         else:
             self._cue.done()
-        diag = cz.for_button(name, verdict, text)  # hardware or not (§53)
-        plain = {"good": "Every tap counted once.", "watch": "Not enough to judge. Tap just one button, then check "
-                 "again.", "bad": "Some taps counted twice."}[verdict]
+        diag = cz.for_button(
+            name, verdict, text, pressed=bool(stats[key] and stats[key].presses)
+        )  # hardware or not (§53)
+        plain = {
+            "good": tr("Every tap counted once."),
+            "watch": tr("Not enough to judge. Tap just one button, then check again."),
+            "bad": tr("Some taps counted twice."),
+        }[verdict]
         if diag.cause is cz.Cause.HARDWARE:
-            plain += " Cleaning the contact can help; a worn one needs replacing."
+            plain += " " + tr("Cleaning the contact can help; a worn one needs replacing.")
         self._detail(plain)
         self.bounce_result.setToolTip(text)  # the tap counts, for those who want them (UX audit P2-13)
         if verdict != "watch":  # "watch" here means "retest", not a finding: only a clear result goes on record
             from ...health import issues
 
             issues.report_result(self.hub, f"button:{key}:bounce", verdict,
-                                 f"{name} is bouncing" if verdict == "bad" else f"{name} clean in the bounce test",
+                                 store("{name} is bouncing", name=name_en) if verdict == "bad"
+                                 else store("{name} clean in the bounce test", name=name_en),
                                  text, "buttons_test")
 
     def _detail(self, text: str) -> None:

@@ -135,7 +135,7 @@ def test_no_placeholder_while_3d_is_expected(monkeypatch):
             pass
 
     class Hub:
-        state = disconnected = Sig()
+        state = disconnected = connected = Sig()
 
     from PySide6.QtWidgets import QApplication
 
