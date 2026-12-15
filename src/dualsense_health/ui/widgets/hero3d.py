@@ -831,18 +831,40 @@ class ControllerHero(QWidget):
         return QRect(c.mapToGlobal(r.topLeft()), r.size())
 
     def _show_light_hint(self) -> None:
-        """First use only: one short note over the light button (the tooltips' glass), then never again."""
+        """First use only: one short note over the light button (the tooltips' glass), then never again. Nobody asked
+        for it, so it waits its turn in the window's pop-up queue (after the intro, a calm moment, the health note)."""
+        queue = getattr(self.window(), "popups", None)
+        if queue is None:
+            self._show_light_hint_now()
+            return
+        from ..popups import LIGHT_HINT
+
+        queue.offer("light-hint", self._show_light_hint_now, self._hint.visible, LIGHT_HINT)
+
+    def _hint_bounds(self) -> QRect | None:
+        """The page's own margins (the ones the corner controls keep), in global coordinates: a note over the light
+        button never reaches past them, in any language or text direction."""
+        stage = self._stage()
+        if stage is None:
+            return None
+        m = stage.layout().contentsMargins() if stage.layout() is not None else None
+        side = 0 if m is None else min(m.left(), m.right())
+        r = stage.rect().adjusted(side, 0, -side, 0)
+        return QRect(stage.mapToGlobal(r.topLeft()), r.size())
+
+    def _show_light_hint_now(self) -> bool:
         c = self.controls
         if (c is None or not c.isVisible() or self._editing or not self.window().isActiveWindow()
                 or QApplication.activePopupWidget() is not None):  # a menu is open: never over it
             self._hint_armed = not self._editing and c is not None  # not now: try again at the next show
-            return
+            return False
         from ...monitor import settings
 
         settings.save("light_hint_seen", True)
         key = "Option" if sys.platform == "darwin" else "Alt"
         self._hint.show(tr("Tap the sun to change the light.\nOr hold {key} and drag.", key=key),
-                        self.window(), self._light_anchor(), HINT_SECONDS, owner=c)
+                        self.window(), self._light_anchor(), HINT_SECONDS, owner=c, bounds=self._hint_bounds())
+        return True
 
     def _place_controls(self) -> None:
         c, stage = self.controls, self._stage()
@@ -1144,7 +1166,7 @@ class ControllerHero(QWidget):
             self.controls.set_editing(on)
             if on and self.controls.isVisible():
                 self._hint.show(tr("Drag on the controller to move the light.\nPress Esc when you are done."),
-                                self.window(), self._light_anchor(), owner=self.controls)
+                                self.window(), self._light_anchor(), owner=self.controls, bounds=self._hint_bounds())
             else:
                 self._hint.hide()
 

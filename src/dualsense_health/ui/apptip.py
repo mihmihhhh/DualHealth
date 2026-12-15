@@ -80,8 +80,10 @@ class TipWindow(QWidget):
         size = self._doc.size()
         self.resize(int(size.width()) + 2 * PAD_X, int(size.height()) + 2 * PAD_Y)
 
-    def present(self, text: str, window: QWidget | None, at: QPoint | None = None, near: QRect | None = None) -> None:
-        """Show `text` at a global point (a hover: below-right of it), or above (else below) a global rect."""
+    def present(self, text: str, window: QWidget | None, at: QPoint | None = None, near: QRect | None = None,
+                bounds: QRect | None = None) -> None:
+        """Show `text` at a global point (a hover: below-right of it), or above (else below) a global rect. `bounds`
+        (a global rect, for a note shown on purpose) keeps it inside the window's own margins, not just the screen."""
         self._lay_out(text)
         ref = at if at is not None else (near.center() if near is not None else QPoint(0, 0))
         screen = QGuiApplication.screenAt(ref) or QGuiApplication.primaryScreen()
@@ -98,6 +100,8 @@ class TipWindow(QWidget):
                 y = ref.y() - h - 10
         x = max(area.left() + 4, min(x, area.right() - w - 4))
         y = max(area.top() + 4, min(y, area.bottom() - h - 4))
+        if bounds is not None and bounds.width() >= w:  # inside the window's margins: never past its edge
+            x = max(bounds.left(), min(x, bounds.right() + 1 - w))
         self.move(x, y)
         self._frost = None
         if window is not None and window.isVisible():
@@ -158,9 +162,10 @@ class Hint:
             app.applicationStateChanged.connect(
                 lambda st: self.hide() if st != Qt.ApplicationState.ApplicationActive else None)
 
-    def show(self, text: str, window: QWidget, rect: QRect, seconds: float = 0.0, owner: QWidget | None = None) -> None:
+    def show(self, text: str, window: QWidget, rect: QRect, seconds: float = 0.0, owner: QWidget | None = None,
+             bounds: QRect | None = None) -> None:
         self._window, self._owner = window, owner
-        self.win.present(text, window, near=rect)
+        self.win.present(text, window, near=rect, bounds=bounds)
         self._watch.start()
         if seconds > 0:
             self._timer.start(int(seconds * 1000))

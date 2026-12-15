@@ -55,6 +55,7 @@ from .pages.settings_page import SettingsPage
 from .pages.sticks import SticksPage
 from .pages.triggers import TriggersPage
 from .pages.troubleshoot import TroubleshootPage
+from .popups import NOTICE, NOTICE_HOLD_S, TOAST, PopupQueue
 from .register import RegisterSheet
 from .welcome import WelcomeSheet
 
@@ -328,8 +329,9 @@ class MainWindow(QMainWindow):
         stage.notice_anchor = self._notice_anchor
         self.notice = NoticeBar(stage)
         self.notice.view.connect(lambda: self.go("History"))
+        self.popups = PopupQueue(self._popups_blocked, self)  # every unprompted pop-up waits here for its turn
         self.notices = NoticeWatcher(self.hub, self)
-        self.notices.found.connect(self.notice.show_notices)
+        self.notices.found.connect(self._offer_notice)
         self.pages[PAGES.index("Settings")].notes.toggled.connect(
             lambda on: None if on else self.notice.dismiss(acknowledge=False))
         self.hub.connected.connect(lambda _info: QTimer.singleShot(3000, self.notices.check))
@@ -380,6 +382,8 @@ class MainWindow(QMainWindow):
         self._bloom_targets = [brand_w, self.nav, right_w, self.stack, self.hints, self.actions]
         self.hero = self.dashboard.hero  # the 3D controller (Lite: its stand-in): it arrives first, the UI follows
         self._chrome_in = False
+        self._arrived = False  # the UI has bloomed in (popups.py waits for it)
+        self._intro_over = False  # the opening titles are gone
         # the 3D view fills the window behind everything: while it is zoomed in on, the chrome steps back (fades, and
         # lets the mouse through), and returns as the camera comes out
         self.fader = ChromeFader([brand_w, self.nav, right_w, self.stack, self.actions], self)
@@ -441,6 +445,7 @@ class MainWindow(QMainWindow):
                 self.intro.revealing.connect(lambda: self.hero.hold_reveal(False))
                 self.intro.revealing.connect(lambda: self._bloom(delay_ms=0))  # ...and the UI for the entrance
                 self.intro.finished.connect(lambda: setattr(self, "intro", None))
+                self.intro.finished.connect(lambda: setattr(self, "_intro_over", True))
                 self.intro.start()
             else:
                 self.stage.settle_waves()  # no titles, no whip: the slow background motion from the first frame
@@ -581,6 +586,7 @@ class MainWindow(QMainWindow):
         """The opening is over: the chrome may now step back for a close-up."""
         self.hero.show_chrome(True)
         self.fader.enabled = True
+        self._arrived = True
         self._maybe_welcome()
         self._maybe_other_edition()
 
@@ -592,9 +598,35 @@ class MainWindow(QMainWindow):
             if switch.on != on:
                 switch.set_on(on, emit=True)
 
+    def _settle_notice(self) -> None:
+        if self.notice.isVisible():
+            self.notice._reposition()
+
+    def _offer_notice(self, cid: str, pending: list) -> None:
+        """The health note never shows straight away: it waits for the intro to be over and a calm moment, and goes
+        before any other unprompted pop-up (ui/popups.py). Nothing to say (or it was switched off) is not a pop-up."""
+        if not pending:
+            self.popups.cancel("notice")
+            self.notice.show_notices(cid, pending)
+            return
+        self.popups.offer("notice", lambda: self.notice.show_notices(cid, pending), self.notice.isVisible,
+                          NOTICE, hold_s=NOTICE_HOLD_S)
+
+    def _popups_blocked(self) -> bool:
+        """True while the app has not arrived or something is in the way: the opening titles, the UI still blooming
+        in, the window hidden, any sheet (welcome, registration, other edition, About, guide, translator), a menu."""
+        if not self.isVisible() or self.isMinimized():
+            return True
+        if (self._intro_due and not self._intro_over) or not self._arrived or self._welcome_pending:
+            return True
+        if any(s.isVisible() for s in self._sheets()) or (hasattr(self, "nav") and self.nav.is_open()):
+            return True
+        return QApplication.activePopupWidget() is not None
+
     def _notice_anchor(self) -> tuple[float, float]:
         slot = self.notice_slot.mapTo(self.stage, self.notice_slot.rect().topLeft())
-        return self.stage.width() / 2, slot.y() + (NOTICE_ROW - self.notice.height()) / 2
+        row = self.notice_slot.height()  # the note is centred in its own row (short windows have a shorter one)
+        return self.stage.width() / 2, slot.y() + (row - self.notice.height()) / 2
 
     # ------------------------------------------------------------------------------------------ sizing
     def _needs(self, level: int) -> int:
@@ -627,6 +659,7 @@ class MainWindow(QMainWindow):
         super().resizeEvent(e)
         if self.notice.isVisible():
             self.notice._reposition()
+            QTimer.singleShot(0, self._settle_notice)  # the layout has its new rows only after this event
         self._update_veil()
 
     def go(self, name: str) -> None:
@@ -724,8 +757,9 @@ class MainWindow(QMainWindow):
             return ""
         self._sound_defaults_told = tuple(roles)
         text = windows_audio.switched_text(roles)
-        if text:
-            self.toast(text, 9.0)
+        if text:  # nobody asked for it: it waits its turn like every other unprompted pop-up
+            self.popups.offer("sound-defaults", lambda: self.toast(text, 9.0), self.toast_pill.isVisible, TOAST,
+                              hold_s=9.0)
         return text
 
     def ask_registration(self, force: bool = False) -> None:
