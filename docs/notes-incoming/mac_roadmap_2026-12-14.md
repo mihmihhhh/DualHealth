@@ -44,6 +44,7 @@ Merge plan: fit_fixes (main checkout: Compatibility page fit + catalogs) and lit
 | # | Item | Notes |
 |---|---|---|
 | P1 | **Compatibility on Mac** (DualSense as an Xbox / PS4 pad for games that only understand those) | Not in v1: Mac games mostly read the DualSense natively (GameController since macOS 11.3, Steam Input). Needs a DriverKit/HID virtual-device system extension → an Apple-granted entitlement (request + wait), a paid Developer ID, a user-approved System Extension, and no HidHide equivalent (games may see two pads). Research first: the entitlement request, Karabiner's DriverKit virtual HID as prior art, which Mac games actually fail without an Xbox pad. Start only with a real game that needs it. |
+| P2 | **Trigger calibration and repair** | v1 tests the triggers (full range, skipped values, both motors, effects) but does not calibrate them. Research whether and how the trigger range can be recalibrated safely (with Undo, as for the sticks), after v0.1.0. Owner, 2026-12-15. |
 
 ## From the PC brief (2026-12-15)
 | # | Item | Where | Status |
