@@ -40,6 +40,7 @@ from .ambient import AmbientStage
 from .brand import APP_NAME, BrandMark
 from .chrome_fade import ChromeFader
 from .design import FadeStack, RoundButton, ask_choice, fade_in
+from .guide import GuideSheet
 from .hub import OTHER_PAD_TEXT, ControllerHub
 from .notice import NoticeBar, NoticeWatcher
 from .offline import OFFLINE_GRACE_MS, VEIL_WAIT_MS, OfflineVeil
@@ -350,6 +351,8 @@ class MainWindow(QMainWindow):
         self.about_sheet = AboutSheet(stage)  # Settings ▸ About
         self.about_sheet.done.connect(self._update_veil)
         self.about_sheet.welcome_again.connect(self._welcome_again)
+        self.guide_sheet = GuideSheet(stage)  # Settings ▸ Guide, Help ▸ How to use DualHealth
+        self.guide_sheet.done.connect(self._update_veil)
         from .translator_sheet import TranslatorSheet
 
         self.translator_sheet = TranslatorSheet(stage)  # the Xbox translator's notice, before it's first switched on
@@ -474,6 +477,9 @@ class MainWindow(QMainWindow):
         if self.translator_sheet.isVisible():
             self.translator_sheet.close_sheet(False)  # Esc declines the Xbox translator's notice
             return
+        if self.guide_sheet.isVisible():  # the window's Esc shortcut gets the key before the sheet does
+            self.guide_sheet.close_sheet()
+            return
         if self.nav.is_open():
             self.menu_panel.close_menu()
             return
@@ -493,6 +499,8 @@ class MainWindow(QMainWindow):
             self.welcome.dismiss()
         elif self.about_sheet.isVisible():
             self.about_sheet.close_sheet()
+        elif self.guide_sheet.isVisible():
+            self.guide_sheet.close_sheet()
         elif self.register.isVisible() and self.register.isEnabled():
             self.register.skip()
         elif self.translator_sheet.isVisible():
@@ -636,7 +644,7 @@ class MainWindow(QMainWindow):
             return
         if hasattr(self, "register") and self.register.isVisible():
             self.register.setGeometry(self._veil_rect())
-        for sheet in (self.welcome, self.about_sheet) if hasattr(self, "about_sheet") else ():
+        for sheet in (self.welcome, self.about_sheet, self.guide_sheet) if hasattr(self, "guide_sheet") else ():
             if sheet.isVisible():
                 sheet.setGeometry(self._veil_rect())
         if hasattr(self, "translator_sheet") and self.translator_sheet.isVisible():
@@ -650,7 +658,7 @@ class MainWindow(QMainWindow):
 
     def _sheets(self) -> list:
         """The opaque sheets that can cover the page: registration, welcome, About, the Xbox translator's notice."""
-        return [getattr(self, n) for n in ("register", "welcome", "about_sheet", "translator_sheet")
+        return [getattr(self, n) for n in ("register", "welcome", "about_sheet", "guide_sheet", "translator_sheet")
                 if hasattr(self, n)]
 
     def _cover_actions(self, covered: bool, who: str) -> None:
@@ -767,6 +775,15 @@ class MainWindow(QMainWindow):
         if self.nav.is_open():
             self.menu_panel.close_menu(back_to_pill=False)
         self.about_sheet.open_at(self._veil_rect())
+        self._cover_actions(True, "sheet")
+
+    def show_guide(self, topic: str | None = None) -> None:
+        """Settings ▸ Guide, or the first row of Help: the illustrated guide, on its list of topics (or on one)."""
+        if any(s.isVisible() for s in self._sheets()):
+            return
+        if self.nav.is_open():
+            self.menu_panel.close_menu(back_to_pill=False)
+        self.guide_sheet.open_at(self._veil_rect(), topic)
         self._cover_actions(True, "sheet")
 
     def _welcome_again(self) -> None:

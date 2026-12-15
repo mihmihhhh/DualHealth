@@ -468,7 +468,10 @@ class SettingsPage(QWidget):
         self.about_btn = Pill(tr("About"))
         self.about_btn.setObjectName("secondary")
         self.about_btn.clicked.connect(lambda: self.window().show_about())
-        self.actions = actions_bar(self.about_btn)
+        self.guide_btn = Pill(tr("Guide"))  # the illustrated "How to use DualHealth", next to About
+        self.guide_btn.setObjectName("secondary")
+        self.guide_btn.clicked.connect(lambda: self.window().show_guide())
+        self.actions = actions_bar(self.guide_btn, self.about_btn)
         self._note_gen = 0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._refresh)  # the tracker's CPU/memory line: only while this page is shown
@@ -590,26 +593,25 @@ class SettingsPage(QWidget):
         note people need when they switch devices. Settings is in both editions, so this is the one place for it."""
         row = PlainRow(tr("Your controller"), tr("Connect a controller to register it."))
         self.controller_sub = row.sub
-        self.edit_controller = Pill(tr("Edit"))
-        self.edit_controller.setObjectName("secondary")
-        self.edit_controller.clicked.connect(lambda: self.window().ask_registration(force=True))
-        row.top.addWidget(self.edit_controller, 0, Qt.AlignmentFlag.AlignVCenter)
-        row.beside = 72 + 16
         self.turn_off_btn = Pill(tr("Turn off controller"))
         self.turn_off_btn.setObjectName("secondary")
         self.turn_off_btn.clicked.connect(self._turn_off_controller)
-        # the button and its note share one line (Settings must not scroll at 1280 x 820): the note is about
-        # switching devices; the button's answer takes its place for a while and then the note comes back
+        self.edit_controller = Pill(tr("Edit"))
+        self.edit_controller.setObjectName("secondary")
+        self.edit_controller.clicked.connect(lambda: self.window().ask_registration(force=True))
+        # both pills sit on the title's line, and the registration line and the note use the row's whole width under it:
+        # the note says where Create is, which is long, and Settings must not scroll at 1280 x 820. The note is about
+        # switching devices; the button's answer takes its place for a while and then the note comes back.
+        row.top.addWidget(self.turn_off_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.top.addWidget(self.edit_controller, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.text.removeWidget(row.sub)
+        row.outer.setSpacing(0)
+        row.outer.setContentsMargins(0, 0, 0, 0)  # the pills are 40 px tall: they are the row's own air
+        row.outer.addWidget(row.sub)
         self.switch_note = _sub("", min_h=20)
         self.switch_note.set_html(_html(tr(SWITCH_NOTE)))
-        line = QHBoxLayout()
-        line.setSpacing(16)
-        line.addWidget(self.turn_off_btn, 0, Qt.AlignmentFlag.AlignVCenter)
-        line.addWidget(self.switch_note, 1, Qt.AlignmentFlag.AlignVCenter)
-        row.outer.setSpacing(0)  # the button sits right under the line it belongs to
-        row.outer.addLayout(line)
+        row.outer.addWidget(self.switch_note)
         row.extra.append(self.switch_note)
-        row.extra_beside = self.turn_off_btn.sizeHint().width() + 16
         self._say_gen = 0
         return row
 
