@@ -201,3 +201,37 @@ def test_never_falls_back_to_a_windows_alias_that_follows_the_default(monkeypatc
     assert player_mod.pick_output() == 1
     monkeypatch.setattr(sd.default, "device", [0, 3])
     assert player_mod.pick_output() == 1
+
+
+# ------------------------------------------------------------------ the installed app (no .py files) - v0.1.0 bug
+def test_the_music_cache_never_reads_source_files(tmp_path, monkeypatch):
+    """The installed app ships no .py files. v0.1.0 keyed the saved music by reading synth.py, which failed there and
+    switched all sound off. The key must come from MUSIC_VERSION alone, with the source file gone."""
+    from pathlib import Path
+
+    monkeypatch.setattr(synth, "__file__", str(tmp_path / "gone" / "synth.py"))  # like a frozen build
+    fake = np.zeros((synth.LOOP_S * synth.RATE, 2), np.float32)
+    monkeypatch.setattr(synth, "ambient", lambda: fake)
+    real_read = Path.read_bytes
+
+    def no_source(self):
+        assert self.suffix != ".py", f"the music cache read a source file: {self}"
+        return real_read(self)
+
+    monkeypatch.setattr(Path, "read_bytes", no_source)
+    out = synth.ambient_cached(tmp_path / "cache")
+    assert out is fake and len(list((tmp_path / "cache").glob("ambient-*.npy"))) == 1
+    again = synth.ambient_cached(tmp_path / "cache")  # the second launch reads the saved copy
+    assert again.shape == fake.shape and again is not fake
+
+
+def test_a_music_problem_never_silences_the_clicks(monkeypatch):
+    """If the music can't be built or loaded, the interface sounds still play and nothing is switched off."""
+    monkeypatch.delenv("DSH_SILENT", raising=False)
+    p = player_mod.Player()
+    monkeypatch.setattr(p, "_open", lambda: None)  # no audio device in tests
+    monkeypatch.setattr(synth, "ambient_cached", lambda _d: (_ for _ in ()).throw(OSError("no synth.py")))
+    p.enabled = True
+    p._render("enter")
+    assert p.enabled and p._ready.is_set() and p._loop is None
+    assert set(p._sounds) == set(synth.ONE_SHOTS)

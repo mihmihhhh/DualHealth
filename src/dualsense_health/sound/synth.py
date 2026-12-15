@@ -21,6 +21,10 @@ import numpy as np
 
 RATE = 48_000
 LOOP_S = 64  # every ambient frequency and LFO is snapped so it completes whole cycles in this length
+# The saved copy of the music is labelled with this. Raise it whenever ambient() or anything it uses changes the sound,
+# so every install rebuilds its copy once. (It used to be a hash of this file's source, but the installed app ships no
+# .py files: reading it failed, and with it all sound, in v0.1.0.)
+MUSIC_VERSION = 1
 
 # Peak levels (linear; 1.0 = full scale). Owner, 2026-12-12: "not loud … we don't want to scare people when they
 # enter the app or touch through it". Interface sounds sit -26…-30 dBFS, a few dB above the music so they read
@@ -273,12 +277,13 @@ ONE_SHOTS = {"move": move, "select": select, "back": back, "notice": notice, "en
 # ---------------------------------------------------------------------------------------------- cache
 def ambient_cached(cache_dir) -> np.ndarray:
     """ambient(), kept on disk after the first build (~25 MB float32): synthesising it costs ~3 s of CPU and a brief
-    ~700 MB of memory, so it's done once, not at every launch. Keyed by this file's own source, so any change to
-    the music rebuilds it. Any cache problem simply means building it fresh."""
+    ~700 MB of memory, so it's done once, not at every launch. Keyed by MUSIC_VERSION (raise it when the music
+    changes), never by reading source files, which an installed app doesn't have. Any cache problem simply means
+    building it fresh."""
     import hashlib
     from pathlib import Path
 
-    key = hashlib.sha1(Path(__file__).read_bytes() + f"{RATE}/{LOOP_S}".encode()).hexdigest()[:12]
+    key = hashlib.sha1(f"music-v{MUSIC_VERSION}/{RATE}/{LOOP_S}".encode()).hexdigest()[:12]
     path = Path(cache_dir) / f"ambient-{key}.npy"
     try:
         loop = np.load(path, allow_pickle=False)

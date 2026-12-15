@@ -108,13 +108,17 @@ class Player:
                         self._open()  # as soon as the first sound exists; the loop joins when it's ready
                     if intro:
                         self.play(first)
+        except Exception:  # noqa: BLE001 - no audio is better than a broken app
+            self.enabled = False
+            return
+        try:  # the music on its own: a problem here leaves the music off, never the clicks (v0.1.0 lost both)
             from ..storage.paths import data_dir
 
             self._loop = synth.ambient_cached(data_dir() / "cache")
-            self._ready.set()
-            self._retarget()
-        except Exception:  # noqa: BLE001 - no audio is better than a broken app
-            self.enabled = False
+        except Exception:  # noqa: BLE001
+            self._loop = None
+        self._ready.set()
+        self._retarget()
 
     def _open(self) -> None:
         if self._stream is not None:
