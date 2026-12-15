@@ -647,7 +647,7 @@ class HistoryPage(QWidget):
         self.empty_sub.setFixedWidth(460)  # centred block: a fixed measure, or the wrap is computed too narrow
         self.empty_open = Pill(tr("Open Settings"))
         self.empty_open.setObjectName("secondary")
-        self.empty_open.setToolTip(tr("Settings → Track in the background"))
+        self.empty_open.setToolTip(tr("Settings ▸ Track in the background"))
         self.empty_open.clicked.connect(self._open_settings)
         el.addWidget(self.empty_title)
         el.addWidget(self.empty_sub, 0, Qt.AlignmentFlag.AlignHCenter)

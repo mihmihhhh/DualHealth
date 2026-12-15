@@ -296,7 +296,7 @@ class CheckupRunner(QObject):
                     self.items.append(cu.Item("range", name, r.verdict.value,
                                               tr("weakest reach {pct:.0f}%", pct=float(r.min_radius * 100)),
                                               "" if r.verdict.value == "good" else
-                                              tr("The stick doesn't reach its full edge everywhere. Sticks → Fix → "
+                                              tr("The stick doesn't reach its full edge everywhere. Sticks ▸ Fix ▸ "
                                                  "Recalibrate range can restore it."))
                                       .with_diagnosis(cz.for_range(side.title(), r)))
         elif phase == "buttons":

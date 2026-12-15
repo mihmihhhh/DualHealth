@@ -77,7 +77,7 @@ def test_other_pad_message_is_kept(monkeypatch):
     monkeypatch.setattr(connection, "discover", lambda: [])
     monkeypatch.setattr(connection, "running_conflicts", lambda: [])
     first = connection.diagnose()[0]
-    assert "DualShock 4 (PS4 controller)" in first.detail and "planned" in first.detail
+    assert "DualShock 4 (PS4 controller)" in first.detail and "supported yet" in first.detail
 
 
 def test_restart_asks_first_and_says_when_it_is_back(d, monkeypatch):

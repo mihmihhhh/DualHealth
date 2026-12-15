@@ -56,7 +56,9 @@ WELCOME_POINTS = (
     Point(tr("Changes only what you ask for"),
           tr("Tests and calibrations are temporary until you choose Keep, and a permanent save only happens over the "
              "USB cable. Background tracking and the translator are off until you switch them on. The translator is "
-             "optional and needs drivers you install yourself.")),
+             "optional and needs drivers you install yourself.") if sys.platform == "win32" else
+          tr("Tests and calibrations are temporary until you choose Keep, and a permanent save only happens over the "
+             "USB cable. Background tracking is off until you switch it on.")),  # the translator is Windows only
     Point(tr("Not made by Sony"),
           tr("An independent app that talks to the controller over the same connection games use.")),
 )
