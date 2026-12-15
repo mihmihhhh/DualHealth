@@ -21,7 +21,7 @@ os.environ.setdefault("DSH_DATA_DIR", tempfile.mkdtemp(prefix="dsh-lite-shots-")
 from dualsense_health import edition, i18n  # noqa: E402
 from dualsense_health.sim.driver import AppDriver  # noqa: E402
 
-OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "<local media folder>/dualsense-lite").expanduser()
+OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "~/dualhealth-media/dualsense-lite").expanduser()
 LANG = sys.argv[2] if len(sys.argv) > 2 else ""
 OUT.mkdir(parents=True, exist_ok=True)
 assert edition.lite(), "run with DSH_EDITION=lite"

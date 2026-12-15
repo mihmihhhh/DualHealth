@@ -50,7 +50,7 @@ def demo(loop: np.ndarray, shots: dict[str, np.ndarray]) -> np.ndarray:
 
 
 def main() -> None:
-    out = Path(sys.argv[1] if len(sys.argv) > 1 else "<local media folder>/dsh-sounds").expanduser()
+    out = Path(sys.argv[1] if len(sys.argv) > 1 else "~/dualhealth-media/dsh-sounds").expanduser()
     out.mkdir(parents=True, exist_ok=True)
     shots = {name: fn() for name, fn in synth.ONE_SHOTS.items()}
     for name, x in shots.items():

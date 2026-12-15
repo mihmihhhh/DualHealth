@@ -4,7 +4,7 @@
 
 Each side: drag = rotate, scroll = zoom (each side has its own camera).
 Bar: colourway, camera-preset and Player LED / Mute LED buttons drive BOTH sides; "Screenshot" (or the S key) saves what you see,
-the whole window plus each side, to <local media folder>/dualsense-compare/.
+the whole window plus each side, to ~/dualhealth-media/dualsense-compare/.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 PROTO = os.path.join(REPO, "prototypes", "qtquick3d")
-OUT = os.path.expanduser("<local media folder>/dualsense-compare")
+OUT = os.path.expanduser("~/dualhealth-media/dualsense-compare")
 VIEWS = ["front", "back", "top", "left_grip", "right_grip", "sticks"]
 VIEW_LABELS = {"front": "Front", "back": "Back", "top": "Top", "left_grip": "Left grip", "right_grip": "Right grip",
                "sticks": "Sticks"}
@@ -202,7 +202,7 @@ class Compare(QWidget):
             p = w.mapTo(self, w.rect().topLeft())
             img.copy(int(p.x() * sx), int(p.y() * sx), int(w.width() * sx), int(w.height() * sx)).save(
                 f"{base}-{name}.png")
-        self.status.setText(f"Saved {os.path.basename(base)}-both / -stable / -latest.png  ·  see the notes")
+        self.status.setText(f"Saved {os.path.basename(base)}-both / -stable / -latest.png ")
         QTimer.singleShot(6000, lambda: self.status.setText(
             "Drag to rotate · scroll to zoom · each side has its own camera"))
 

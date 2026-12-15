@@ -1,6 +1,7 @@
 import numpy as np
 from PIL import Image, ImageDraw
-OUT='<local media folder>/dualsense-latest-round2/'
+import os
+OUT=os.path.expanduser('~/dualhealth-media/dualsense-latest-round2/')
 D='/tmp/dsr2/'
 def bbox(p):
     a=np.asarray(Image.open(p).convert('RGB')).astype(int); m=a.max(2)>40; m[:, :200]=False; m[:,1000:]=False; m[:120]=False

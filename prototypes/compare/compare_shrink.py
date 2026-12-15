@@ -3,7 +3,7 @@
     uv run python prototypes/compare/compare_shrink.py [--colourway white]
 
 Both sides are the app's own three.js viewer; only the model file differs. Drag = rotate, scroll = zoom (each side has
-its own camera); the bar drives both; S / Screenshot saves to <local media folder>/dualsense-compare/.
+its own camera); the bar drives both; S / Screenshot saves to ~/dualhealth-media/dualsense-compare/.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 SHRUNK = Path(HERE) / "dualsense_shrink.glb"
-OUT = os.path.expanduser("<local media folder>/dualsense-compare")
+OUT = os.path.expanduser("~/dualhealth-media/dualsense-compare")
 VIEWS = ["front", "back", "top", "left_grip", "right_grip", "sticks"]
 
 os.environ.setdefault("QT_QPA_PLATFORM", "cocoa")
@@ -147,7 +147,7 @@ class Compare(QWidget):
             p = w.mapTo(self, w.rect().topLeft())
             img.copy(int(p.x() * sx), int(p.y() * sx), int(w.width() * sx), int(w.height() * sx)).save(
                 f"{base}-{name}.png")
-        self.status.setText(f"Saved {os.path.basename(base)}-both / -stable / -shrink.png · see the notes")
+        self.status.setText(f"Saved {os.path.basename(base)}-both / -stable / -shrink.png")
         QTimer.singleShot(6000, lambda: self.status.setText("Zoom right in: that's where a difference would show"))
 
 

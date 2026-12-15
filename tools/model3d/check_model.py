@@ -61,7 +61,7 @@ def env_at(P):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("glb", nargs="?", default=B.OUT)
-    ap.add_argument("--out", default=os.path.expanduser("<local media folder>/dualsense3d"))
+    ap.add_argument("--out", default=os.path.expanduser("~/dualhealth-media/dualsense3d"))
     ap.add_argument("--no-render", action="store_true")
     ap.add_argument("--px", type=int, default=900)
     a = ap.parse_args()

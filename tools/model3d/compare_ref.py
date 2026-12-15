@@ -4,7 +4,7 @@
     uv run --with numpy --with pillow --with opencv-python-headless python tools/model3d/compare_ref.py
 
 Reads reference/photos/online/sony_spinset{,_crops}/ at run time (private, never copied into the repo) and writes
-compare_spinset_fitted.png + compare_details.png to <local media folder>/dualsense3d/ (media folder only).
+compare_spinset_fitted.png + compare_details.png to ~/dualhealth-media/dualsense3d/ (media folder only).
 
 Camera: fitted by silhouette IoU over frames 1001/1010/1019/1028 (see docs/3d/ANALYSIS.md section 10): the controller
 stands on its grip tips and leans back LEAN deg (face tilted up); the turntable yaw of frame n is -10*(n-1001) deg;
@@ -29,7 +29,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 SPIN = os.path.join(ROOT, "reference", "photos", "online", "sony_spinset")
 CROPS = os.path.join(ROOT, "reference", "photos", "online", "sony_spinset_crops")
 GLB = os.path.join(ROOT, "src", "dualsense_health", "ui", "assets", "model", "dualsense.glb")
-OUT = os.path.expanduser("<local media folder>/dualsense3d")
+OUT = os.path.expanduser("~/dualhealth-media/dualsense3d")
 
 # fitted camera (refit 2026-12-12 on the refined model, /tmp/ds3r/fitcam.py)
 CAM = dict(LEAN=16.44, ELEV=-0.10, S=14.947, YAW0=-0.034, DIST=425.0, CX=239.5 * 8, CY=123.4 * 8)

@@ -25,7 +25,7 @@ from dualsense_health.ui.main_window import CORNER, PAGES  # noqa: E402
 from dualsense_health.ui.pages.history import HistoryPage  # noqa: E402
 
 DB = Path(sys.argv[1]).expanduser()
-OUT = Path(sys.argv[2] if len(sys.argv) > 2 else "<local media folder>/dsh-history").expanduser()
+OUT = Path(sys.argv[2] if len(sys.argv) > 2 else "~/dualhealth-media/dsh-history").expanduser()
 OUT.mkdir(parents=True, exist_ok=True)
 SIZE = (1180, 800)
 

@@ -1,6 +1,7 @@
 import sys
 from PIL import Image, ImageDraw
-R='<reference images>/94b10fef244643f9296136dec6fb80e6a15e5c0db327d941a614e9504f06365d.jpg'
+import os
+R=os.environ.get('REFERENCE_PHOTO','reference-photo.jpg')  # the reference photo to compare against
 def crop_render(p, box):
     return Image.open(p).convert('RGB').crop(box)
 H=int(sys.argv[3]) if len(sys.argv)>3 else 420

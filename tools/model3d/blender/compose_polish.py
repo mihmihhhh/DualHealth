@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Before/after sheet of the v2 polish pass (outside Blender).
 
-    uv run --with pillow --with numpy python tools/model3d/blender/compose_polish.py [--dir <local media folder>/dualsense3d/blender/polish]
+    uv run --with pillow --with numpy python tools/model3d/blender/compose_polish.py [--dir ~/dualhealth-media/dualsense3d/blender/polish]
 
 Reads DIR/before/sheet_pol_*.png (v1 GLB) and DIR/after/sheet_pol_*.png (v2 GLB), both from render_sheet.py --polish,
 writes DIR/compare_<view>.png (side by side, labelled), DIR/polish_sheet.png (all pairs) + a JPEG preview, and
@@ -18,7 +18,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT = os.path.expanduser("<local media folder>/dualsense3d/blender/polish")
+DEFAULT = os.path.expanduser("~/dualhealth-media/dualsense3d/blender/polish")
 ORDER = ["pol_face_top", "pol_face_angle", "pol_face_grazing", "pol_ps_close", "pol_ps_side", "pol_white_front",
          "pol_white_patch", "pol_lightbar", "pol_lightbar_top", "pol_player_leds", "pol_mute",
          "pol_arm_l2_parked", "pol_arm_l2_zone4", "pol_arm_l2_zone0", "pol_arm_rear", "pol_arm_hidden"]

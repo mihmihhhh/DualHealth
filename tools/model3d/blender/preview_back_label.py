@@ -7,7 +7,7 @@
     ... preview_back_label.py --texture ~/side-projects/dualsense-3d-src/work/back_label_alpha_4096.png
         writes the 4096 x 2048 alpha texture for the Blender decal (from the SVG only; outside the repo).
 
-Outputs (<local media folder>/dualsense3d/blender/):
+Outputs (~/dualhealth-media/dualsense3d/blender/):
   back_label_preview.png     the label alone, 40 px/mm, ink on a white-shell grey
   back_label_side_by_side.png rectified photo (private reference, review only) | label | overlay (label in red)
 The photo is rectified the same way it was measured (crop 560x460+280+130, rotate 35 deg, x2, crop 1010x560+230+510
@@ -26,7 +26,7 @@ from PIL import Image, ImageDraw, ImageOps
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 PHOTO = os.path.join(ROOT, "reference", "photos", "owner_supplied", "10_back_label_closeup.jpg")
-OUT = os.path.expanduser("<local media folder>/dualsense3d/blender")
+OUT = os.path.expanduser("~/dualhealth-media/dualsense3d/blender")
 SVG = os.path.join(HERE, "back_label_paths.svg")
 PX_PER_MM, X_OFF, Y_OFF = 24.5, 9.6, 15.0
 W_MM, H_MM = 42.4, 21.2

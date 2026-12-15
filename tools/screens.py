@@ -13,7 +13,7 @@ os.environ["DSH_REDUCED_MOTION"] = "0"  # screenshots should show the live backg
 from dualsense_health.sim.driver import AppDriver  # noqa: E402
 from dualsense_health.ui.main_window import PAGES
 
-OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "<local media folder>/ds/redesign").expanduser()
+OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "~/dualhealth-media/ds/redesign").expanduser()
 SCENARIO = sys.argv[2] if len(sys.argv) > 2 else "offset"
 
 for mode in ("light", "dark"):
