@@ -508,7 +508,7 @@
  "It doesn't have to be exact: about two-thirds out is enough, any direction.": "正確でなくて構いません：全体の3分の2ほど外へ倒せば、どの方向でも十分です。",
  "It hasn't come back yet. Press PS, or plug in the USB cable.": "まだ戻っていません。PSボタンを押すか、USBケーブルを挿してください。",
  "It is written into the controller's memory, so PS5, PC and Steam all use it.\nLeave the USB cable in for a few seconds. The app then restarts the controller to check the save. You can always calibrate again later.": "コントローラーのメモリに書き込まれるため、PS5、PC、Steamのすべてで使われます。\n数秒間、USBケーブルを挿したままにしてください。そのあとアプリがコントローラーを再起動して、保存を確認します。あとでいつでも、キャリブレーションをやり直せます。",
- "It keeps working, until you turn it off here. A small background helper holds the virtual controller and starts with Windows while this is on. Nothing is sent anywhere.": "ここでオフにするまで動作します。オンの間は、小さな常駐ヘルパーが仮想コントローラーを保持し、Windowsと同時に起動します。何も送信されません。",
+ "It keeps working, until you turn it off here. A small background helper holds the virtual controller and starts with Windows while this is on. Nothing is sent anywhere.": "オフにするまで動作します。オン中は常駐ヘルパーが仮想コントローラーを保持し、Windowsと同時に起動。何も送信しません。",
  "It may be faulty or disconnected.": "故障しているか、接続が外れている可能性があります。",
  "It may be faulty or unplugged inside. It needs a repair or a replacement part.": "内部で故障しているか、外れている可能性があります。修理または交換部品が必要です。",
  "It may be jammed or dirty: press it a few times. If it stays held, the contact is faulty.": "詰まっているか汚れている可能性があります。何度か押してみてください。押されたままなら、接点が故障しています。",
