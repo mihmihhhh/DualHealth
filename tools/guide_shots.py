@@ -226,7 +226,9 @@ def run(args) -> None:
                 ring(2, ctx.rect(pg.lang_menu)), ring(3, ctx.rect(pg.cues_row), pad=4)]
 
     def reset_marks(pg):
-        return [ring(1, ctx.rect(pg.turn_off_btn)), ring(2, ctx.rect(pg.switch_note), pad=4)]
+        note = ctx.rect(pg.switch_note)
+        return [ring(1, ctx.rect(pg.turn_off_btn)),
+                ring(2, note, pad=6, badge=(note.left() - 24, note.top() + 8))]  # the number outside, off the text
 
     def reset_crop(pg) -> QRect:
         """Only the "Your controller" rows, at full size: the picture is a close-up, not the whole page."""

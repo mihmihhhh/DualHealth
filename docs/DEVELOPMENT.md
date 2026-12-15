@@ -61,6 +61,20 @@ for DualHealth Lite (no 3D view); it has not been built.
    - `DualHealth-<version>-mac-arm64.dmg` and `DualHealth-mac.dmg` (fixed name, the Mac button);
    - `SHA256.txt` and `SHA256-mac.txt`.
 
+### In-app guide pictures
+
+```sh
+uv run python tools/guide_shots.py        # both editions, both themes: ui/assets/guide/<edition>/<theme>/*.webp + spec.json
+uv run python tools/guide_preview.py OUT  # the guide sheet itself, for review (--theme, --lang ar, --windows)
+```
+
+The pictures are the real pages (simulator, offscreen, 1280 x 820, saved ~960 px wide, 0.6 MB in all). The circles,
+arrows and numbers are not in them: the guide draws them at run time from `spec.json`, which the tool writes by asking
+the real widgets where they are. Only the full app's Overview is a short screen grab (the 3D view is a native surface).
+Re-run the tool after a UI change a topic shows; `tests/test_guide.py` checks the files, the spec and that every mark is
+on its picture. Topics and their words: `ui/guide/topics.py`. Compatibility's picture is made on Windows-like layout
+on a Mac and is best re-shot on Windows.
+
 ### README pictures
 
 ```sh

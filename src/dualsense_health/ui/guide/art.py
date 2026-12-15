@@ -310,7 +310,7 @@ class ControllerArt(_Figure):
         p.drawText(QRectF(137, 83, 30, 16), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), "PS")
         p.setPen(muted)
         p.setFont(theme.ui_font(9))
-        p.drawText(QRectF(22, 58, 50, 14), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), "Create")
+        p.drawText(QRectF(29, 58, 50, 14), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), "Create")
 
     def _back(self, p: QPainter) -> None:
         self._outline(p)
