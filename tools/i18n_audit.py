@@ -51,7 +51,15 @@ _ap.add_argument(
     help="headroom check: every font this many percent larger (pixel sizes in style sheets and ui_font), a stand-in "
     "for Windows' Segoe UI and script fonts, which are wider and taller than the Mac's",
 )
+_ap.add_argument(
+    "--script-wide", action="store_true",
+    help="per-script width stand-in (SCRIPT_WIDTH: Bengali 1.6x, Arabic 1.3x, ...): letters spaced out by the script's "
+    "factor, heights unchanged. The PC measured these with the real Windows fonts; the brief's numbers are the truth",
+)
 ARGS = _ap.parse_args()
+# how much wider Windows' fonts draw a script than the Mac's stand-in measures, from the PC's own measurements
+# (item 9 of the Windows notes: Bengali "Turn off controller" 224 px where the Mac measures ~140; Arabic 165 where 127)
+SCRIPT_WIDTH = {"bn": 1.6, "ar": 1.3, "hi": 1.3}
 os.environ["DSH_LANGUAGE"] = ARGS.lang
 os.environ["DSH_DATA_DIR"] = tempfile.mkdtemp(prefix="dsh-i18n-audit-")
 
@@ -79,6 +87,28 @@ if ARGS.wide:  # before any widget exists: every pixel font size grows by the fa
     _qa_set, _w_set = _QA.setStyleSheet, QWidget.setStyleSheet
     _QA.setStyleSheet = lambda self, css: _qa_set(self, _grow(css))
     QWidget.setStyleSheet = lambda self, css: _w_set(self, _grow(css))
+
+if ARGS.script_wide and ARGS.lang in SCRIPT_WIDTH:  # widths only: heights stay (a real script font is wide, not tall)
+    from PySide6.QtGui import QFont as _QF
+
+    from dualsense_health.ui import theme as _theme2
+
+    _pct = round(SCRIPT_WIDTH[ARGS.lang] * 100)
+    _ui_font2 = _theme2.ui_font
+
+    def _wide_font(*a, **kw):
+        f = _ui_font2(*a, **kw)
+        f.setLetterSpacing(_QF.SpacingType.PercentageSpacing, _pct)
+        return f
+
+    _theme2.ui_font = _wide_font
+    from dualsense_health.ui import design as _design
+
+    _design.script_width = lambda text: 1.0  # the stand-in is the width here: Pill's own Windows pad would count twice
+    _qapp = QApplication.instance() or QApplication([])  # the driver reuses it
+    _app_font = QApplication.font()
+    _app_font.setLetterSpacing(_QF.SpacingType.PercentageSpacing, _pct)
+    QApplication.setFont(_app_font)
 
 from dualsense_health.sim.driver import AppDriver  # noqa: E402
 

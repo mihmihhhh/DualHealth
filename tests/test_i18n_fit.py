@@ -23,6 +23,12 @@ pytestmark = pytest.mark.slow
 ROOT = Path(__file__).resolve().parents[1]
 # (language, size, "" = every view | "seeded" = History with data)
 RUNS = [(c, s, "") for s in ("1280x820", "900x600") for c in LANGUAGES] + [(c, "1280x820", "seeded") for c in LANGUAGES]
+# DSH_FIT_SHARD="i/n": only every n-th language (English, the baseline, always): n of these in parallel on one machine
+_SHARD = os.environ.get("DSH_FIT_SHARD", "")
+if _SHARD:
+    _i, _n = (int(v) for v in _SHARD.split("/"))
+    _langs = {c for k, c in enumerate(c for c in LANGUAGES if c != "en") if k % _n == _i} | {"en"}
+    RUNS = [r for r in RUNS if r[0] in _langs]
 
 
 def _run(job):
@@ -72,4 +78,5 @@ def test_language_fits_every_screen(results, lang, size, mode):
 
 def test_settings_never_scrolls_at_1280_by_820(results):
     for lang in LANGUAGES:
-        assert not results[(lang, "1280x820", "")]["scrolls"].get("page:Settings"), lang
+        if (lang, "1280x820", "") in results:  # (a shard has only its own languages)
+            assert not results[(lang, "1280x820", "")]["scrolls"].get("page:Settings"), lang
