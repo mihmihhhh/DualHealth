@@ -99,3 +99,15 @@ Both can be installed and even opened (one at a time) on the same computer.
 The Lite figure is not the hoped-for ~110 MB: about 60 MB is Python plus Qt themselves, about 55 MB is the wave background
 (`ambient.py` keeps its ribbon as cached tiles at the window size), the rest is the app's pages, fonts and the sound
 engine. Trimming the tile cache would be the next saving, but it is the part the owner asked to keep.
+
+## Measured on Windows (Windows 10 Pro 19045, x64, 2026-12-15; PROJECT_NOTES §102)
+
+| | Full | Lite |
+|---|---|---|
+| Built folder (`dist\DualHealth` / `dist\DualHealthLite`) | 625 MB | 164 MB |
+| Memory of the running app (simulator, window open, 25 s, private memory) | 581 MB in 2 processes | **92 MB**, one process |
+| `--smoke-test` | ok, 3D, starts on Overview | ok, lite, no Overview, no web engine, starts on Sticks |
+
+Windows checks 1–3 above pass locally (build, contents, self-test). Checks 4, 5, 7 and 8 need both installers on the
+PC: after the first CI build.
+

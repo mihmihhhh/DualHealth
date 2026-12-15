@@ -125,6 +125,16 @@ def test_a_program_belongs_to_the_edition_its_folder_names():
     assert launch.program_edition(r"C:\Users\x\AppData\Local\Programs\DualHealth\DualHealth.exe") == "full"
 
 
+def test_the_windows_lite_exe_is_lite_wherever_it_runs_from():
+    """Windows PC, 2026-12-15: the Lite exe is DualHealthLite.exe (no space). Run from its build folder or copied
+    anywhere, that name was read as the full app, so Lite took its own login entry for the other edition's."""
+    for path in (r"C:\Users\x\dualsense-health\dist\DualHealthLite\DualHealthLite.exe", r"D:\Apps\DualHealthLite.exe",
+                 r"C:\Users\x\AppData\Local\Programs\DualHealth Lite\DualHealthLite.exe"):
+        assert launch.program_edition(path) == "lite", path
+    assert launch.program_edition(r"C:\Users\x\dualsense-health\dist\DualHealth\DualHealth.exe") == "full"
+    assert launch.program_edition(r'"C:\Program Files\DualHealth Lite\DualHealthLite.exe"'.strip('"')) == "lite"
+
+
 def test_the_login_entry_is_read_the_same_on_both_systems():
     assert launch.entry_program([FULL_EXE, "--tracker"]) == FULL_EXE
     assert launch.entry_program(r'"C:\Program Files\DualHealth Lite\DualHealth.exe" --tracker') == \
