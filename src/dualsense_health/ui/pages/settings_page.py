@@ -45,7 +45,8 @@ CUE_LEGEND = tr("White: get ready  ·  Blue: do it  ·  Red: stop, hands off  ·
 STATUS_CLEAR_MS = 6000  # a one-off message fades away on its own (brief rule 4)
 # "Turn off controller" (Your controller row): what people need when they change device, and what happened
 SWITCH_NOTE = mark("It reconnects to the last device it was paired with. "
-                   "To pair a new one, hold Create and PS until the light flashes.")
+                   "To pair a new one, hold Create (the small button left of the touchpad) and PS until the light "
+                   "flashes.")
 USB_NOTE = mark("A cable keeps it on, so it can't be turned off from here. Unplug it, then hold PS for 10 seconds.")
 TURN_OFF_LINES = {
     "done": mark("Turned off. Press PS to turn it on again."),

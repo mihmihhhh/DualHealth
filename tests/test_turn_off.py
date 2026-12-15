@@ -384,7 +384,8 @@ def test_settings_has_the_button_and_the_other_device_note(qapp):
     page = make_page(qapp, FakeHub(Transport.BLUETOOTH))
     assert page.turn_off_btn.text() == "Turn off controller" and page.turn_off_btn.isEnabled()
     note = page.switch_note.text()
-    assert "last device" in note and "Create and PS" in note and "light flashes" in note
+    assert "last device" in note and "light flashes" in note
+    assert "Create (the small button left of the touchpad) and PS" in note
     page.close()
 
 
