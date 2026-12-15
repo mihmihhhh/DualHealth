@@ -43,11 +43,12 @@ def drv(monkeypatch, tmp_path):
 
 
 def _ask(monkeypatch, answer):
+    """`answer`: the button's words (never its position: Windows adds "Keep it running" first, §99), or None."""
     seen = []
 
     def fake(_parent, title, text, choices, cancel):
         seen.append((title, text, list(choices), cancel))
-        return answer
+        return None if answer is None else list(choices).index(answer)
 
     monkeypatch.setattr(main_window, "ask_choice", fake)
     return seen
@@ -65,8 +66,10 @@ def test_asks_in_plain_words_with_the_safe_answer_last(drv, monkeypatch):
     drv.window.close()
     title, text, choices, cancel = seen[0]
     assert title == notice.CLOSE_TITLE == "Your game will lose its controller."
-    assert choices == [notice.CLOSE_ANYWAY] and cancel == notice.CLOSE_STAY
-    assert "stops" in text
+    # Windows can hand the pad to the background tracker, so it offers that first (§99); elsewhere only "Close anyway"
+    keep = [notice.CLOSE_KEEP] if notice.background_supported() else []
+    assert choices == [*keep, notice.CLOSE_ANYWAY] and cancel == notice.CLOSE_STAY
+    assert text == (notice.CLOSE_TEXT_BACKGROUND if keep else notice.CLOSE_TEXT)
 
 
 def test_cancel_or_esc_keeps_the_window_and_the_controller(drv, monkeypatch):
@@ -81,7 +84,7 @@ def test_cancel_or_esc_keeps_the_window_and_the_controller(drv, monkeypatch):
 def test_close_anyway_closes_and_the_pad_goes(drv, monkeypatch):
     tr = drv.window.translator
     tr.engine.start()
-    _ask(monkeypatch, 0)
+    _ask(monkeypatch, notice.CLOSE_ANYWAY)
     drv.window.close()
     assert drv.window.isHidden() and not tr.engine.running and drv.window._shut_down
 
@@ -108,7 +111,7 @@ def _with_tracker(drv, monkeypatch, keep_ok=True):
 
 def test_keep_it_running_is_the_first_answer_and_lets_the_window_close(drv, monkeypatch):
     calls = _with_tracker(drv, monkeypatch)
-    seen = _ask(monkeypatch, 0)
+    seen = _ask(monkeypatch, notice.CLOSE_KEEP)
     drv.window.close()
     _title, text, choices, cancel = seen[0]
     assert choices == [notice.CLOSE_KEEP, notice.CLOSE_ANYWAY] and cancel == notice.CLOSE_STAY
@@ -118,14 +121,14 @@ def test_keep_it_running_is_the_first_answer_and_lets_the_window_close(drv, monk
 
 def test_keep_it_running_that_cannot_hand_over_keeps_the_window(drv, monkeypatch):
     calls = _with_tracker(drv, monkeypatch, keep_ok=False)
-    _ask(monkeypatch, 0)
+    _ask(monkeypatch, notice.CLOSE_KEEP)
     drv.window.close()
     assert calls == ["keep"] and drv.window.isVisible()  # the tracker didn't take it: nothing is lost
 
 
 def test_close_anyway_with_a_tracker_available_turns_it_off(drv, monkeypatch):
     calls = _with_tracker(drv, monkeypatch)
-    _ask(monkeypatch, 1)
+    _ask(monkeypatch, notice.CLOSE_ANYWAY)
     drv.window.close()
     assert calls == ["anyway"] and drv.window.isHidden()
 

@@ -18,7 +18,8 @@ A = "AA:AA:AA:AA:AA:AA"
 def data(monkeypatch, tmp_path):
     monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
     stopped = []
-    monkeypatch.setattr(control, "stop", lambda: stopped.append(1))
+    # wipe stops everything the tracker runs, the translator included (§99): stop(everything=True)
+    monkeypatch.setattr(control, "stop", lambda everything=False: stopped.append(1 if everything else "tracking only"))
     applog.reset_for_tests()
     applog.setup("app")
     yield tmp_path, stopped

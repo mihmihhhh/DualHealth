@@ -1,4 +1,5 @@
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -53,6 +54,27 @@ def _no_real_login_item():
                 winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
             except OSError:
                 pass
+
+
+# Never a real background tracker. Since the tracker runs the translator (§99), switching the translator on in a test
+# made the app launch a real `python -m dualsense_health.monitor` that nobody stopped: a full Windows run left 40 of
+# them behind, each opening the real controller (§103). The app's own launch now raises here, which the app already
+# treats as "no tracker could be started" (the window keeps the translator itself). Tests that need a tracker use a
+# fake link, or patch `control.subprocess.Popen` themselves (they still can: this stands in for the module).
+class _NoRealTracker:
+    def __getattr__(self, name):
+        return getattr(subprocess, name)
+
+    @staticmethod
+    def Popen(*_a, **_k):  # noqa: N802 - stands in for subprocess.Popen
+        raise RuntimeError("tests never start a real background tracker (tests/conftest.py)")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_tracker(monkeypatch):
+    from dualsense_health.monitor import control
+
+    monkeypatch.setattr(control, "subprocess", _NoRealTracker())
 
 
 # A Checkup / internal check a test started and never stopped keeps running on the shared QApplication's timers and
