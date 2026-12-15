@@ -114,3 +114,14 @@ windows-phase before your next round.
       demo).
 15. **Also from the owner: the confirmation boxes' buttons now show the pointing hand** (`design._pointing_buttons`,
     in `ask` and `ask_choice`). On Windows the Turn off controller question didn't look clickable. Pushed (8f0b285).
+16. **Fixed on Windows: the window was torn down and rebuilt when the 3D view arrived** (owner: skipping the intro
+    "closes the window and reopens it in the same place").
+    - **Measured:** the window's Windows handle changes 0.3 s after a click on the titles. With no click, the same
+      rebuild happens at about 3.8 s, under the titles, where it's easy to miss. Qt rebuilds a shown window the first
+      time a child needs GPU composition (the QWebEngineView).
+    - **Fix:** `main_window.prepare_3d_surface(w)` runs before the first `show()`. It adds a hidden 1×1 QQuickWidget,
+      so the window has that kind of surface from the start. It's Windows only, and skipped for Lite and `DSH_NO_3D`.
+      With it, the handle stays the same through the intro, with and without a click, and the 3D view loads as
+      before. Tests: `tests/test_window_surface.py`.
+    - **Please check whether the Mac has the same rebuild** (a flash when the 3D view first appears). If it does, the
+      same anchor there would fix it. The PC left the Mac out because it can't test there.

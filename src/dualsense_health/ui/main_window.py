@@ -1156,6 +1156,27 @@ def restart_with_scale(factor: float) -> None:
     os.execv(sys.executable, argv)
 
 
+def prepare_3d_surface(window: QWidget) -> QWidget | None:
+    """Windows: the window starts out ready for the 3D view's kind of drawing, so it is not torn down and built again
+    the moment the view arrives (owner, 2026-12-15: skipping the intro "closes the window and reopens it in the same
+    place"; without a skip the same rebuild happened under the titles). Qt rebuilds a shown window the first time a
+    child needs GPU composition; a hidden 1x1 QQuickWidget made before the first show gives it that from the start.
+    Only where the 3D view will be made: not Lite, not DSH_NO_3D, not without Qt Quick. None when nothing was done."""
+    import os
+
+    if sys.platform != "win32" or os.environ.get("DSH_NO_3D") == "1" or edition.lite():
+        return None
+    try:
+        from PySide6.QtQuickWidgets import QQuickWidget
+    except Exception:  # noqa: BLE001 - no Qt Quick: there is no 3D view to make room for either
+        return None
+    anchor = QQuickWidget(window)
+    anchor.setObjectName("gpu_surface_anchor")
+    anchor.setGeometry(0, 0, 1, 1)
+    anchor.hide()
+    return anchor
+
+
 def main() -> None:
     import os
 
@@ -1201,6 +1222,7 @@ def main() -> None:
         guard.on_show(lambda: single_instance.bring_to_front(w))
     # dying from an error: rumble and trigger effects off at once (not ~5 s of buzzing, not stiff triggers)
     applog.on_fatal(lambda: w.hub.ds.reset_outputs() if w.hub.ds else None)
+    prepare_3d_surface(w)  # before the first show: the 3D view's arrival must not rebuild the window
     w.show()
     applog.loop_started()
     code = app.exec()
