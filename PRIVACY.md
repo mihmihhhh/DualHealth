@@ -28,13 +28,16 @@ only where you choose.
 
 - **The controller:** tests and calibrations are temporary until you choose Keep; a permanent save only happens over
   the USB cable, after asking.
-- **Your computer:** a start-at-login entry, only if you switch on background tracking (Settings). No drivers, no
-  Windows or macOS settings.
+- **Your computer:** a start-at-login entry, only if you switch on background tracking (Settings). DualHealth
+  installs no drivers and changes no Windows or macOS settings. The optional Windows translator (the Compatibility page)
+  uses a driver, ViGEmBus, only if you install it yourself.
+- **Your other tools:** DualHealth only reads your controller, so Steam Input, DSX and your games keep working as usual.
+  Only the optional translator adds a virtual controller, and only while you have it switched on.
 
 ## Deleting it
 
 - Settings ▸ Your data ▸ **Delete history**: the history and its backups (calibration snapshots stay, for Restore).
-- **Delete everything**: all of the above, nothing kept (coming to Settings).
-- Uninstalling asks whether to delete it all too. Or delete the folder above yourself.
+- **Delete everything**: all of the above, nothing kept.
+- On Windows, uninstalling asks whether to delete it all too. On a Mac, delete the folder above yourself.
 
 Questions about this page: open an issue on the project's page.

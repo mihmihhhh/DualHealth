@@ -47,8 +47,9 @@ tools/macos/build.sh              # dist/DualHealth.app + dist/DualHealth-<versi
 The build is Apple silicon only, signed ad-hoc (not notarised), and checks itself before the .dmg is made
 (`DualHealth --smoke-test`: window, 3D controller, pages, a language, quit, on the simulator with a throwaway data
 folder). Notarising needs the owner's Apple Developer account: **[RELEASE_MAC.md](RELEASE_MAC.md)** has the exact steps,
-what the person sees without it, and the start-at-login entry inside the app. `DSH_BUNDLE=lite` in the spec is the hook
-for DualHealth Lite (no 3D view); it has not been built.
+what the person sees without it, and the start-at-login entry inside the app. DualHealth Lite (no 3D view) is the same
+spec with `DSH_BUNDLE=lite`: `tools/macos/build.sh --lite`, and `tools/windows/build.ps1 -Lite` on Windows. Only one
+edition is meant to be installed at a time (`docs/RELEASE_LITE.md`).
 
 ### Releasing
 
@@ -59,7 +60,8 @@ for DualHealth Lite (no 3D view); it has not been built.
    - `DualHealth-<version>-setup.exe`;
    - `DualHealth-setup.exe`, the same file under a fixed name: the README's download button always points to it;
    - `DualHealth-<version>-mac-arm64.dmg` and `DualHealth-mac.dmg` (fixed name, the Mac button);
-   - `SHA256.txt` and `SHA256-mac.txt`.
+   - the same for Lite: `DualHealth-Lite-setup.exe` and `DualHealth-Lite-mac.dmg` (and their versioned files);
+   - `SHA256.txt`, `SHA256-lite.txt`, `SHA256-mac.txt` and `SHA256-mac-lite.txt`.
 
 ### In-app guide pictures
 
@@ -82,13 +84,29 @@ uv run python tools/readme_shots.py       # docs/assets/screens/*.png and docs/a
 ```
 
 It opens a real window on the simulated controller for about half a minute, because the 3D view only shows up in a
-real screen capture. Re-run it after UI changes.
+real screen capture. The History picture uses a calm sample history (`tools/seed_history.py --calm`). The Compatibility
+page is Windows only: on a Mac the tool adds it to the page list just for its picture. Re-run it after UI changes.
 
 ```sh
 uv run python tools/social_preview.py     # docs/assets/social-preview.png: the card GitHub shows when the link is shared
 ```
 
 Upload it in the repo's Settings ▸ General ▸ Social preview (GitHub reads it from there, not from a file).
+
+### Languages and other tools
+
+The app is in English and 11 more languages (`src/dualsense_health/i18n/catalogs/<code>.json`). Every visible string goes
+through `tr()`.
+
+```sh
+uv run python tools/i18n_extract.py [--todo de]      # coverage per language; the keys a language still lacks
+uv run python tools/i18n_audit.py --lang de          # does every language fit every screen? (--lang pseudo: untranslated text)
+uv run python tools/i18n_unwrapped.py                # strings that never go through tr()
+uv run python tools/collect_licenses.py              # every licence the packaged app must carry (THIRD_PARTY_NOTICES.md)
+uv run python tools/make_app_icon.py                 # the Windows .ico and the Mac .icns, from the app's own outline
+uv run python tools/seed_history.py PATH --fresh     # 30 days of sample history (--calm for the README pictures)
+DSH_EDITION=lite uv run python tools/lite_shots.py   # screenshots of DualHealth Lite
+```
 
 ## Hardware tools
 
@@ -119,7 +137,10 @@ uv run python tools/bt_speaker_demo.py             # speaker over Bluetooth (exp
 | `src/dualsense_health/diagnostics/`, `health/` | The checks, and what the history means |
 | `src/dualsense_health/monitor/`, `storage/` | Background tracking, settings, the history database |
 | `src/dualsense_health/translator/` | The controller translator: Xbox (`xusb.py`), PS4 (`ds4.py`), HidHide |
-| `src/dualsense_health/ui/` | The app's window and pages (PySide6); `ui/view3d/` is the 3D view |
+| `src/dualsense_health/ui/` | The app's window and pages (PySide6); `ui/view3d/` is the 3D view, `ui/guide/` the in-app guide |
+| `src/dualsense_health/i18n/` | `tr()` and the 11 language catalogs (English is the source text) |
+| `src/dualsense_health/edition.py` | Full app or Lite (no 3D view, no Overview page): one place decides |
+| `src/dualsense_health/lights/`, `haptics/`, `sound/` | Light bar and light cues, HD haptics, speaker and microphone |
 | `packaging/windows/` | PyInstaller spec and the Inno Setup installer |
 | `packaging/macos/` | PyInstaller spec (DualHealth.app), `.icns`, entitlements; `packaging/bundle_data.py` is the file list both specs share |
 | `docs/PROJECT_NOTES.md` | Every idea, finding and measurement, numbered |

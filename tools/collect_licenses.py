@@ -21,7 +21,8 @@ OWN = ("LICENSE", "THIRD_PARTY_NOTICES.md", "CREDITS.md")
 TEXTS = ("LGPL-3.0.txt", "GPL-3.0.txt")
 DEPENDENCIES = ("PySide6", "PySide6_Essentials", "PySide6_Addons", "shiboken6", "hidapi", "numpy", "sounddevice",
                 "psutil", "pefile", "PySDL2", "pysdl2-dll")
-OPTIONAL = ("pyinstaller",)  # only installed with `uv sync --group packaging`
+OPTIONAL = ("pyinstaller",  # only installed with `uv sync --group packaging`
+            "pyobjc-core", "pyobjc-framework-Cocoa", "pyobjc-framework-GameController")  # macOS only
 MARKS = ("licen", "copying", "notice", "readme-sdl")
 
 
