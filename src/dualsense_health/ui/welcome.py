@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QRect, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QScrollArea, QSizePolicy, QSpacerItem, QVBoxLayout, QWidget
 
 from .. import about
 from . import theme
@@ -22,7 +22,19 @@ class WelcomeSheet(QWidget):
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
-        outer = QVBoxLayout(self)
+        # The words sit in a scroll area that only scrolls when the window is too short for them (a language or a
+        # system font that is taller than the Mac's): nothing is ever cut off, and nothing changes when it fits.
+        shell = QVBoxLayout(self)
+        shell.setContentsMargins(0, 0, 0, 0)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        shell.addWidget(self.scroll)
+        content = QWidget()
+        self.scroll.setWidget(content)
+        outer = QVBoxLayout(content)
         outer.addStretch(2)
         col_w = QWidget()
         col_w.setMaximumWidth(540)
@@ -64,6 +76,7 @@ class WelcomeSheet(QWidget):
         row.addStretch(1)
         outer.addLayout(row)
         outer.addStretch(3)
+        self.scroll.viewport().setAutoFillBackground(False)
         self.hide()
 
     def _gap(self, col: QVBoxLayout, roomy: int, snug: int) -> None:
