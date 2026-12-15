@@ -72,3 +72,13 @@ R3, PS, Create, Options stay English. Mute button = Stummtaste. Keys stay Ctrl, 
   menu, the page, the notice, Help and Settings.
 - Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
   wants it. Adaptive triggers stay off in both modes: keep the term already used for them.
+
+## Added with Lite, the guide and Turn off (2026-12-15)
+| English | de |
+|---|---|
+| edition / DualHealth Lite | Edition / DualHealth Lite (name kept) |
+| guide (in-app, "How to use") / topics | Leitfaden / Themen |
+| turn off controller | Controller ausschalten (button: Ausschalten / Anlassen) |
+| full reset (the hole on the back) | vollständiger Reset (Loch auf der Rückseite) |
+| the Bin | Papierkorb |
+- Create is always given with its place: "Create (die kleine Taste links neben dem Touchpad)".

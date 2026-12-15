@@ -75,3 +75,13 @@
   menu, the page, the notice, Help and Settings.
 - Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
   wants it. Adaptive triggers stay off in both modes: keep the term already used for them.
+
+## Added with Lite, the guide and Turn off controller (2026-12-15)
+| English | zh_CN |
+|---|---|
+| Edition / DualHealth Lite | 版本 / DualHealth Lite (product name kept) |
+| guide / topics | 指南 / 主题 |
+| Turn off controller / Turn off / Keep it on | 关闭手柄 / 关闭 / 保持开机 |
+| turn it on again / reset hole | 重新开机 / 背面的小孔 (full reset: 完全重置) |
+| the Bin (macOS) | 废纸篓 |
+- Create is always written with its place: 创建键（触控板左侧的小按钮）; `{create}` is glued to the next word (按住{create}和 PS 键).

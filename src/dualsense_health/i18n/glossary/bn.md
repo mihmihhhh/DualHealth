@@ -75,3 +75,13 @@
   menu, the page, the notice, Help and Settings.
 - Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
   wants it. Adaptive triggers stay off in both modes: keep the term already used for them.
+
+## Added with Lite, the in-app guide and Turn off controller (2026-12-15)
+| English | bn |
+|---|---|
+| edition / DualHealth Lite | এডিশন / DualHealth Lite (name kept) |
+| guide / topics / More in Help | গাইড / বিষয় / সহায়তায় আরও |
+| Bin (Mac) / Move to the Bin | ট্র্যাশ / ট্র্যাশে সরান |
+| Turn off controller / Turn off / Keep it on | কন্ট্রোলার বন্ধ করুন / বন্ধ করুন / চালু রাখুন |
+| reset hole (full reset) | পেছনে SONY-র পাশের ছোট গর্ত; "full reset" = পূর্ণ রিসেট |
+- Create is always followed by its place: "Create (টাচপ্যাডের বাম পাশের ছোট বোতাম)". Button names quoted from the UI use “…”.

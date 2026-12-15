@@ -72,3 +72,14 @@ Product names (DualHealth, DualSense, PlayStation, Xbox, Steam, HidHide, ViGEmBu
   menu, the page, the notice, Help and Settings.
 - Lead-in of the three facts on that page is bold HTML (`<b>…</b>`): keep the tags, put the full stop where the language
   wants it. Adaptive triggers stay off in both modes: keep the term already used for them.
+
+## Added with Lite, the guide and Turn off (2026-12-15)
+| English | ru |
+|---|---|
+| edition (Lite / full) | версия (DualHealth Lite stays as written) |
+| guide / topics | руководство / темы |
+| Turn off controller / Turn off | Выключить геймпад / Выключить |
+| full reset (the pin hole) | полный сброс; «маленькое отверстие на задней стороне, рядом с SONY» |
+| Bin (macOS) | Корзина |
+| Create location phrase | Create (маленькая кнопка слева от тачпада) |
+- Player lights keeps the catalog UI label «Огни игрока» in the page name only where already used; prose in new strings says «индикаторы игрока» (glossary term). Mute light = «LED микрофона».
