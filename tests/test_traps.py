@@ -388,6 +388,24 @@ def test_undo_never_leaves_the_undone_result_on_screen(driver):
     assert "Nothing was changed" in card.step.text()
 
 
+def test_no_controller_waits_for_the_intro_and_comes_with_the_ui(driver):
+    """Owner, 2026-12-15: with no controller, "No controller found" came up over the opening titles 2.5 s in and the
+    person sat on it until the intro was over. While the titles play it waits; when they are over it comes in."""
+    d = driver()
+    d.pump(0.5)
+    w = d.window
+    d.page("Sticks")
+    d.hub._try_connect = lambda: None  # stays unplugged
+    d.sim.unplug()
+    w._intro_due, w._intro_over = True, False  # the titles are on
+    d.pump(1.5)
+    assert w._offline and not w.offline.isVisible(), "the titles first"
+    w._intro_over = True  # the intro's finished signal: the flag, then _update_veil
+    w._update_veil()
+    d.pump(0.6)
+    assert w.offline.isVisible() and w.subtitle.text() == "Not connected"
+
+
 def test_no_controller_is_never_shown_as_a_healthy_one(driver):
     """P1-2: live pages are veiled with one sentence; Help, History and Settings stay usable."""
     d = driver()

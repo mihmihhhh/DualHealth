@@ -354,3 +354,35 @@ def test_the_hidden_view_is_paused_when_nobody_looks(driver):
     assert ("set_activity", ("away",), {}) in v.calls, "nobody can see it: the 3D view stops and may be released"
     win._on_activity("front")
     assert ("set_activity", ("front",), {}) in v.calls
+
+
+@pytest.mark.parametrize("order", ["skip", "titles"])
+def test_the_ui_starts_coming_in_during_the_entrance_not_after_it(driver, monkeypatch, order):
+    """Owner, 2026-12-15: "a 2 second thing instead of 4 seconds without UI". The UI starts 0.4 s into the controller's
+    2 s entrance, while it settles. skip: the window asks before the entrance begins (a click on the titles); titles:
+    the entrance began just before the window asks (the titles released both together)."""
+    from dualsense_health.ui import main_window
+
+    d = driver()
+    w = d.window
+    page = d.page("Overview")
+    d.pump(0.5)
+    hero = page.hero
+    hero.has_entered = False
+    hero.entrance_started_at = None
+    monkeypatch.setattr(hero, "expects_3d", lambda: True)
+    w._chrome_in = False
+    came = []
+    monkeypatch.setattr(w, "_bloom_chrome", lambda delay_ms: came.append(delay_ms))
+    v = attach_fake(hero)
+    if order == "skip":
+        w._bloom(delay_ms=0)
+        v.ready.emit({"triangles": 1})  # the 3D view arrives after the skip: its entrance starts now
+    else:
+        v.ready.emit({"triangles": 1})
+        w._bloom(delay_ms=0)
+    assert hero.entrance_started_at is not None and not came
+    d.pump(max(0.0, main_window.CHROME_INTO_ENTRANCE_MS / 1000 - 0.25))
+    assert not came, "the controller comes in alone first"
+    d.pump(0.8)
+    assert came and not hero.has_entered, "the UI is on its way while the controller is still settling"

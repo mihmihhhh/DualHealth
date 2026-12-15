@@ -125,3 +125,20 @@ windows-phase before your next round.
       before. Tests: `tests/test_window_surface.py`.
     - **Please check whether the Mac has the same rebuild** (a flash when the 3D view first appears). If it does, the
       same anchor there would fix it. The PC left the Mac out because it can't test there.
+17. **From the owner: the UI comes in sooner after the intro** ("a 2 second thing instead of 4 seconds without UI").
+    Only the timing changed, not the animations.
+    - The UI used to wait for the controller's entrance to settle completely (the page's "entered" event, ~2 s plus
+      the 3D view's start-up on a skip). It now starts `CHROME_INTO_ENTRANCE_MS` = 400 ms into the entrance
+      (`hero.entering` / `entrance_started_at`). `entered` still means what it did, and the give-up net stays.
+    - **Measured on the PC (real app, intro, simulator), titles gone → UI starts:** after a skip 3.5 s → 1.2 s; without
+      a skip 2.2 s → 0.3 s. The pieces also start 120 ms apart instead of 200 (CHROME_STAGGER_MS), each fade unchanged:
+      fully in 2.9 s after a skip, 2.1 s without (was 5.6 and 4.4). The owner found 1.2 s into the entrance "still too slow".
+    - Tests: `test_overview_hero.py::test_the_ui_starts_coming_in_during_the_entrance_not_after_it`. Please check the
+      feel on the Mac.
+18. **From the owner: with no controller, the opening sat on "No controller found" for ~3 s with no UI.**
+    - The cause: the veil came up 2.4 s in (OFFLINE_GRACE_MS), over the opening titles, so when they left the person
+      saw only that sentence and its pill until the chrome bloomed.
+    - The fix (`_update_veil`): no veil while the titles play (`_intro_due and not _intro_over`). The intro's
+      `finished` calls `_update_veil`, so it comes in together with the UI. Screenshots on the PC: titles to 7.4 s, the
+      veil at 7.5 s, top bar and bottom pills in by 9 s.
+    - Test: `test_traps.py::test_no_controller_waits_for_the_intro_and_comes_with_the_ui`.
