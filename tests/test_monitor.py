@@ -383,7 +383,8 @@ def test_watchdog_never_trips_while_reports_flow(data, monkeypatch):
     dev = Steady(reports)
     _open_with(t, dev)
     t._drain(time.monotonic() + 0.6)
-    assert not dev.closed and t.watchdog_reopens == 0 and t.recorder.m.reports > 50
+    # > 10, not > 50: a 4 ms sleep takes ~25 ms on GitHub's virtual Macs; the point is that reports flowed
+    assert not dev.closed and t.watchdog_reopens == 0 and t.recorder.m.reports > 10
     t._close()
 
 
@@ -493,7 +494,7 @@ def test_tracker_saves_its_minute_and_keeps_the_battery_run_at_session_end(data,
     windows.join(10)  # its answer, however busy the machine (was a fixed 50 ms sleep, §80)
     assert saved == [True] and took < 3.0
     mins = t.store.minutes(t.cid)
-    assert len(mins) == 1 and mins[0][1]["reports"] > 50  # the minute in memory was written
+    assert len(mins) == 1 and mins[0][1]["reports"] > 10  # the minute was written (> 10: slow sleeps on CI Macs)
     assert t.store.open_run(t.cid) is not None  # handover: the next holder continues the same battery run
 
 
