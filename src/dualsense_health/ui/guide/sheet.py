@@ -209,6 +209,14 @@ class GuideSheet(QWidget):
         if self.index >= 0:
             self._go(self.index - 1)  # from the first topic: the list
 
+    def open_help(self) -> None:
+        """The guide keeps to the essentials: for the details it leaves and opens Help."""
+        win = self.window()
+        self.close_sheet()
+        from ..main_window import PAGES
+
+        win.nav.select(PAGES.index("Help"))
+
     def show_list(self) -> None:
         self._go(-1)
 
@@ -333,6 +341,10 @@ class GuideSheet(QWidget):
         self.topics_btn.setObjectName("ghost")
         self.topics_btn.clicked.connect(self.show_list)
         foot.addWidget(self.topics_btn)
+        self.help_btn = Pill(tr("More in Help"))  # the details live in Help ▸ Questions
+        self.help_btn.setObjectName("ghost")
+        self.help_btn.clicked.connect(self.open_help)
+        foot.addWidget(self.help_btn)
         foot.addStretch(1)
         self.dots = StepDots(len(self.topics))
         self.dots.set(self.index)

@@ -315,3 +315,27 @@ def test_the_guide_in_lite_has_no_overview_and_its_own_pictures(tmp_path):
     out = json.loads(lines[-1])
     assert out["dir"] == "lite" and "overview" not in out["keys"] and out["keys"][0] == "checkup"
     assert out["ok"] and all(out["ok"])
+
+
+def test_the_guide_stays_short():
+    """Not a manual: at most three numbered steps a screen, a step is one or two sentences, and the details are a
+    click away in Help (the More in Help button)."""
+    from dualsense_health.ui.guide.topics import topics
+
+    for lite in (False, True):
+        for t in topics(lite=lite, platform="win32"):
+            numbered = [text for n, text in t.steps if n]
+            assert 1 <= len(numbered) <= 3, f"{t.key}: {len(numbered)} numbered steps"
+            for text in numbered:
+                assert len(re.findall(r"[.!?](?:\s|$)", text)) <= 2, f"{t.key}: too long: {text}"
+                assert len(text) <= 190, f"{t.key}: {len(text)} characters: {text}"
+
+
+def test_every_topic_screen_links_to_help(d):
+    d.window.show_guide(topic="sticks")
+    d.pump(0.5)
+    g = d.window.guide_sheet
+    assert g.help_btn.text() == "More in Help"
+    g.help_btn.click()
+    d.pump(1.0)
+    assert not g.isVisible() and d.window.current_page_name() == "Help"

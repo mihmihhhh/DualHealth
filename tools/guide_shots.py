@@ -180,9 +180,7 @@ def run(args) -> None:
 
     def haptics_marks(pg):
         feel = ctx.rect(pg.feel_btn)
-        hd = ctx.menu_item(pg.feel_btn.menu_, 3)  # the first HD pattern, after the three rumbles
-        return [ring(1, ctx.rect(pg.check_btn)), ring(2, feel), ring(3, hd, pad=3),
-                arrow((feel.left() - PAD - 4, feel.top() - 10), (hd.left() - 8, hd.center().y()), -0.3)]
+        return [ring(1, ctx.rect(pg.check_btn)), ring(2, feel)]
 
     def sound(d):
         pg = d.page("Sound & light")
@@ -198,10 +196,7 @@ def run(args) -> None:
 
     def sound_marks(pg):
         lights = ctx.rect(pg.lights_btn)
-        item = ctx.menu_item(pg.lights_btn.menu_, 0)
-        return [ring(1, ctx.rect(pg.bar_row)), ring(2, lights), ring(4, ctx.rect(pg.audio_btn)),
-                ring(3, item, pad=3, badge=(item.left() - 4, item.top() + 2)),
-                arrow((lights.right() + PAD + 6, lights.top() - 6), (item.right() + 150, item.center().y()), 0.35)]
+        return [ring(1, ctx.rect(pg.bar_row)), ring(2, lights), ring(3, ctx.rect(pg.audio_btn))]
 
     def history(d):
         pg = d.page("History")
@@ -209,11 +204,12 @@ def run(args) -> None:
         return pg, []
 
     def history_marks(pg):
-        f = ctx.rect(pg.inner)
+        f, iss = ctx.rect(pg.inner), ctx.rect(pg.issues)
         findings = QRect(f.left(), f.top() + 44, 548, 454)
         return [ring(1, ctx.rect(pg.conclusion), pad=6),
                 ring(2, findings, pad=0, badge=(findings.left() + 4, findings.top())),
-                ring(3, ctx.rect(pg.issues), pad=4), ring(4, ctx.rect(pg.export_btn))]
+                ring(2, iss, pad=4, badge=(iss.left() + 4, iss.top() - 12)),
+                ring(3, ctx.rect(pg.export_btn))]
 
     def settings_page(d):
         pg = d.page("Settings")
@@ -245,8 +241,7 @@ def run(args) -> None:
         return d.window.pages[idx], []
 
     def compat_marks(pg):
-        return [ring(1, ctx.rect(pg.xbox_row), pad=4), ring(2, ctx.rect(pg.kind_row), pad=4),
-                ring(3, ctx.rect(pg.hide_row), pad=4)]
+        return [ring(1, ctx.rect(pg.xbox_row), pad=4), ring(2, ctx.rect(pg.kind_row), pad=4)]
 
     def checkup(d):
         pg = d.page("Checkup")
