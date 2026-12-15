@@ -79,7 +79,10 @@ def test_intro_plays_then_the_app_blooms_in(monkeypatch):
         while time.monotonic() < end and w.intro is not None:
             d.pump(0.1)
         assert w.intro is None
-        d.pump(2.0)
+        # the bloom (5 staggers + one fade, ~2.1 s) starts just before the intro is gone: wait for it, don't time it
+        end = time.monotonic() + 6
+        while time.monotonic() < end and not all(x.graphicsEffect() is None for x in w._bloom_targets):
+            d.pump(0.1)
         assert all(x.graphicsEffect() is None for x in w._bloom_targets), "the app must end fully visible"
         assert not getattr(w.nav, "_kbd_focus", False), "no keyboard focus ring after the intro"
     finally:
