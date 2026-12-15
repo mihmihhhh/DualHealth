@@ -84,9 +84,12 @@ DENSITY = ({"margin": 44, "top": 34, "bottom": 28, "side": 180},
            {"margin": 20, "top": 20, "bottom": 16, "side": 140})
 SIDE_W = 180  # brand (left) and the theme button (right) frame the centred menu pill; never squeezed below them
 # the opening, after the controller has faded in: the rest of the UI comes in slowly, one piece after another
-CHROME_STAGGER_MS = 200
+CHROME_STAGGER_MS = 120  # (200 until 2026-12-15: the owner found the opening too slow)
 CHROME_FADE_MS = 1100
 CHROME_GIVE_UP_MS = 9000  # the UI never waits longer than this for a 3D controller
+# the UI starts to come in this far into the controller's entrance (hero3d.REVEAL_S = 2 s), not after it has settled:
+# owner, 2026-12-15, "a 2 second thing instead of 4 seconds without UI" (a skipped intro waited ~3.5 s, measured)
+CHROME_INTO_ENTRANCE_MS = 400
 
 
 class _MoreBelow(QWidget):
@@ -447,6 +450,7 @@ class MainWindow(QMainWindow):
                 self.intro.revealing.connect(lambda: self._bloom(delay_ms=0))  # ...and the UI for the entrance
                 self.intro.finished.connect(lambda: setattr(self, "intro", None))
                 self.intro.finished.connect(lambda: setattr(self, "_intro_over", True))
+                self.intro.finished.connect(self._update_veil)  # "No controller found" waited for the titles
                 self.intro.start()
             else:
                 self.stage.settle_waves()  # no titles, no whip: the slow background motion from the first frame
@@ -543,10 +547,10 @@ class MainWindow(QMainWindow):
             w.setGraphicsEffect(eff)
 
     def _bloom(self, delay_ms: int = 350) -> None:
-        """The app opening. The 3D controller comes first (it fades in on its own, see ControllerHero); only then the
-        rest arrives, slowly and one piece after another: brand, navigation, the theme button, the page and its actions,
-        then the view pill. Nothing moves with reduced motion on. If 3D is not coming (off, unavailable, failed), the UI
-        does not wait."""
+        """The app opening. The 3D controller comes first (it fades in on its own, see ControllerHero); 0.4 s into its
+        entrance the rest starts to arrive, slowly and one piece after another: brand, navigation, the theme button,
+        the page and its actions, then the view pill. Nothing moves with reduced motion on. If 3D is not coming (off,
+        unavailable, failed), the UI does not wait."""
         if self._chrome_in:
             return
         if self.stage.reduced_motion:
@@ -559,9 +563,19 @@ class MainWindow(QMainWindow):
         if hero.expects_3d() and not hero.has_entered:
             self._hide_chrome()  # still hidden: the controller is on its way
             hero.entered.connect(lambda: self._bloom_chrome(250), Qt.ConnectionType.SingleShotConnection)
+            if hero.entrance_started_at is not None:  # it has begun already (the titles released it just now)
+                self._chrome_into_entrance(hero.entrance_started_at)
+            else:
+                hero.entering.connect(lambda: self._chrome_into_entrance(hero.entrance_started_at),
+                                      Qt.ConnectionType.SingleShotConnection)
             QTimer.singleShot(CHROME_GIVE_UP_MS, lambda: self._bloom_chrome(0))
             return
         self._bloom_chrome(delay_ms)
+
+    def _chrome_into_entrance(self, started: float | None) -> None:
+        """The UI comes in CHROME_INTO_ENTRANCE_MS after the controller's entrance began, while it settles."""
+        gone_ms = 0 if started is None else int((time.monotonic() - started) * 1000)
+        QTimer.singleShot(max(0, CHROME_INTO_ENTRANCE_MS - gone_ms), lambda: self._bloom_chrome(0))
 
     def _bloom_chrome(self, delay_ms: int) -> None:
         if self._chrome_in:
@@ -704,7 +718,10 @@ class MainWindow(QMainWindow):
             self.other_sheet.setGeometry(self._veil_rect())
         live = PAGES[self.stack.currentIndex()] not in ("History", XBOX, "Help", "Settings")
         settled = time.perf_counter() - getattr(self, "_offline_since", 0.0) >= VEIL_WAIT_MS / 1000
-        veiled = getattr(self, "_offline", False) and live and settled
+        # the titles first: "No controller found" came up over the intro 2.5 s in and covered it, so someone without
+        # a controller sat on that sentence until the intro was over (owner, 2026-12-15). It comes with the UI instead.
+        titles = getattr(self, "_intro_due", False) and not getattr(self, "_intro_over", False)
+        veiled = getattr(self, "_offline", False) and live and settled and not titles
         self.offline.set_shown(veiled, self._veil_rect())
         self._cover_actions(veiled, "veil")
         self._cover_actions(any(s.isVisible() for s in self._sheets()), "sheet")

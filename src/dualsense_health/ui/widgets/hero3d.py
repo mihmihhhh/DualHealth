@@ -669,6 +669,7 @@ class ControllerHero(QWidget):
 
     wavesStarted = Signal()  # the page's own wave lines have begun to fade in (the opening titles thin out with them)
     entered = Signal()  # the controller has arrived (or never will): the rest of the UI can come in now
+    entering = Signal()  # the controller's entrance has begun (the UI may start a little into it: MainWindow)
     zoomChanged = Signal(float)  # noqa: N815 (Qt signal naming): 0 = home framing .. 1 = zoomed right in
 
     def __init__(self, hub, parent: QWidget | None = None) -> None:
@@ -679,6 +680,7 @@ class ControllerHero(QWidget):
         self.is_3d = False  # True once the 3D view has drawn and taken over
         self.failure = ""
         self.has_entered = False
+        self.entrance_started_at: float | None = None  # time.monotonic() when the entrance began
         self._created = False
         self._hold = False  # the opening titles are playing: the entrance waits (hold_reveal)
         self._ready_pending = False
@@ -1049,6 +1051,9 @@ class ControllerHero(QWidget):
         if self.view is None:
             return
         self.view.reveal(REVEAL_S)  # the controller comes in, ALONE...
+        if self.entrance_started_at is None:
+            self.entrance_started_at = time.monotonic()
+            self.entering.emit()
         # (the ribbon comes in behind it with the same reveal: web/js/bg.js)
         # ...and only when it has settled does the rest of the UI follow (the page's "entered" event; this is the net)
         QTimer.singleShot(int(REVEAL_S * 1000 * ARRIVED_AT) + 500, self._arrived)
