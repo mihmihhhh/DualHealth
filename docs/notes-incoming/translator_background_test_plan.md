@@ -1,3 +1,5 @@
+> **OPEN: work in flight. The Windows checks below are still owed by the PC agent.**
+
 # Translator keeps running after the window closes: Windows test plan (item 18)
 
 Built on the Mac with fakes (tracker, ViGEm, HidHide, the HID device). The Mac can't run the translator, so every step

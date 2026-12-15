@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. Working log or brief for finished work; nothing in it is still open (checked against the code).**
+
 # i18n translation brief (stage 3)
 
 Worktree `~/side-projects/dualsense-health-wt/i18n` (branch mac-i18n). You translate the UI of **DualHealth**, a calm

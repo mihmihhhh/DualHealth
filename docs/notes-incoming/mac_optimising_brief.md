@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. The Mac pass is done: App Nap is held while a controller is connected (appnap.py, PROJECT_NOTES §95). Nothing here blocks release.**
+
 # For the Mac agent: an optimising pass on macOS (from the Windows sweep, 2026-12-14)
 
 Windows found and fixed these (PROJECT_NOTES §93, §94). macOS works differently, so research and measure there

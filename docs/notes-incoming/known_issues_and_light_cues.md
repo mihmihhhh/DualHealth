@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. Known issues, light cues, welcome, About and Delete everything all have screens now (checked in ui/). The open range question is in docs/LIMITATIONS.md.**
+
 # For the Mac UI session: Known issues and light-bar cues (from Windows, 2026-12-13)
 
 The owner asked for both. All the logic is built, wired and tested on `windows-phase`. Nothing here is

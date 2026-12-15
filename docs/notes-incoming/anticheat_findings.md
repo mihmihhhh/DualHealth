@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. The findings are in docs/LIMITATIONS.md (anti-cheat line). The notice already reads "Anti-cheat: your own choice". The offline game tests (step 4) were never approved; they are not required for release.**
+
 # Xbox translator and anti-cheat: what we know (2026-12-14)
 
 Steps 1–3 of the Mac agent's anti-cheat task: inventory and public research only. **No game was launched and nothing

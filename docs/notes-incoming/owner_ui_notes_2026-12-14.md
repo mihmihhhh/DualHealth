@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. Items 1-18 are in the app (gyro switch, light bar, First noticed, History conclusion, Export right, Compatibility page, background translator). Item 18's Windows checks stay open in translator_background_test_plan.md.**
+
 # Owner's UI notes, 2026-12-14: for the Mac agent
 
 Pull `windows-phase` first. It holds your mac-overview-3d merged in, plus:

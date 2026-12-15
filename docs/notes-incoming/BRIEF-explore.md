@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. Working log or brief for finished work; nothing in it is still open (checked against the code).**
+
 # Brief: fix round after the UX exploration (2026-12-13, evening)
 
 Read this first, then `docs/ux-explore-2026-12-13.md` (the findings, numbered #1–#33), then your own task.
