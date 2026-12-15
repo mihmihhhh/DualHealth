@@ -22,6 +22,23 @@ Test every part, fix stick drift, and keep a record of how your controller is do
   </picture>
 </a>
 
+<br>
+
+<a href="../../releases/latest/download/DualHealth-Lite-setup.exe">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/download-lite-windows-light.svg">
+    <img src="docs/assets/download-lite-windows-dark.svg" width="320" alt="Download DualHealth Lite for Windows">
+  </picture>
+</a>
+<a href="../../releases/latest/download/DualHealth-Lite-mac.dmg">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/download-lite-mac-light.svg">
+    <img src="docs/assets/download-lite-mac-dark.svg" width="320" alt="Download DualHealth Lite for Mac">
+  </picture>
+</a>
+
+<sub><b>Lite</b>: the same features, without the 3D controller; much lighter (on the Mac a 32 MB download instead of 115 MB,
+and about a quarter of the memory). Both can be installed together.</sub><br>
 <sub>Windows 10 and 11 · Macs with Apple silicon (M1 and later) · <a href="../../releases">All releases</a></sub>
 
 <br><br>
@@ -78,6 +95,12 @@ For the **DualSense**, over **USB or Bluetooth**. The DualSense Edge is recognis
 **Uninstall:** Settings ▸ Apps ▸ DualHealth ▸ Uninstall. It asks whether to keep your history. Keeping it is the
 default, so a reinstall carries on where you left off.
 
+**DualHealth Lite** is the same app without the 3D controller (and so without the Overview page): every test,
+calibration, the History, the known issues, light cues, Compatibility, the 12 languages and background tracking stay.
+Install **[DualHealth-Lite-setup.exe](../../releases/latest/download/DualHealth-Lite-setup.exe)** the same way. It can be
+installed next to the full app: they share your history and settings and the one background tracker, and only one window
+is open at a time.
+
 ### macOS
 
 1. **[Download DualHealth for Mac](../../releases/latest/download/DualHealth-mac.dmg)** (`DualHealth-mac.dmg`).
@@ -94,6 +117,11 @@ default, so a reinstall carries on where you left off.
 
 **Uninstall:** switch off background tracking in Settings, then drag DualHealth to the Trash. Your history stays in
 `~/Library/Application Support/DualSenseHealth` until you delete that folder yourself.
+
+**DualHealth Lite** is the same app without the 3D controller (and so without the Overview page), a smaller and lighter
+download: **[DualHealth-Lite-mac.dmg](../../releases/latest/download/DualHealth-Lite-mac.dmg)**. Install and open it the same
+way (**DualHealth Lite** onto **Applications**). It can sit next to the full app: they share your history and settings and
+the one background tracker, and only one window is open at a time.
 
 On an Intel Mac, or to change the code, run DualHealth from source: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 It takes three commands.

@@ -99,7 +99,7 @@ def available(hub, test: str = "") -> tuple[bool, str]:
     except Exception:  # noqa: BLE001
         ok = False
     if not ok:
-        return False, tr("Check the side lights first: Sound & light ▸ Lights ▸ Side light colours, then answer Yes.")
+        return False, tr("Check the side lights first: Sound & light ▸ Lights ▸ Test side lights, then answer Yes.")
     return True, ""
 
 

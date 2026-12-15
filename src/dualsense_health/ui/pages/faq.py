@@ -9,6 +9,7 @@ from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
+from ... import edition
 from ...i18n import tr
 from .. import theme
 from ..design import eased, fade_in, focus_ring, note_focus, run
@@ -74,6 +75,14 @@ QA = (
                  tr("HD haptics work over USB and Bluetooth. On a Mac, Bluetooth makes them a little less smooth; on "
                     "Windows they come through in full (measured on the owner's PC)."))),
     (tr("USB or Bluetooth, Mac or Windows: what works where?"), None),  # the live comparison table
+    (tr("Turning it off, using it with another device, and a full reset"),
+     tr("To turn it off, hold PS for 10 seconds. Over Bluetooth you can also use Settings ▸ Your controller ▸ Turn off "
+        "controller.\n\n"
+        "It reconnects to the last device it was paired with. To pair a new one, hold Create (the small button left of "
+        "the touchpad) and PS until the light bar flashes quickly, then pick DualSense Wireless Controller in that "
+        "device's Bluetooth settings.\n\n"
+        "For a full reset, find the small hole on the back, next to the SONY lettering. Push a pin in and hold it for "
+        "5 seconds, then reconnect with the USB cable and press PS.")),
     (tr("Will my games work with it?"),
      tr("Help ▸ Will games see it? checks this computer the way games do.\n\n"
         "Check a game… reads a game's files and tells you whether it supports the DualSense as it is, or needs "
@@ -138,6 +147,31 @@ QA = (
      + "\n\n"
      + key_text(tr("Ctrl+M turns all sound off or on."))),
 )
+
+def lite_qa(qa: tuple) -> tuple:
+    """DualHealth Lite has no Overview and no 3D controller: the first answer says what the Checkup page shows, and the
+    shortcut answer names the pages (and the lights) as they are there. The other answers are the same."""
+    out = []
+    for question, answer in qa:
+        if question == tr("What is the Overview showing?"):
+            question = tr("What does the Checkup page show?")
+            answer = tr("Three things at a glance: whether the sticks rest at the centre, whether a calibration is "
+                        "saved, and how well the connection is doing.\n\n"
+                        "Checkup runs the full one-minute test. Internals only is the quick 4-second health check.\n\n"
+                        "The light bar, player lights and mute light are under Lights on the Sound & light page.")
+        elif question == tr("Are there keyboard shortcuts?"):
+            answer = tr("Yes.\n\n"
+                        "1. Ctrl+1 to Ctrl+9 open the pages, Sticks to Help (Cmd instead of Ctrl on a Mac).\n"
+                        "2. Ctrl+, opens Settings.\n"
+                        "3. Ctrl+M turns all sound off or on.\n"
+                        "4. Esc closes the page list or a note, and cancels a running calibration.")
+        out.append((question, answer))
+    return tuple(out)
+
+
+if edition.lite():
+    QA = lite_qa(QA)
+
 
 GLYPH_W = 24  # the ＋/－ column; answers start at the same x as the question text (one left edge)
 MEASURE = 560  # px: questions and answers share the same right edge too

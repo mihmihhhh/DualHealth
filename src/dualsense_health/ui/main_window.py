@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import i18n
+from .. import edition, i18n
 from ..i18n import mark, tr
 from ..storage import registry
 from . import theme
@@ -40,6 +40,7 @@ from .ambient import AmbientStage
 from .brand import APP_NAME, BrandMark
 from .chrome_fade import ChromeFader
 from .design import FadeStack, RoundButton, ask_choice, fade_in
+from .guide import GuideSheet
 from .hub import OTHER_PAD_TEXT, ControllerHub
 from .notice import NoticeBar, NoticeWatcher
 from .offline import OFFLINE_GRACE_MS, VEIL_WAIT_MS, OfflineVeil
@@ -59,9 +60,20 @@ from .welcome import WelcomeSheet
 
 # the page ids (English, used in code and by the tests); the nav and the list paint them through tr()
 XBOX = mark("Compatibility")  # Windows only (Mac games already understand the DualSense, §85): its own page
-PAGES = (mark("Overview"), mark("Sticks"), mark("Buttons"), mark("Triggers"), mark("Haptics"), mark("Sound & light"),
-         mark("Touch & motion"), mark("History"), *((XBOX,) if sys.platform == "win32" else ()), mark("Help"),
-         mark("Settings"))
+# The first page. The full app opens on the Overview (the 3D controller). DualHealth Lite has no 3D controller and so no
+# Overview: it opens on Sticks (the most used test, calm and useful at once), and the Overview's other half, the status
+# chips with the Checkup and Internals-only buttons, becomes its own page, "Checkup", beside the test pages.
+OVERVIEW = mark("Overview")
+CHECKUP = mark("Checkup")  # Lite only: the Overview page without the 3D controller
+if edition.lite():
+    PAGES = (mark("Sticks"), mark("Buttons"), mark("Triggers"), mark("Haptics"), mark("Sound & light"),
+             mark("Touch & motion"), CHECKUP, mark("History"), *((XBOX,) if sys.platform == "win32" else ()),
+             mark("Help"), mark("Settings"))
+else:
+    PAGES = (OVERVIEW, mark("Sticks"), mark("Buttons"), mark("Triggers"), mark("Haptics"), mark("Sound & light"),
+             mark("Touch & motion"), mark("History"), *((XBOX,) if sys.platform == "win32" else ()), mark("Help"),
+             mark("Settings"))
+DASHBOARD = CHECKUP if edition.lite() else OVERVIEW  # the page DashboardPage is
 CORNER = ("Help", "Settings")  # listed after the hairline in the page menu; L1/R1 skip them
 NOTICE_ROW = 46  # the health note's own row under the navigation
 MIN_HEIGHT = 600
@@ -254,11 +266,14 @@ class MainWindow(QMainWindow):
 
         # pages
         self.stack = FadeStack()
-        self.pages = [DashboardPage(self.hub), SticksPage(self.hub), ButtonsPage(self.hub), TriggersPage(self.hub),
+        self.pages = [SticksPage(self.hub), ButtonsPage(self.hub), TriggersPage(self.hub),
                       HapticsPage(self.hub), AudioLightsPage(self.hub), SensorsPage(self.hub), HistoryPage(self.hub),
                       *(self._xbox_page() if XBOX in PAGES else ()),
                       TroubleshootPage(self.hub, self.go),
                       SettingsPage(self.hub, self.set_theme, self.set_reduced_motion)]
+        self.dashboard = DashboardPage(self.hub)  # the Overview (3D controller + chips) or Lite's Checkup page
+        self.pages.insert(PAGES.index(DASHBOARD), self.dashboard)  # in the order of PAGES
+        assert len(self.pages) == len(PAGES)
         for page in self.pages:
             self.stack.addWidget(fit(page))  # a page that can't fit a short window scrolls instead of squashing
         root.addWidget(self.stack, 1)
@@ -336,6 +351,8 @@ class MainWindow(QMainWindow):
         self.about_sheet = AboutSheet(stage)  # Settings ▸ About
         self.about_sheet.done.connect(self._update_veil)
         self.about_sheet.welcome_again.connect(self._welcome_again)
+        self.guide_sheet = GuideSheet(stage)  # Settings ▸ Guide, Help ▸ How to use DualHealth
+        self.guide_sheet.done.connect(self._update_veil)
         from .translator_sheet import TranslatorSheet
 
         self.translator_sheet = TranslatorSheet(stage)  # the Xbox translator's notice, before it's first switched on
@@ -357,7 +374,7 @@ class MainWindow(QMainWindow):
         cfg = app_settings.load()
         self.sound = player()
         self._bloom_targets = [brand_w, self.nav, right_w, self.stack, self.hints, self.actions]
-        self.hero = self.pages[0].hero  # the Overview's 3D controller: it arrives first, the UI follows (_bloom)
+        self.hero = self.dashboard.hero  # the 3D controller (Lite: its stand-in): it arrives first, the UI follows
         self._chrome_in = False
         # the 3D view fills the window behind everything: while it is zoomed in on, the chrome steps back (fades, and
         # lets the mouse through), and returns as the camera comes out
@@ -460,6 +477,9 @@ class MainWindow(QMainWindow):
         if self.translator_sheet.isVisible():
             self.translator_sheet.close_sheet(False)  # Esc declines the Xbox translator's notice
             return
+        if self.guide_sheet.isVisible():  # the window's Esc shortcut gets the key before the sheet does
+            self.guide_sheet.close_sheet()
+            return
         if self.nav.is_open():
             self.menu_panel.close_menu()
             return
@@ -479,6 +499,8 @@ class MainWindow(QMainWindow):
             self.welcome.dismiss()
         elif self.about_sheet.isVisible():
             self.about_sheet.close_sheet()
+        elif self.guide_sheet.isVisible():
+            self.guide_sheet.close_sheet()
         elif self.register.isVisible() and self.register.isEnabled():
             self.register.skip()
         elif self.translator_sheet.isVisible():
@@ -622,7 +644,7 @@ class MainWindow(QMainWindow):
             return
         if hasattr(self, "register") and self.register.isVisible():
             self.register.setGeometry(self._veil_rect())
-        for sheet in (self.welcome, self.about_sheet) if hasattr(self, "about_sheet") else ():
+        for sheet in (self.welcome, self.about_sheet, self.guide_sheet) if hasattr(self, "guide_sheet") else ():
             if sheet.isVisible():
                 sheet.setGeometry(self._veil_rect())
         if hasattr(self, "translator_sheet") and self.translator_sheet.isVisible():
@@ -636,7 +658,7 @@ class MainWindow(QMainWindow):
 
     def _sheets(self) -> list:
         """The opaque sheets that can cover the page: registration, welcome, About, the Xbox translator's notice."""
-        return [getattr(self, n) for n in ("register", "welcome", "about_sheet", "translator_sheet")
+        return [getattr(self, n) for n in ("register", "welcome", "about_sheet", "guide_sheet", "translator_sheet")
                 if hasattr(self, n)]
 
     def _cover_actions(self, covered: bool, who: str) -> None:
@@ -753,6 +775,15 @@ class MainWindow(QMainWindow):
         if self.nav.is_open():
             self.menu_panel.close_menu(back_to_pill=False)
         self.about_sheet.open_at(self._veil_rect())
+        self._cover_actions(True, "sheet")
+
+    def show_guide(self, topic: str | None = None) -> None:
+        """Settings ▸ Guide, or the first row of Help: the illustrated guide, on its list of topics (or on one)."""
+        if any(s.isVisible() for s in self._sheets()):
+            return
+        if self.nav.is_open():
+            self.menu_panel.close_menu(back_to_pill=False)
+        self.guide_sheet.open_at(self._veil_rect(), topic)
         self._cover_actions(True, "sheet")
 
     def _welcome_again(self) -> None:
@@ -1034,7 +1065,7 @@ def main() -> None:
     from .. import applog
 
     applog.setup("app")  # a local error log: the packaged app has no console (§84)
-    if os.environ.get("DSH_NO_3D") != "1":
+    if os.environ.get("DSH_NO_3D") != "1" and not edition.lite():  # Lite never loads the viewer (nor QtWebEngine)
         try:  # registers the dsh3d:// scheme the 3D view is served from: Qt wants it before the QApplication
             from .view3d import widget as _view3d  # noqa: F401
         except Exception:  # noqa: BLE001 - no QtWebEngine: the Overview keeps its 2D orbit

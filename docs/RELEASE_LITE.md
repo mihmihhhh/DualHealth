@@ -1,0 +1,101 @@
+# DualHealth Lite
+
+**What it is.** The same app, without the 3D controller: every feature stays (the tests, calibration, History, Known
+issues, light cues, Compatibility on Windows, the 12 languages, background tracking) and the Overview page goes, since it
+was only the stage for the 3D model. It is one codebase and one branch with two build flavours, not a fork: nothing is
+copied. For people who want the features and not the aesthetics, and for a much smaller, lighter app.
+
+## How the edition is decided (one place)
+
+`src/dualsense_health/edition.py`. `lite()` is the one question the app asks.
+
+- A packaged build carries `dualsense_health/edition.txt` (`lite` or `full`), written by the PyInstaller spec
+  (`packaging/bundle_data.py: edition_marker`). A frozen app ignores the environment: a build is what it was built as.
+- From source (development, tests) `DSH_EDITION=lite` selects Lite, e.g. `DSH_EDITION=lite uv run python -m dualsense_health --simulate offset`.
+
+What the Lite edition changes in the app (everything else is shared):
+
+| | Full | Lite |
+|---|---|---|
+| First page | Overview (3D controller, chips, Checkup / Internals only) | **Sticks** (the most used test, calm and useful at once) |
+| Page list | Overview, Sticks, Buttons, Triggers, Haptics, Sound & light, Touch & motion, History, [Compatibility], Help, Settings | Sticks, Buttons, Triggers, Haptics, Sound & light, Touch & motion, **Checkup**, History, [Compatibility], Help, Settings |
+| Ctrl+1 … Ctrl+9 | Overview … Help | Sticks … Help (Ctrl+, Settings, as before) |
+| L1 / R1 | cycles the sections from Overview | cycles the sections from Sticks (Checkup is one of them) |
+| Status chips, Checkup, Internals only | on the Overview | the **Checkup** page (same code, no 3D hero above) |
+| Light bar colour | Overview's menu and Sound & light | Sound & light (the row) |
+| Player lights, mute light | Overview's light-bar menu | Sound & light ▸ **Lights** ▸ Player lights / Mute light (both editions have it there now) |
+| Tilt, camera presets, lighting presets, light handle, credit "i", colour swatches | the 3D view | gone (purely 3D) |
+| Settings ▸ High-detail textures | yes | no row |
+| Intro | titles, then the controller arrives, then the UI blooms | same titles and waves; the UI blooms in straight after them (no 3D page to wait for) |
+| Name | DualHealth | **DualHealth Lite**: window title, a small "LITE" after the wordmark, About ("About DualHealth Lite", an Edition row), welcome, Help answers |
+| Imports | | never `ui/widgets/hero3d.py`, `ui/view3d/widget.py` or QtWebEngine (`ui/lite_hero.py` stands in for the hero) |
+
+## What each build ships
+
+The lists are in `packaging/bundle_data.py` and tested in `tests/test_lite_edition.py`.
+
+- Left out of Lite: QtWebEngine*, QtWebChannel, QtQuick*, QtQml, QtOpenGL*, QtPdf*, QtPositioning (PySide6 modules the app
+  never imports), `ui/view3d/web/`, `ui/assets/model/` (the 3D model), and the two Python modules that need them.
+- Lite keeps: fonts, catalogs, icons, `native/` (libopus, ViGEm client on Windows), the licence texts.
+
+## Building
+
+- **Mac:** `tools/macos/build.sh --lite` → `dist/DualHealth Lite.app`, `dist/DualHealth-Lite-<version>-mac-arm64.dmg`,
+  `dist/DualHealth-Lite-mac.dmg` (the name the README links to), `dist/SHA256-mac-lite.txt`. Bundle id
+  `app.dualhealth.DualHealthLite`. The build runs the app's own `--smoke-test` on the built bundle. Signing and notarising
+  are the same as the full app (`docs/RELEASE_MAC.md`): set `DSH_SIGN_IDENTITY` and notarise the Lite `.dmg` too.
+- **Windows:** `powershell -ExecutionPolicy Bypass -File tools\windows\build.ps1 -Lite` → `dist\DualHealthLite\DualHealthLite.exe`;
+  then `iscc /DAppVersion=<v> /DLite=1 packaging\windows\DualHealth.iss` → `dist\DualHealth-Lite-<v>-setup.exe`.
+  Own exe name, folder (`%LOCALAPPDATA%\Programs\DualHealth Lite`), Start-menu entry, AppId and taskbar group.
+- **CI** (`.github/workflows/ci.yml`): on a version tag the `build` (Windows) and `build-mac` jobs build the full app, then
+  Lite, and attach `DualHealth-Lite-setup.exe` / `DualHealth-Lite-<v>-setup.exe` / `SHA256-lite.txt` and
+  `DualHealth-Lite-mac.dmg` / `DualHealth-Lite-<v>-mac-arm64.dmg` / `SHA256-mac-lite.txt` to the **same** release.
+  The Lite Windows self-test step is `continue-on-error` until it has been seen on a runner.
+
+## Installed together: what is shared and why
+
+Both can be installed and even opened (one at a time) on the same computer.
+
+- **Shared:** the data folder (history, settings, calibrations, logs), the background tracker, the start-at-login entry
+  (`com.dualsensehealth.tracker` LaunchAgent / the `DualSenseHealthTracker` Run value) and the one-window lock. The tracker is
+  the same `--tracker` role of whichever program started it.
+- **Tracking never runs twice:** the tracker's pid file is in the shared data folder and `control.running_pid()` recognises a
+  tracker by its command line (`--tracker`), whichever edition's program it is; a second one steps aside
+  (`tracker.claim_single_instance`) and an app that finds one running does not start another. If both are open at once the
+  second launch brings the first window forward (`single_instance`), because only one window may hold the controller.
+- **The login entry is one:** whichever edition switched tracking on owns it. `autostart.repair()` (run at every launch) leaves
+  an entry that points at the *other* edition's program while that program still exists; it only rewrites a stale one
+  (the program moved, or was uninstalled). So the two never rewrite it back and forth.
+- **Different:** app name, bundle id (`app.dualhealth.DualHealthLite`) / Inno AppId, install folder, Start-menu entry, exe
+  name (Windows `DualHealthLite.exe`), taskbar group (`DualHealth.Lite.App`).
+- **Uninstalling one** stops the (shared) tracker and removes the login entry, so tracking is off until it is switched on in
+  the one that remains (its Settings switch then shows Off, truthfully). The Windows uninstaller says that "Yes, delete my
+  history" removes it for both editions.
+
+## Windows: not built here. What CI and the PC agent must check
+
+1. CI builds `build.ps1 -Lite` and `iscc /DLite=1` without error; the artefact list has `DualHealth-Lite-setup.exe`.
+2. The Lite folder has **no** `Qt6WebEngineCore*`, no `_internal\dualsense_health\ui\assets\model`, no `ui\view3d\web`
+   (CI checks these). Size of the installer and of the installed folder: write them next to the Mac numbers below.
+3. `DualHealthLite.exe --smoke-test` (needs `DSH_DATA_DIR` set to a throwaway folder; the windowed exe prints one JSON line:
+   redirect stdout) prints `"ok": true`, `"edition": "lite"`, `"no_overview": true`, `"no_web_engine": true`.
+4. Install Lite **and** the full app. Start menu shows both; both appear in Settings ▸ Apps; the taskbar shows two groups.
+5. Switch background tracking on in Lite: one `DualHealthLite.exe --tracker` appears; open the full app (it hands over to the
+   open window, or if Lite is closed, starts and sees the tracker, no second one). Task Manager: one tracker only.
+   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` has ONE `DualSenseHealthTracker` value, pointing at the edition that
+   enabled it; opening the other edition does not change it.
+6. Compatibility (the translator) works in Lite: Xbox and PS4 mode, HidHide row, the notice; it is the same code.
+7. Uninstall Lite while the full app stays: the full app still opens and finds its history. The Inno prompt names the sharing.
+8. SmartScreen: the Lite installer is not signed either (same first-run text as the full one).
+
+## Measured on the Mac (macOS 27, Apple silicon, 2026-12-15)
+
+| | Full | Lite |
+|---|---|---|
+| `.app` | 384 MB | 105 MB |
+| `.dmg` | 115 MB | 32 MB |
+| Memory of the running app (simulator, window open, 25 s) | 943 MB in 3 processes (501 MB the Python one; from source) | **221 MB**, one process (from the mounted `.dmg`) |
+
+The Lite figure is not the hoped-for ~110 MB: about 60 MB is Python plus Qt themselves, about 55 MB is the wave background
+(`ambient.py` keeps its ribbon as cached tiles at the window size), the rest is the app's pages, fonts and the sound
+engine. Trimming the tile cache would be the next saving, but it is the part the owner asked to keep.

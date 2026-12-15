@@ -181,7 +181,8 @@ def check_hid() -> tuple[Layer, str | None]:
         return Layer("hid", "bad", tr("Input device: not found"),
                      tr("The system hasn't set it up as an input device."),
                      tr("Unplug it, wait 5 s, plug it in again. On Bluetooth: remove it from the Bluetooth list and "
-                        "pair again (hold Create + PS until the light bar flashes).")), None
+                        "pair again (hold Create (the small button left of the touchpad) and PS until the light bar "
+                        "flashes).")), None
     d = devs[0]
     bus = d.get("bus_type")
     transport = "bluetooth" if bus == 2 else "usb" if bus == 1 else None

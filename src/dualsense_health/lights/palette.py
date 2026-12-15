@@ -104,3 +104,29 @@ def current(hub) -> str:
 
 __all__ = ["CHOICES", "DEFAULT", "KEYS", "OFF", "SETTING", "WHITES", "apply", "current", "key_for", "label_of",
            "profile_for", "reapply", "remember", "rgb_for", "saved"]
+
+
+# ------------------------------------------------------------------------------------ the controller's other lights
+# The five player lights as the PlayStation shows them per player (bit 0 = the leftmost light). One list for every
+# picker (the Overview's light-bar menu, Sound & light ▸ Lights). Shown through tr().
+PLAYER_PATTERNS = ((mark("Off"), 0b00000), (mark("Player 1"), 0b00100), (mark("Player 2"), 0b01010),
+                   (mark("Player 3"), 0b10101), (mark("Player 4"), 0b11011), (mark("All five"), 0b11111))
+MUTE_CHOICES = ((mark("Off"), 0), (mark("On"), 1))
+
+
+def led_state(hub) -> tuple[int | None, int | None]:
+    """(player light mask, mute light) as last sent; None where nothing is known."""
+    out = getattr(hub, "output", None)
+    return (getattr(out, "player_leds", None), getattr(out, "mute_led", None)) if out is not None else (None, None)
+
+
+def set_players(hub, mask: int) -> bool:
+    """Player lights picked: sent to the controller now (not remembered: nothing but the light bar's own pick is
+    written to the controller on connect)."""
+    out = getattr(hub, "output", None)
+    return bool(out is not None and hub.send(out.with_(player_leds=mask & 0x1F)))
+
+
+def set_mute_light(hub, value: int) -> bool:
+    out = getattr(hub, "output", None)
+    return bool(out is not None and hub.send(out.with_(mute_led=1 if value else 0)))

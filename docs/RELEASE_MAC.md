@@ -115,11 +115,8 @@ history). **Moving DualHealth to the Trash does not remove the entry**: an app c
 then fails quietly at login. **Switch background tracking off in Settings first** (that removes the entry), or run
 `DualHealth --uninstall`. The README's Mac section says so.
 
-## DualHealth Lite (later)
+## DualHealth Lite
 
-`packaging/macos/DualHealth.spec` reads `DSH_BUNDLE`: `full` (default) or `lite`. `lite` drops QtWebEngine, QtWebChannel,
-the 3D viewer's web files and the model, and names the bundle *DualHealth Lite* (`app.dualhealth.DualHealthLite`);
-`tools/macos/build.sh` then names the file `DualHealthLite-<version>-mac-<arch>.dmg`. **It has not been built or run.** For it to work the
-app's 3D page must degrade to a no-3D state when `PySide6.QtWebEngine*` is absent (Lite work in the app code), and
-`tests/test_bundle_macos.py::test_the_spec_never_excludes_a_qt_module_the_app_imports` will need a Lite-aware rule once
-the app stops importing WebEngine unconditionally.
+Built: `tools/macos/build.sh --lite` (the same spec with `DSH_BUNDLE=lite`; the same code, no 3D controller, no Overview).
+Everything about it (what it leaves out, the side-by-side install, the shared tracker, sizes, the Windows checklist) is in
+[RELEASE_LITE.md](RELEASE_LITE.md).

@@ -1,11 +1,12 @@
 # PyInstaller spec: DualHealth for macOS, onedir, wrapped in DualHealth.app (PROJECT_NOTES: packaging, item 16).
 # Build with tools/macos/build.sh (it runs: uv run --group packaging pyinstaller <this file>), then makes the .dmg.
 #
-# Flavours (the hook for DualHealth Lite, not built yet):
+# Flavours (one spec, one codebase; tools/macos/build.sh --lite sets DSH_BUNDLE=lite):
 #     DSH_BUNDLE=full  (default)  the app with the 3D controller: QtWebEngine, the web viewer, the 2K model
-#     DSH_BUNDLE=lite             no 3D view: drops QtWebEngine, QtWebChannel, the viewer's web files and the model.
-#                                 The app's own 3D page must then show its "no 3D" state (Lite work, see
-#                                 docs/RELEASE_MAC.md "DualHealth Lite"); the name/identifier below also change.
+#     DSH_BUNDLE=lite             DualHealth Lite: no 3D controller and no Overview. Leaves out QtWebEngine, QtWebChannel, the
+#                                 viewer's web files, the model and the two modules that need them (the lists are in
+#                                 packaging/bundle_data.py, which tests/test_lite_edition.py checks); another name and
+#                                 bundle id so both can be installed. An edition.txt marker tells the app which it is.
 import os
 import re
 import sys
@@ -17,7 +18,13 @@ ROOT = Path(SPECPATH).resolve().parents[1]
 PKG = ROOT / "src" / "dualsense_health"
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "packaging"))
-from bundle_data import WINDOWS_ONLY_SUFFIXES, not_a_demo, package_files  # noqa: E402 - the one list both OSes use
+from bundle_data import (  # noqa: E402 - the one list both OSes and both editions use
+    WINDOWS_ONLY_SUFFIXES,
+    edition_marker,
+    hidden_import_ok,
+    package_files,
+    qt_excludes,
+)
 from collect_licenses import datas as licence_files  # noqa: E402 - every licence text the app must carry (§84)
 
 VERSION = re.search(r'__version__ = "([^"]+)"', (PKG / "__init__.py").read_text(encoding="utf-8")).group(1)
@@ -41,22 +48,15 @@ UNUSED_QT = [
     "QtSpatialAudio", "QtSql", "QtStateMachine", "QtSvgWidgets", "QtTest", "QtTextToSpeech", "QtUiTools",
     "QtWebSockets", "QtWebView", "QtXml", "QtAxContainer",
 ]
-WEB_QT = ["QtWebEngineCore", "QtWebEngineWidgets", "QtWebEngineQuick", "QtWebChannel", "QtQuickWidgets", "QtPdf",
-          "QtPdfWidgets", "QtPositioning", "QtQml", "QtQuick", "QtOpenGL", "QtOpenGLWidgets"]
 EXCLUDES = ["tkinter", "matplotlib", "IPython", "pytest", "pefile", "winreg"] + [f"PySide6.{m}" for m in UNUSED_QT]
-if LITE:
-    EXCLUDES += [f"PySide6.{m}" for m in WEB_QT]
+EXCLUDES += qt_excludes(LITE)  # Lite: the web stack and the modules that import it
 
 NATIVE_SKIP = WINDOWS_ONLY_SUFFIXES  # ViGEmClient.dll, libopus-0.dll: Windows files; the Mac ships libopus.dylib below
-LITE_SKIPPED_DIRS = (("ui", "view3d", "web"), ("ui", "assets", "model"))
 
 
 def data_files():
-    out = package_files(PKG, skip_suffixes=NATIVE_SKIP)
-    if LITE:
-        out = [(src, dest) for src, dest in out
-               if not any(tuple(Path(src).relative_to(PKG).parts[:len(d)]) == d for d in LITE_SKIPPED_DIRS)]
-    return out + licence_files()
+    out = package_files(PKG, skip_suffixes=NATIVE_SKIP, lite=LITE)
+    return out + licence_files() + [edition_marker(ROOT / "build" / "edition-mac", LITE)]
 
 
 def sdl2():
@@ -86,7 +86,7 @@ a = Analysis(
     datas=data_files(),
     # pages, the tracker and the games checker are imported lazily (by role or by page): list them all.
     # The Mac-only parts (App Nap, theme, GameController check) use pyobjc, so unlike Windows it is bundled.
-    hiddenimports=collect_submodules("dualsense_health", filter=not_a_demo)
+    hiddenimports=collect_submodules("dualsense_health", filter=lambda n: hidden_import_ok(n, LITE))
     + ["sdl2", "sdl2dll", "hid", "objc", "Foundation", "AppKit", "GameController", "CoreFoundation"],
     excludes=EXCLUDES,
     noarchive=False,
@@ -140,7 +140,7 @@ exe = EXE(
     upx=False,
     target_arch="arm64",  # the venv's Python is arm64 only (not universal2); build.sh reports the real arch
 )
-coll = COLLECT(exe, a.binaries, a.datas, name="DualHealth", upx=False)
+coll = COLLECT(exe, a.binaries, a.datas, name=APP_NAME.replace(" ", ""), upx=False)  # DualHealth / DualHealthLite
 app = BUNDLE(
     coll,
     name=f"{APP_NAME}.app",

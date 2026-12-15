@@ -36,7 +36,7 @@ from ..protocol.constants import (
 from ..protocol.feature import parse_mac
 from ..storage.history import HistoryStore
 from ..translator import notice
-from . import lease, power, session_end, settings
+from . import lease, power, session_end, settings, turnoff
 from .translate import TrackerTranslator
 
 IDLE_POLL_S = 3.0
@@ -65,6 +65,7 @@ class Tracker:
         self._wake = threading.Event()  # cuts an idle sleep short when asked to stop
         self._finished = threading.Event()  # set once the last minute is saved and the history closed
         self._exit_handover = False
+        self.holdoff = turnoff.Holdoff()  # "Turn off controller" in the app: don't reopen it until PS is pressed again
 
     def stop(self, *_a) -> None:
         self._running = False
@@ -80,35 +81,37 @@ class Tracker:
 
     # ---------------------------------------------------------------------------------------- device
     def _open(self) -> bool:
-        for info in hid.enumerate(SONY_VID):
-            if info["product_id"] in SUPPORTED_PIDS and info.get("usage") in (0, 5):
+        pads = [i for i in hid.enumerate(SONY_VID) if i["product_id"] in SUPPORTED_PIDS and i.get("usage") in (0, 5)]
+        if self.holdoff.blocks(bool(pads)):  # the app just turned the controller off: let the link go down first
+            return False
+        for info in pads:
+            try:
+                share_with_games()  # never hide the controller from games while tracking
+                d = hid.device()
+                d.open_path(info["path"])
+            except OSError:
+                return False
+            self.dev = d
+            self._last_report = time.monotonic()  # the watchdog counts silence from the open
+            self.product_id = info["product_id"]
+            cid = self._identify(d, info)
+            if cid is None:  # never file history under a made-up id: it would split from the owner's record
                 try:
-                    share_with_games()  # never hide the controller from games while tracking
-                    d = hid.device()
-                    d.open_path(info["path"])
-                except OSError:
-                    return False
-                self.dev = d
-                self._last_report = time.monotonic()  # the watchdog counts silence from the open
-                self.product_id = info["product_id"]
-                cid = self._identify(d, info)
-                if cid is None:  # never file history under a made-up id: it would split from the owner's record
-                    try:
-                        d.close()
-                    except (OSError, ValueError):
-                        pass
-                    return False
-                self.cid = cid
-                transport = transport_of(info)  # bus type, else the path: Windows can say "unknown"
-                if transport is Transport.BLUETOOTH:
-                    # Bluetooth: until something reads feature 0x05 the controller sends the short 0x01 report,
-                    # which carries no sticks/motion/battery: with the app closed, nothing would ever be recorded
-                    try:
-                        d.get_feature_report(FEATURE_CALIBRATION, FEATURE_CALIBRATION_SIZE + 4)
-                    except (OSError, ValueError):
-                        pass
-                self.translation.attach(d, transport)  # a pad that is already plugged in follows this controller
-                return True
+                    d.close()
+                except (OSError, ValueError):
+                    pass
+                return False
+            self.cid = cid
+            transport = transport_of(info)  # bus type, else the path: Windows can say "unknown"
+            if transport is Transport.BLUETOOTH:
+                # Bluetooth: until something reads feature 0x05 the controller sends the short 0x01 report,
+                # which carries no sticks/motion/battery: with the app closed, nothing would ever be recorded
+                try:
+                    d.get_feature_report(FEATURE_CALIBRATION, FEATURE_CALIBRATION_SIZE + 4)
+                except (OSError, ValueError):
+                    pass
+            self.translation.attach(d, transport)  # a pad that is already plugged in follows this controller
+            return True
         return False
 
     @staticmethod

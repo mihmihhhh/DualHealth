@@ -31,7 +31,8 @@ def pairing_steps() -> str:
     # one step per line so it reads as steps, not a paragraph (UX audit N-13 / owner readability request)
     return (tr("To pair over Bluetooth:") + "\n\n"
             + tr("1. Turn the controller off: hold PS for 10 seconds.") + "\n"
-            + tr("2. Hold PS and Create together until the lightbar flashes quickly.") + "\n"
+            + tr("2. Hold PS and Create (the small button left of the touchpad) together until the lightbar flashes "
+                 "quickly.") + "\n"
             + tr("3. Open {where} and pick 'DualSense Wireless Controller'.", where=where) + "\n"
             + tr("4. Turn it off once (hold PS 10 seconds), then press PS. Now it remembers this computer.") + "\n\n"
             # §81: a pairing is only stored by a normal power-off; a restart before that sent it back to the Mac

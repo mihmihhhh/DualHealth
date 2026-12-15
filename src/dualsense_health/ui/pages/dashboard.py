@@ -1,5 +1,8 @@
 """Overview: the controller is the only hero. Three quiet chips underneath say whether anything needs attention.
-"Check internals" runs the internal health check (§39) and lists its results in place of the chips."""
+"Check internals" runs the internal health check (§39) and lists its results in place of the chips.
+
+In the Lite edition (edition.py) there is no 3D controller and no Overview: the same page is "Checkup", the chips and
+the two buttons without the hero above them (a stand-in object answers for the hero, ui/lite_hero.py)."""
 
 from __future__ import annotations
 
@@ -9,7 +12,7 @@ from collections import deque
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
-from ... import i18n
+from ... import edition, i18n
 from ...diagnostics import cause as cz
 from ...diagnostics import checkup as cu
 from ...diagnostics.sticks import analyse_rest
@@ -20,8 +23,20 @@ from ..checkup import CheckupRunner
 from ..design import Chip, Pill, StepDots, fade_in
 from ..hub import ControllerHub, ControllerInfo
 from ..internal_check import InternalCheckRunner
-from ..widgets.hero3d import ControllerHero
 from .common import VerdictRow, actions_bar, label
+
+
+def make_hero(hub):
+    """The 3D controller (full edition) or its stand-in (Lite). hero3d is imported only when it is used, so a Lite build
+    never loads it, nor the 3D viewer behind it."""
+    if edition.lite():
+        from ..lite_hero import NoHero
+
+        return NoHero(hub)
+    from ..widgets.hero3d import ControllerHero
+
+    return ControllerHero(hub)
+
 
 FAIL_NOTE_MS = 6000  # a one-off message fades back to the chips (brief rule 4)
 STATUS_H = 84  # the chips and the check's words share this slot under the hero
@@ -71,9 +86,22 @@ class DashboardPage(QWidget):
         lay.setSpacing(12)
         # the live 3D DualSense with its colour swatches; the 2D orbit stands in until it has drawn (or for good if
         # 3D is unavailable)
-        self.hero = ControllerHero(hub)
+        self.hero = make_hero(hub)
         self.orbit = self.hero.orbit
-        lay.addWidget(self.hero, 1)
+        if isinstance(self.hero, QWidget):
+            lay.addWidget(self.hero, 1)
+        else:  # Lite: the chips and the check sit in the middle of a quiet page, with one line saying what it is for
+            lay.addStretch(2)
+            lead = label(tr("A health summary of your controller. Checkup runs everything in one guided minute; "
+                            "Internals only takes about 5 seconds."), "muted")
+            lead.setWordWrap(True)
+            lead.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+            lead.setMaximumWidth(560)
+            lead_row = QHBoxLayout()
+            lead_row.addStretch(1)
+            lead_row.addWidget(lead)
+            lead_row.addStretch(1)
+            lay.addLayout(lead_row)
 
         chips = QHBoxLayout()
         chips.setSpacing(36)
@@ -135,6 +163,8 @@ class DashboardPage(QWidget):
         row.addWidget(self.results)
         row.addStretch(1)
         lay.addLayout(row)
+        if not isinstance(self.hero, QWidget):
+            lay.addStretch(3)
 
         self.check_btn = Pill(tr("Internals only"))
         self.check_btn.setObjectName("secondary")

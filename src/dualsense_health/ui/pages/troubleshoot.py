@@ -10,6 +10,7 @@ from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
+from ... import edition
 from ...i18n import mark, tr
 from ...protocol.constants import Transport
 from ...protocol.input_report import ControllerState
@@ -28,6 +29,7 @@ CHARGE_TEST_S = 15
 RESTART_WAIT_MS = 20000  # after this long without the controller coming back, say what to try
 NEEDS_CONTROLLER = tr("Connect a controller to use this.")
 ROW_H, ROW_GAP, COL_PAD = 64, 10, 18  # a row's height, the gap between rows, the column's top/bottom margin
+GUIDE_H = 46  # the guide's entry above the list: one line, so the list still fits 1280 x 820 without scrolling
 
 
 class Row(QWidget):
@@ -35,11 +37,11 @@ class Row(QWidget):
 
     clicked = Signal()
 
-    def __init__(self, title: str, subtitle: str) -> None:
+    def __init__(self, title: str, subtitle: str = "", height: int = ROW_H) -> None:
         super().__init__()
         self.title, self.subtitle, self.open = title, subtitle, False
         self._hover = 0.0
-        self.setFixedHeight(ROW_H)
+        self.setFixedHeight(height)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)  # every problem can be opened from the keyboard
         self.setAccessibleName(title)
@@ -83,10 +85,13 @@ class Row(QWidget):
         focus_ring(p, r, 16, self)
         p.setPen(QColor(theme.TEXT))
         p.setFont(theme.ui_font(14, QFont.Weight.Medium))
-        p.drawText(QRectF(22, r.top() + 9, r.width() - 80, 22), Qt.AlignmentFlag.AlignVCenter, self.title)
-        p.setPen(QColor(theme.MUTED))
-        p.setFont(theme.ui_font(12))
-        p.drawText(QRectF(22, r.top() + 29, r.width() - 80, 18), Qt.AlignmentFlag.AlignVCenter, self.subtitle)
+        if not self.subtitle:  # a one-line entry: the title in the middle
+            p.drawText(QRectF(22, r.top(), r.width() - 80, r.height()), Qt.AlignmentFlag.AlignVCenter, self.title)
+        else:
+            p.drawText(QRectF(22, r.top() + 9, r.width() - 80, 22), Qt.AlignmentFlag.AlignVCenter, self.title)
+            p.setPen(QColor(theme.MUTED))
+            p.setFont(theme.ui_font(12))
+            p.drawText(QRectF(22, r.top() + 29, r.width() - 80, 18), Qt.AlignmentFlag.AlignVCenter, self.subtitle)
         # chevron
         p.setPen(QPen(QColor(theme.MUTED), 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         cx, cy = r.right() - 26, r.center().y()
@@ -132,6 +137,11 @@ class TroubleshootPage(QWidget):
         centre.addWidget(col_w)
         centre.addStretch(1)
         self._rows: list[tuple[Row, QWidget]] = []
+        # the illustrated guide opens its own sheet (it is not one of the rows that fold open): the first entry
+        self.guide_row = Row(tr("How to use {app}", app=edition.app_name()), height=GUIDE_H)
+        self.guide_row.setToolTip(tr("An illustrated guide, one topic at a time"))
+        self.guide_row.clicked.connect(lambda: self.window().show_guide())
+        col.addWidget(self.guide_row)
 
         def section(title: str, subtitle: str) -> QVBoxLayout:
             row = Row(title, subtitle)
@@ -285,7 +295,7 @@ class TroubleshootPage(QWidget):
 
     def _fit_pad(self) -> None:
         """Half of what the closed list leaves free; none when it doesn't fit (then the page scrolls)."""
-        closed = ROW_H * len(self._rows) + ROW_GAP * (len(self._rows) - 1) + 2 * COL_PAD
+        closed = ROW_H * len(self._rows) + GUIDE_H + ROW_GAP * len(self._rows) + 2 * COL_PAD  # + the guide's entry
         pad = max(0, (self.scroll.viewport().height() - closed) // 2)
         if self.pad.height() != pad:
             self.pad.setFixedHeight(pad)

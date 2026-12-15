@@ -71,6 +71,34 @@ def in_transient_location() -> bool:
     return any(part in here for part in TRANSIENT_PARTS)
 
 
+def program_edition(path: str | Path) -> str:
+    """"lite" or "full": which edition's program a path belongs to. Each is installed under its own name (macOS
+    "DualHealth Lite.app" / "DualHealth.app", Windows a "DualHealth Lite" / "DualHealth" folder): the name says it."""
+    return "lite" if "dualhealth lite" in str(path).lower().replace("_", " ").replace("-", " ") else "full"
+
+
+def entry_program(entry) -> str | None:
+    """The program a login entry starts: the first argument (macOS list) or the first word of the command line
+    (Windows, quoted when it has spaces). None when it can't be told."""
+    if isinstance(entry, (list, tuple)):
+        return str(entry[0]) if entry else None
+    if isinstance(entry, str) and entry.strip():
+        text = entry.strip()
+        if text[0] == '"':
+            end = text.find('"', 1)
+            return text[1:end] if end > 0 else None
+        return text.split(" --")[0].strip()
+    return None
+
+
+def entry_belongs_to_other_edition(entry, edition_name: str) -> bool:
+    """A login entry that still points at the OTHER edition's program, which is still there: it starts the same
+    tracker (one shared entry, one shared data folder), so the edition that is open now must leave it alone instead
+    of the two rewriting it back and forth every time either opens."""
+    program = entry_program(entry)
+    return bool(program and program_edition(program) != edition_name and Path(program).exists())
+
+
 def is_tracker_cmdline(cmdline: list[str]) -> bool:
     """Is this process a background tracker, started either way?"""
     return MODULES[TRACKER] in cmdline or TRACKER in cmdline[1:]

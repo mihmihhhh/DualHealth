@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from .. import i18n  # noqa: E402
 from ..ui import theme  # noqa: E402
-from ..ui.main_window import PAGES, MainWindow  # noqa: E402
+from ..ui.main_window import DASHBOARD, PAGES, MainWindow  # noqa: E402
 
 
 class AppDriver:
@@ -65,7 +65,7 @@ class AppDriver:
         self.pump(0.3)
 
     def page(self, name: str):
-        aliases = {"Dashboard": "Overview", "Troubleshoot": "Help"}
+        aliases = {"Dashboard": DASHBOARD, "Troubleshoot": "Help"}  # DASHBOARD: Overview, or Lite's Checkup
         idx = PAGES.index(aliases.get(name, name))
         self.window.nav.select(idx)
         self.pump(0.2)

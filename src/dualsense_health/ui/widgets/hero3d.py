@@ -37,9 +37,7 @@ from .glyphs import OrbitView
 from .lightbar_row import LightBarRow
 from .lightbar_row import bus as lightbar_bus
 
-# the five player lights as the PlayStation shows them per player (bit 0 = the leftmost light)
-PLAYER_PATTERNS = ((mark("Off"), 0b00000), (mark("Player 1"), 0b00100), (mark("Player 2"), 0b01010),
-                   (mark("Player 3"), 0b10101), (mark("Player 4"), 0b11011), (mark("All five"), 0b11111))
+PLAYER_PATTERNS = palette.PLAYER_PATTERNS  # one list for every light picker (lights/palette.py)
 
 COLOURWAY_DIR = Path(__file__).resolve().parents[1] / "view3d" / "web" / "colourways"
 DEFAULT_COLOURWAY = "white"
@@ -844,7 +842,7 @@ class ControllerHero(QWidget):
         settings.save("light_hint_seen", True)
         key = "Option" if sys.platform == "darwin" else "Alt"
         self._hint.show(tr("Tap the sun to change the light.\nOr hold {key} and drag.", key=key),
-                        self.window(), self._light_anchor(), HINT_SECONDS)
+                        self.window(), self._light_anchor(), HINT_SECONDS, owner=c)
 
     def _place_controls(self) -> None:
         c, stage = self.controls, self._stage()
@@ -1146,7 +1144,7 @@ class ControllerHero(QWidget):
             self.controls.set_editing(on)
             if on and self.controls.isVisible():
                 self._hint.show(tr("Drag on the controller to move the light.\nPress Esc when you are done."),
-                                self.window(), self._light_anchor())
+                                self.window(), self._light_anchor(), owner=self.controls)
             else:
                 self._hint.hide()
 
