@@ -3,7 +3,11 @@
 - writes are atomic and durable (temp file + fsync + os.replace), so a crash, a full disk or a power cut never leaves
   half a file; every write also refreshes `<name>.bak`, the last good copy that a damaged file falls back to;
 - a file that isn't a JSON object (torn by another tool, edited by hand) is moved aside as `<name>.corrupt-<time>`
-  instead of being silently overwritten by the next save, so nothing is lost and the app still starts.
+  instead of being silently overwritten by the next save, so nothing is lost and the app still starts;
+- Windows: a file another process has open can't be replaced, and one being replaced can't be opened, for a moment
+  (PermissionError: "Access is denied" / a sharing violation). The app and the background tracker share settings.json
+  (the tracker reads it every second since §99), so both sides wait briefly and try again (§103). Measured before the
+  fix: 1,748 of 2,466 saves failed against a reader in a loop.
 """
 
 from __future__ import annotations
@@ -13,11 +17,27 @@ import os
 import time
 from pathlib import Path
 
+BUSY_TRIES = 40  # Windows only: up to about a second in all, for a file another process holds for a moment
+BUSY_WAIT_S = 0.025
+
+
+def _busy_retry(action):
+    """Run `action`; on Windows, a PermissionError (the file is held by another process for a moment) is retried. A
+    real permission problem (read-only folder) still raises, after about a second. Elsewhere it raises at once."""
+    tries = BUSY_TRIES if os.name == "nt" else 1
+    for attempt in range(tries):
+        try:
+            return action()
+        except PermissionError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(BUSY_WAIT_S)
+
 
 def _parse(path: Path) -> dict | None:
     """The file's object; None when there is no file; _UNUSABLE when there is one but it isn't a JSON object."""
     try:
-        raw = path.read_bytes()
+        raw = _busy_retry(path.read_bytes)  # busy (being replaced): wait, never mistake it for a missing file
     except OSError:
         return None
     try:
@@ -81,7 +101,7 @@ def _write_atomic(path: Path, text: str) -> None:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())  # on disk before the rename, so a power cut can't leave an empty file behind
-        os.replace(tmp, path)
+        _busy_retry(lambda: os.replace(tmp, path))  # the reader lets go within milliseconds
     except OSError:
         try:
             tmp.unlink()
