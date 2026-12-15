@@ -23,3 +23,17 @@ windows-phase before your next round.
    checked on Windows (the full suite, and Lite built if the packaging changed), and fixed there if Windows needs it.
    - `mac-power-tips` ("Turn off controller", including the Windows IOCTL_BTH_DISCONNECT_DEVICE path) is checked
      once you merge it. A real test of it needs the owner awake: it disconnects their controller.
+7. **Yours (layout): some translated text is cut off with Windows fonts.**
+   - `tests/test_i18n_fit.py` fails on Windows in 14 cases. This isn't from last night's work: the older windows-phase
+     code (2329ded) fails the same way. Windows draws text in Segoe UI and the script fonts, which are a little wider
+     and taller than the Mac's, so text that just fits on the Mac doesn't fit here.
+   - **The welcome sheet at 900 × 600** (the smallest window), in de, es, fr, pt, pl and ru: the lead and the
+     "temporary until Keep" promise are cut off by one line (for example, pt needs 84 px and gets 69 px). The four
+     promises plus the lead are taller than the window, even with the snug gaps. A scroll area, or a smaller lead on
+     short windows, would fix it on every system.
+   - **Settings at 1280 × 820 in Arabic** scrolls by 23 px (`test_settings_never_scrolls_at_1280_by_820`). "Show
+     data folder" needs 186 px and gets 165, and "your controller" wraps to two lines in a 215 px column.
+   - **Bengali** (both sizes): Help's question rows, Compatibility's "Check this computer" and "Check games…" pills,
+     and History's "Export report…" pill and range chips are drawn wider than their room. Arabic's "Check this
+     computer" is 2 px over.
+   - All the history-header and traps failures in the 6-group run were the PC being busy. They pass on their own.
