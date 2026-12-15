@@ -1157,14 +1157,16 @@ def restart_with_scale(factor: float) -> None:
 
 
 def prepare_3d_surface(window: QWidget) -> QWidget | None:
-    """Windows: the window starts out ready for the 3D view's kind of drawing, so it is not torn down and built again
-    the moment the view arrives (owner, 2026-12-15: skipping the intro "closes the window and reopens it in the same
-    place"; without a skip the same rebuild happened under the titles). Qt rebuilds a shown window the first time a
-    child needs GPU composition; a hidden 1x1 QQuickWidget made before the first show gives it that from the start.
+    """Windows and macOS: the window starts out ready for the 3D view's kind of drawing, so it is not torn down and
+    built again the moment the view arrives (owner, 2026-12-15: skipping the intro "closes the window and reopens it in
+    the same place"; without a skip the same rebuild happened under the titles). Qt rebuilds a shown window the first
+    time a child needs GPU composition; a hidden 1x1 QQuickWidget made before the first show gives it that from the
+    start. The Mac rebuilds the same way (measured 2026-12-15: the window's id changes 0.04 s after a click on the
+    intro, or at ~4 s without one; with the anchor it stays the same and the 3D view loads as before).
     Only where the 3D view will be made: not Lite, not DSH_NO_3D, not without Qt Quick. None when nothing was done."""
     import os
 
-    if sys.platform != "win32" or os.environ.get("DSH_NO_3D") == "1" or edition.lite():
+    if sys.platform not in ("win32", "darwin") or os.environ.get("DSH_NO_3D") == "1" or edition.lite():
         return None
     try:  # Lite leaves this module (and QtQuickWidgets) out: never reached there; no QtWebEngine: no 3D view either
         from .view3d.widget import gpu_surface_anchor

@@ -24,9 +24,10 @@ def window():
     w.deleteLater()
 
 
-def test_on_windows_the_full_app_gets_a_hidden_one_pixel_anchor(window, monkeypatch):
+@pytest.mark.parametrize("platform", ["win32", "darwin"])
+def test_the_full_app_gets_a_hidden_one_pixel_anchor(window, monkeypatch, platform):
     pytest.importorskip("PySide6.QtQuickWidgets")
-    monkeypatch.setattr(main_window.sys, "platform", "win32")
+    monkeypatch.setattr(main_window.sys, "platform", platform)
     monkeypatch.delenv("DSH_NO_3D", raising=False)
     monkeypatch.setattr(edition, "lite", lambda: False)
     anchor = main_window.prepare_3d_surface(window)
@@ -34,9 +35,9 @@ def test_on_windows_the_full_app_gets_a_hidden_one_pixel_anchor(window, monkeypa
     assert anchor.isHidden() and anchor.width() == 1 and anchor.height() == 1  # never seen, never takes a click
 
 
-@pytest.mark.parametrize("why", ["lite", "no-3d", "mac"])
+@pytest.mark.parametrize("why", ["lite", "no-3d", "linux"])
 def test_nothing_is_added_where_there_is_no_3d_view_or_no_rebuild(window, monkeypatch, why):
-    monkeypatch.setattr(main_window.sys, "platform", "darwin" if why == "mac" else "win32")
+    monkeypatch.setattr(main_window.sys, "platform", "linux" if why == "linux" else "win32")
     monkeypatch.setattr(edition, "lite", lambda: why == "lite")  # Lite never loads Qt Quick or the web engine
     if why == "no-3d":
         monkeypatch.setenv("DSH_NO_3D", "1")
