@@ -118,7 +118,7 @@ def test_every_open_goes_through_share_with_games(monkeypatch):
     t = tracker.Tracker.__new__(tracker.Tracker)
     t.dev = None
     t.holdoff = tracker.turnoff.Holdoff()  # __init__ is skipped; _open asks it first (Turn off controller)
-    t.translation = types.SimpleNamespace(attach=lambda _d, _transport: None)  # and then hands the pad to the translator
+    t.translation = types.SimpleNamespace(attach=lambda _d, _transport: None)  # then the translator gets the pad
     t._open()
     assert calls == ["app", "tracker"]
 
