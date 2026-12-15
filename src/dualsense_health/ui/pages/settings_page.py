@@ -102,11 +102,12 @@ class _ElidedTitle(QLabel):
         super().__init__(text)
         self._full = text
         self.setAccessibleName(text)
-        self.setMinimumWidth(96)
-        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        # Ignored: the pills beside it take their own width first and the title gets what is left, so it is the title
+        # that gives way in a narrow row, not a button squeezed below its hint
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(96, super().sizeHint().height())
+        return QSize(0, super().sizeHint().height())
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
@@ -643,23 +644,25 @@ class SettingsPage(QWidget):
         # both pills sit on the title's line, and the registration line and the note use the row's whole width under it:
         # the note says where Create is, which is long, and Settings must not scroll at 1280 x 820. The note is about
         # switching devices; the button's answer takes its place for a while and then the note comes back.
-        # The title line must cost no height in any language: the pills are 32 px (not 40), the title is one line that
+        # The title line must cost no height in any language: the title is one line that
         # keeps its width (it never wraps into a taller line) and the pills are the ones that give way: they shrink
         # and their label steps down or is cut (Pill._fitted), so neither can overlap the other.
         for pill in (self.turn_off_btn, self.edit_controller):
-            pill.set_pill_height(32, min_width=72)
+            pill.set_pill_height(40, min_width=72, pad=40)
         old = row.text.itemAt(0).widget()
         title = _ElidedTitle(old.text())  # one line that gives way (an ellipsis) instead of overlapping the pills
         title.setStyleSheet(old.styleSheet())
         title.setFont(old.font())
         title.setAlignment(old.alignment())
         row.text.replaceWidget(old, title)
+        old.hide()  # replaceWidget leaves the old one visible in its parent
         old.deleteLater()
+        row.top.setSpacing(8)
         row.top.addWidget(self.turn_off_btn, 0, Qt.AlignmentFlag.AlignVCenter)  # (not add_pill: the sub under the
         row.top.addWidget(self.edit_controller, 0, Qt.AlignmentFlag.AlignVCenter)  # line uses the row's full width)
         row.text.removeWidget(row.sub)
         row.outer.setSpacing(0)
-        row.outer.setContentsMargins(0, 0, 0, 0)  # the pills are 32 px tall: they are the row's own air
+        row.outer.setContentsMargins(0, 0, 0, 0)  # the pills are 40 px tall: they are the row's own air
         row.outer.addWidget(row.sub)
         self.switch_note = _sub("", min_h=20)
         self.switch_note.set_html(_html(tr(SWITCH_NOTE)))

@@ -396,6 +396,7 @@ class Pill(QPushButton):
         self._hover = 0.0
         self._press = 0.0
         self._height = 40
+        self._pad = 48
         self._min_width = 0
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFont(theme.ui_font(13, QFont.Weight.Medium))
@@ -454,12 +455,14 @@ class Pill(QPushButton):
         self.ensurePolished()
         adv = self.fontMetrics().horizontalAdvance(self.text())
         adv = round(adv * script_width(self.text()))  # Arabic, Bengali...: Windows draws them wider than it measures
-        return QSize(max(adv, 0) + 48, self._height)  # 40 px: a comfortable target
+        return QSize(max(adv, 0) + self._pad, self._height)  # 40 px: a comfortable target
 
-    def set_pill_height(self, h: int, min_width: int = 0) -> None:
-        """A shorter pill for a line that must not grow (Settings' "Your controller" row). min_width: it may shrink to
-        this when its row is short of room (the label then steps down or is cut), instead of pushing its neighbour."""
+    def set_pill_height(self, h: int, min_width: int = 0, pad: int = 48) -> None:
+        """A pill for a line that is short of room (Settings' "Your controller" row). min_width: it may shrink to
+        this when its row is short of room (the label then steps down or is cut), instead of pushing its neighbour;
+        pad: the room left and right of the label."""
         self._height = h
+        self._pad = pad
         self._min_width = min_width
         self.setFixedHeight(h)
         self.updateGeometry()
