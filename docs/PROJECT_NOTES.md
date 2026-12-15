@@ -4867,3 +4867,14 @@ one group hung for over an hour. What they were:
   - `test_i18n_fit` (14): translated text is cut off with Windows fonts (the welcome sheet at 900 × 600, Arabic
     Settings, Bengali pills and Help rows). The older code fails the same way, so it isn't new. The detail for
     the Mac agent is in item 7 of `docs/notes-incoming/owner_ui_notes_2026-12-15_windows.md`.
+- **After the Mac's 05:09 push** (guide, Turn off controller, pop-ups; merged, 6 groups):
+  - `test_i18n_catalogs` passes now.
+  - **One crash that only happens in a long run:** `test_translator_background_ui::test_keep_running_that_times_out…`
+    crashes with an access violation inside `QApplication.processEvents()` (called from
+    `TranslatorController._pump_events`). It happens only after `test_audio_lights`, `test_recorder`,
+    `test_turn_off`, `test_guide`, `test_issues`, `test_explore_flows_sticks` and `test_game_translator_advice` have run
+    in the same process, every time. With the file on its own, or with any one of those files before it, it passes.
+    It's probably a Qt object an earlier test left behind getting an event. It isn't proven to be test-only: the real
+    app runs this loop while the close question is open.
+  - **One flaky test:** `test_turn_off::test_hub_a_failed_turn_off…` once saw no answer within its 2 s, after the audio
+    and recorder tests. It passes alone and in pairs.
