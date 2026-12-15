@@ -23,13 +23,23 @@ def by_system(mac: str, windows: str) -> str:
 
 
 QA = (
+    (tr("What is DualHealth?"),
+     tr("An all-in-one app for your PS5 DualSense.\n\n"
+        "Health check: it tests every part, from the sticks and triggers to the speaker and touchpad, and keeps a "
+        "history of how the controller is doing over time.\n\n"
+        "Calibration: it fixes stick drift and range. Every change is temporary until you press Keep.")
+     + "\n\n"
+     + by_system(tr("Compatibility is Windows only. Mac games already understand the DualSense, so the Mac doesn't "
+                    "need it."),
+                 tr("Compatibility: it lets games that don't know the DualSense see it as an Xbox or PS4 "
+                    "controller."))),
     (tr("What is the Overview showing?"),
      tr("A 3D model of your controller that shows what yours does: buttons, sticks, triggers and lights. Drag to "
         "turn it and scroll to zoom. The buttons at the bottom right change the view, the lighting and the light "
         "bar, and Tilt lets the model lean with your real controller.\n\n"
         "Underneath you see three things: whether the sticks rest at the centre, whether a calibration is saved, and "
         "how well the connection is doing.\n\n"
-        "Checkup runs the full one-minute test. Internals only is the quick 4-second health check.")),
+        "Checkup runs the full one-minute test. Internals only is the quick 5-second health check.")),
     (tr("What does the Checkup grade mean?"),
      tr("A means healthy. F means several things need attention.\n\n"
         "One broken part caps the grade at C, so a bad part can never hide behind lots of good ones.\n\n"
@@ -73,7 +83,7 @@ QA = (
      + "\n\n"
      + by_system(tr("HD haptics work over USB and Bluetooth. Over Bluetooth on a Mac they are a little less smooth."),
                  tr("HD haptics work over USB and Bluetooth. On a Mac, Bluetooth makes them a little less smooth; on "
-                    "Windows they come through in full (measured on the owner's PC)."))),
+                    "Windows they come through in full (measured on a Windows PC)."))),
     (tr("USB or Bluetooth, Mac or Windows: what works where?"), None),  # the live comparison table
     (tr("Turning it off, using it with another device, and a full reset"),
      tr("To turn it off, hold PS for 10 seconds. Over Bluetooth you can also use Settings ▸ Your controller ▸ Turn off "
@@ -94,7 +104,8 @@ QA = (
         "If a test looks wrong while one of them runs (Steam Input can take over rumble, triggers or the light), close "
         "it and test again.")),
     (tr("Compatibility: playing as Xbox or PS4"),
-     by_system(tr("Windows only. Mac games already understand the DualSense, so there is nothing to switch on here."),
+     by_system(tr("Compatibility is Windows only. There it lets games that don't know the DualSense see an Xbox or PS4 "
+                 "controller. Mac games already understand the DualSense, so there is nothing to switch on here."),
                tr("Some games don't understand the DualSense. The translator, on the Compatibility page, makes "
                   "them see it as an Xbox controller or, if you pick PS4, as a PS4 controller. It is off until you "
                   "switch it on, and then keeps working after you close the window, until you turn it off there. If "
@@ -111,7 +122,7 @@ QA = (
                   "install yourself from their makers' pages. DualHealth installs nothing: it only shows what is "
                   "already on this PC and where to get the rest.\n\n"
                   "In Xbox mode, PS is the Xbox Guide button: Windows may open the Game Bar."))),
-    (tr("What does the History and the health notes do?"),
+    (tr("What do the History and the health notes do?"),
      tr("While DualHealth is open, or with background tracking on, it quietly records drift, stuck or phantom "
         "buttons, knocks and battery health.\n\n"
         "A single line appears at the top only when something gets worse.")),
@@ -139,7 +150,7 @@ QA = (
         "Over Bluetooth the controller can play sound sent in its own format. On a Mac it came through clearly "
         "(tested once) after a fault in the app's sound encoder was fixed.")
      + "\n\n"
-     + by_system(tr("The app's speaker, headphone and microphone tests still use the cable. Windows is tested next."),
+     + by_system(tr("The app's speaker, headphone and microphone tests still use the cable."),
                  tr("The app's speaker, headphone and microphone tests still use the cable. On Windows the Bluetooth "
                     "speaker came through clearly too (tested once)."))),
     (tr("The sounds are too loud or too quiet."),
@@ -157,7 +168,7 @@ def lite_qa(qa: tuple) -> tuple:
             question = tr("What does the Checkup page show?")
             answer = tr("Three things at a glance: whether the sticks rest at the centre, whether a calibration is "
                         "saved, and how well the connection is doing.\n\n"
-                        "Checkup runs the full one-minute test. Internals only is the quick 4-second health check.\n\n"
+                        "Checkup runs the full one-minute test. Internals only is the quick 5-second health check.\n\n"
                         "The light bar, player lights and mute light are under Lights on the Sound & light page.")
         elif question == tr("Are there keyboard shortcuts?"):
             answer = tr("Yes.\n\n"

@@ -34,7 +34,7 @@ QUIET_DAYS = 14  # not seen for this long while still open: the screen can say "
 SOURCES = {  # the words are translated where shown (tr(SOURCES[source]))
     "tracking": mark("during play"),
     "checkup": mark("Checkup"),
-    "internal": mark("Check internals"),
+    "internal": mark("Internals only"),
     "buttons_test": mark("the bounce test"),
     "sticks_test": mark("the stick check"),
     "calibration": mark("a calibration"),

@@ -3,7 +3,9 @@ only; how they look is the Mac UI session's (an opaque sheet like ui/register.py
 controller registration).
 
 Every sentence here must stay TRUE. Checked 2026-12-14 against the code:
-- no network code anywhere in src/ (the only links open the browser on a click: the 3D model's credits);
+- no network code in src/ except the optional High-detail textures download (ui/view3d/hdmodel.py: one file from
+  GitHub, once, only after the person switches it on); the only links open the browser on a click: the 3D model's
+  credits;
 - data lives in the data folder (storage/paths.py) and the logs in its logs/ folder;
 - the controller is changed permanently only by "Keep permanently", asked first, over the USB cable;
 - tracking at login only through the Settings switch (off by default); the tracker opens the controller shared and
@@ -40,10 +42,13 @@ class Point:
 
 
 WELCOME_TITLE = tr("Welcome to DualHealth Lite") if edition.lite() else tr("Welcome to DualHealth")
-WELCOME_LEAD = tr("A health check for your DualSense: it tests, calibrates and keeps a record of how it's doing.")
+WELCOME_LEAD = tr("All-in-one for your DualSense: a health check that tests every part and keeps a history, and a "
+                  "calibrator for stick drift and range.")
 if sys.platform == "win32":
-    WELCOME_LEAD = tr("A health check for your DualSense: it tests, calibrates and keeps a record of how it's doing."
-                      " It can also let games that don't know the DualSense use it, as an Xbox or PS4 controller.")
+    WELCOME_LEAD = tr("All-in-one for your DualSense: a health check that tests every part and keeps a history, a "
+                      "calibrator for stick drift and range, and Compatibility for games that don't know the "
+                      "DualSense.")
+ABOUT_LEAD = WELCOME_LEAD  # About says the same thing, in the same words
 WELCOME_POINTS = (
     Point(tr("Stays on this computer"),
           tr("Your history, calibrations and settings are saved here only. Nothing is sent anywhere: no account, no "

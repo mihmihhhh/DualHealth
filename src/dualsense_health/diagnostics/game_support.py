@@ -304,12 +304,12 @@ def _verdict(rep: Report) -> None:
                else tr("Unity's Input System") if "unity_input" in f else "Rewired")
         rep.detail = tr("It reads controllers through {via}, which knows the DualSense: buttons and PlayStation "
                         "prompts (if the game has them). Adaptive triggers only if the game added them.", via=via)
-        rep.tip = tr("If it isn't picked up, run 'Does this computer see it?' in DualHealth first.")
+        rep.tip = tr("If it isn't picked up, run 'Check this computer' in DualHealth first.")
     elif "gameinput" in f:
         rep.verdict, rep.title = "native", tr("Works with a DualSense as-is")
         rep.detail = tr("It uses Microsoft GameInput, which knows the DualSense (buttons; haptics and motion when "
                         "the game uses them). Needs Windows 10 or later.")
-        rep.tip = tr("If it isn't picked up, update Windows, then run 'Does this computer see it?' in DualHealth.")
+        rep.tip = tr("If it isn't picked up, update Windows, then run 'Check this computer' in DualHealth.")
     elif "steam_input" in f:
         rep.verdict, rep.title = "steam", tr("Works through Steam")
         rep.detail = tr("It uses Steam Input, which translates any controller, the DualSense included.")

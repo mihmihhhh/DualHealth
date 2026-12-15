@@ -62,9 +62,9 @@ def test_promise_nothing_is_sent_anywhere():
 
 
 # The single exception (owner's decision, 2026-12-14): the optional "High-detail textures" row downloads the 4K model
-# from GitHub ONCE, only after the person switches it on (ui/view3d/hdmodel.py; tests/test_hd_textures.py). The words
-# "Nothing is sent anywhere" in the welcome, PRIVACY.md and README no longer cover this download: the owner decides how
-# they change.
+# from GitHub ONCE, only after the person switches it on (ui/view3d/hdmodel.py; tests/test_hd_textures.py).
+# README and PRIVACY.md now name this download; the welcome's "Nothing is sent anywhere" stays true (the request carries
+# nothing about the person or the controller).
 USER_INITIATED_DOWNLOADS = {"ui/view3d/hdmodel.py"}
 
 

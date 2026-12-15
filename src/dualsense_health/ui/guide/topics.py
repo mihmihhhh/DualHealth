@@ -52,7 +52,7 @@ def topics(lite: bool | None = None, platform: str | None = None) -> list[Topic]
         "checkup", tr("Your first Checkup"), tr("One minute, then a grade"),
         tr("The easiest start: a guided check that ends with a grade and what to do next."),
         ((1, tr("Press Checkup and follow the steps.")),
-         (2, tr("Short on time? Internals only takes 4 seconds and needs nothing from you."))),
+         (2, tr("Short on time? Internals only takes 5 seconds and needs nothing from you."))),
         ("checkup",)))
     out.append(Topic(
         "sticks", tr("Sticks"), tr("Drift, and fixing it"),
@@ -73,7 +73,7 @@ def topics(lite: bool | None = None, platform: str | None = None) -> list[Topic]
     out.append(Topic(
         "triggers", tr("Triggers"), tr("The adaptive triggers"),
         tr("L2 and R2 have small motors that push back against your finger."),
-        ((1, tr("Pick an Effect, then press a trigger to feel it.")),
+        ((1, tr("Pick an effect, then press a trigger to feel it.")),
          (2, tr("Check range: press both triggers all the way, three times.")),
          (3, tr("Check motors runs by itself. Keep your hands off."))),
         ("triggers",)))

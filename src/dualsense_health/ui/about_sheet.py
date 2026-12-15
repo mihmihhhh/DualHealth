@@ -57,6 +57,8 @@ class AboutSheet(QWidget):
         col.setSpacing(10)
         self.title = label(tr("About {app}", app=about.APP_NAME), "instruction", Qt.AlignmentFlag.AlignLeft)
         col.addWidget(self.title)
+        self.lead = label(about.ABOUT_LEAD, "muted", Qt.AlignmentFlag.AlignLeft)
+        col.addWidget(self.lead)
         col.addSpacing(14)
 
         self.grid = QGridLayout()

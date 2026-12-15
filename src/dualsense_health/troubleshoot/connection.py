@@ -31,7 +31,7 @@ def pairing_steps() -> str:
     # one step per line so it reads as steps, not a paragraph (UX audit N-13 / owner readability request)
     return (tr("To pair over Bluetooth:") + "\n\n"
             + tr("1. Turn the controller off: hold PS for 10 seconds.") + "\n"
-            + tr("2. Hold PS and Create (the small button left of the touchpad) together until the lightbar flashes "
+            + tr("2. Hold PS and Create (the small button left of the touchpad) together until the light bar flashes "
                  "quickly.") + "\n"
             + tr("3. Open {where} and pick 'DualSense Wireless Controller'.", where=where) + "\n"
             + tr("4. Turn it off once (hold PS 10 seconds), then press PS. Now it remembers this computer.") + "\n\n"
@@ -75,8 +75,8 @@ def diagnose(live: LiveInfo | None = None, sample_seconds: float = 1.0) -> list[
         if other:
             family, name = other[0]
             detail = (tr("A {name} ({family} controller) is connected.", name=name, family=family) + "\n\n"
-                      + tr("DualHealth works with the DualSense and DualSense Edge for now. PS4 and PS3 controllers "
-                           "are planned. Connect a DualSense to use the app."))
+                      + tr("DualHealth works with the DualSense. The DualSense Edge is recognised but not tested, and "
+                           "PS4 and PS3 controllers aren't supported yet. Connect a DualSense to use the app."))
         elif sony:
             detail = (tr("A Sony device is connected, but it isn't a DualSense this app supports.") + "\n\n"
                       + detail)

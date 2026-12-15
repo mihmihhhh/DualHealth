@@ -64,7 +64,7 @@ ADVICE: dict[str, Advice] = {
     "lights": Advice(PHYSICAL, mark("Needs a physical repair, but it does not affect play.")),
     "touch": Advice(TEST, mark("Test first: run the touch check again, with a clean, dry finger.")),
     "motion": Advice(TEST, mark("Test first: run the motion check again with the controller flat on a table.")),
-    "internal": Advice(TEST, mark("Test first: run Check internals again. It says what to do.")),
+    "internal": Advice(TEST, mark("Test first: run Internals only again. It says what to do.")),
     "checkup": Advice(TEST, mark("Test first: run Checkup again. It says what to do.")),
     "other": Advice(TEST, mark("Test first: run the matching check again to see where it stands.")),
 }

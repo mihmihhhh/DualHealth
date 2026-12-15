@@ -68,7 +68,7 @@ class OfflineVeil(QWidget):
         pad = self._other_pad()
         if pad:
             head = tr("{pad} found", pad=pad)
-            line = tr("DualHealth works with the DualSense and DualSense Edge for now. PS4 and PS3 are planned.")
+            line = tr("DualHealth works with the DualSense. The Edge is untested; PS4 and PS3 aren't supported yet.")
         else:
             head = tr("No controller found")
             line = tr("Plug in the USB cable, or press the PS button to connect over Bluetooth.")

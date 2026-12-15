@@ -663,7 +663,7 @@ def _impact_findings(s: Summary, events: list[dict], days: dict, now: float) -> 
     if worse:
         also = (tr("Also: {items}.", items="; ".join(w[1] for w in worse[1:])) + " ") if len(worse) > 1 else ""
         return [Finding("impact", "bad", worse[0][2],
-                        also + tr("Run Check internals and the stick tests to see what changed."),
+                        also + tr("Run Internals only and the stick tests to see what changed."),
                         {"after": True, "which": worse[0][0], "drops": drops})]
     detail = (tr("The motion sensor pinned at its 4 g limit, so the real force was higher.") + " ") if hard else ""
     tail = (tr("Nothing changed after it so far.") if any(d > kday for d in days)

@@ -28,7 +28,7 @@ AWAY_HZ = 4  # nobody looking: the UI only needs to notice connect/disconnect an
 
 
 # shown through tr(); short: fits the 140 px line under the name; the veil says the rest
-OTHER_PAD_TEXT = mark("{family} pad: not supported")
+OTHER_PAD_TEXT = mark("{family} controller: not supported")
 LOOKING_TEXT = tr("Looking for a controller…")
 NO_DATA_S = 3.0  # connected but no report for this long = the half-working link (orange light, §47)
 NO_DATA_TEXT = tr("No data: hold PS 10 s")  # fits under the name; the Help says the rest

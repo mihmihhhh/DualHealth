@@ -169,7 +169,7 @@ class TriggersPage(QWidget):
         pv.addLayout(fx)
         self.preset_desc = label(tr(te.PRESETS["Off"][0]), "faint")
         pv.addWidget(self.preset_desc)
-        self.applied = QLabel("")  # kept for tools/tests; the dropdowns show what's active
+        self.applied = QLabel("")  # kept for tools/tests; the effect pills show what's active
         self.applied.hide()
 
         # "Did you feel it?" appears after an effect is applied; its answer takes the same slot (one line, no jump)
