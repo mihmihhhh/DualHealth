@@ -4887,3 +4887,24 @@ one group hung for over an hour. What they were:
   - The flaky `test_turn_off::test_hub_a_failed_turn_off…` waited 2 s for a worker thread. `wait_for` now waits up to
     10 s (it returns as soon as the answer is there), so a loaded machine no longer fails it.
 
+
+## 104. Final release review: words and information (2026-12-15, version 0.1.0)
+A read of every English string (tr / mark calls), the Help, guide, welcome and About text, the README and the user-facing
+docs against the code. No feature was added.
+- **Positioning:** DualHealth is all-in-one: a health checker (every part tested, History over time), a calibrator (stick
+  centre and range) and, on Windows, Compatibility (PS5 to Xbox or PS4, HidHide). Said in the README, the welcome, About and
+  a first Help answer ("What is DualHealth?"). The Mac says honestly that Compatibility is Windows only. Triggers are
+  tested (range, both motors, effects), not calibrated: the app has no trigger calibration, so no text claims one.
+- **Stale names fixed:** "Check internals" is the button "Internals only" (and a known issue's source is "the internal
+  check"); "Does this computer see it?" is "Check this computer"; "DualSense Health" is "DualHealth"; "lightbar" is "light
+  bar"; "we/us/ours" is "DualHealth"; "pad" is "controller"; "the owner's PC" no longer reaches users; "→" in menu paths is
+  "▸". Internals only is 5 seconds everywhere. PS4/PS3 are "not supported yet", the Edge "recognised but not tested".
+- **Help's USB/Bluetooth table:** the Windows columns were still "to be measured"; they now hold what §78 (USB) and §81
+  (Bluetooth) measured. "Windows is tested next" is gone.
+- **Mac welcome:** no longer mentions the Windows-only translator.
+- **README / PRIVACY:** "no network code" was not true of the optional High-detail textures download (one file from GitHub,
+  once, only if switched on); both now say so. The asset itself is not published yet (HD_TEXTURES.md): until it is, the
+  switch answers "The sharper textures aren't published yet".
+- **Privacy:** no local machine paths in tracked files (media folder placeholders in docs, `~/dualhealth-media` as the
+  tools' default output folder).
+- All edits are in the 11 catalogs; `tests/test_i18n_catalogs.py` and the fit audit (3 shards) pass.
