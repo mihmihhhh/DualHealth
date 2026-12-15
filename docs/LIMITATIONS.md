@@ -11,7 +11,7 @@ Each item carries one tag:
 - **Not explored**: never tested, tested on one setup only, or an open question.
 - **Caveat**: it works, but read the numbers with this in mind.
 
-Last reviewed 2026-12-14, after §82. Keep it up to date: when something here is solved, move it to the "Solved"
+Last reviewed 2026-12-15, after the incoming-notes pass. Keep it up to date: when something here is solved, move it to the "Solved"
 list at the end rather than deleting it.
 
 ---
@@ -182,7 +182,8 @@ list at the end rather than deleting it.
 - **No roll-up of old minutes yet.** A year of 24/7 tracking is ~200 MB. *Gap* (§55, §59)
 - **A real Windows sign-out and sign-in was never done.** The start-at-login command was run by hand instead.
   *Not explored* (§71)
-- **Known issues and light-bar cues exist as logic only**; their screens are still to build. *Gap* (§82)
+- **Turn off controller works over Bluetooth only** (a cable keeps the pad on). On the Mac it needs Bluetooth
+  permission and says so if it times out. On Windows it has not run on a real PC yet. *Not explored*
 
 ## Platforms
 
@@ -218,7 +219,8 @@ list at the end rather than deleting it.
     recording only, never the translator.
   - Games that also read the DualSense may show two controllers: the optional HidHide hides it (§87–90).
   - Games with kernel anti-cheat may block a virtual pad or flag an account: using it with them is the person's
-    choice.
+    choice. EA's games (Battlefield, FC, F1, Apex) are reported to block virtual pads on purpose. No game has been
+    tried with anti-cheat running. *Not explored / risk*
   - Tested over USB and Bluetooth (Xbox: every XInput version, DirectInput, SDL; PS4: read back through Windows'
     HID layer, live, every input), but not yet in a real game. *Not explored / risk* (§85, §86, §98)
 - **The PS4 mode can't be a PS3 or PS5 controller.** ViGEmBus presents only Xbox 360 and PS4 pads. PS5 games read
@@ -244,11 +246,13 @@ list at the end rather than deleting it.
 
 - **The full test suite is slow** (25–90 min) and can hang when every file runs in one go. Each file passes on its
   own. A few timing tests fail under load. *Known problem* (§70)
-- **The 3D view isn't in the app yet**, and it has known performance and fidelity limits. *Gap* (§32, §77)
+- **The 3D controller (Full edition only; Lite has none) is close to the real thing, not identical.** It runs in
+  the app's built-in web view. Metal parts can look a little darker than the model's own render, and a weak PC may
+  prefer the flat 2D drawing. *Caveat* (§32, §77)
 - **Before any public release**: confirm the icon licence (SVG Repo) and check the use of "DualSense" in the project
   name. DualHealth is MIT-licensed, with every third-party licence bundled. *Gap* (§41, §55, §84)
-- **Screens still to build** (Mac UI session): the welcome notice, About, "Delete everything", Known issues and the
-  light-cue switch. The logic is done. *Gap* (§82, §84)
+- **Small windows scroll.** At 930 × 600 the History page still scrolls inside the page (its charts need room),
+  and the Sticks and Triggers drawings get smaller. Nothing is cut off. *Caveat*
 
 ---
 

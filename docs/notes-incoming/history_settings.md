@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. The small-window scroll is in docs/LIMITATIONS.md.**
+
 # history_settings (History and Settings pages)
 
 Files: `ui/pages/history.py`, `ui/pages/settings_page.py`, `tests/test_fix_history_settings_ui.py`

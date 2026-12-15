@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. Working log or brief for finished work; nothing in it is still open (checked against the code).**
+
 # Reference revisit: inspo_jaydendavis.mp4 (72 s, 1870x1080@60, contact sheet 16 frames over the whole clip)
 
 What the video does, and what we took from it:

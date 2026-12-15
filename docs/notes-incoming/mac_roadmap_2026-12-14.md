@@ -1,3 +1,5 @@
+> **OPEN: work in flight. The post-ship item P1 (Compatibility on Mac) is still waiting for the owner.**
+
 # Mac roadmap, 2026-12-14 evening (Mac agent; owner away, reviews afterwards)
 
 Source: docs/notes-incoming/owner_ui_notes_2026-12-14.md items 1–18, from the Windows agent and the owner.

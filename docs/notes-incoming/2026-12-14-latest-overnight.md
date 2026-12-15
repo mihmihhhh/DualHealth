@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. Working log or brief for finished work; nothing in it is still open (checked against the code).**
+
 # LATEST (Qt Quick 3D) overnight fidelity fix, 2026-12-14 (worker log)
 
 Scope: prototypes/qtquick3d/ only (+ prototypes/compare unchanged). Evidence: <local media folder>/dualsense-latest-overnight/. Work dirs: work/stable, work/before (baseline shots, 10 close-ups + 20 front/3-4).

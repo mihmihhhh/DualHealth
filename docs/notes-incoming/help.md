@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. Help has its own line spacing; PROSE_LINE is now 118 and the page-actions check uses isinstance.**
+
 # Help & FAQ fix round (area `help`), 2026-12-13
 
 - Owner readability (all Help text): answers/steps/detail → `help_prose()` (games_check.py), paragraphs and numbered

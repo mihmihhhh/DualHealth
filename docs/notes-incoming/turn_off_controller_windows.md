@@ -1,3 +1,5 @@
+> **OPEN: work in flight. The Windows checks below are still owed by the PC agent.**
+
 # Turn off controller: what the Windows agent must verify
 
 Written on the Mac (2026-12-15), where nothing of the Windows path can run. `bluetooth_off._WinApi` is written from

@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. Leftover notes are cosmetic; the small-window note is in docs/LIMITATIONS.md.**
+
 # testpages: Triggers, Haptics, Sound & light, Touch & motion, Buttons (fix round 2026-12-13)
 
 Files: `ui/pages/{triggers,haptics,audio_lights,sensors,buttons}.py`; tests `tests/test_fix_testpages_round2.py`

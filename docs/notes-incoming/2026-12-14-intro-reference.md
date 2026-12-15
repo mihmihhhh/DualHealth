@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. Working log or brief for finished work; nothing in it is still open (checked against the code).**
+
 # Intro reference study (2026-12-14, round 5)
 
 Reference: the PS3 boot (https://www.youtube.com/watch?v=IwACMQTcrEA), the only format yt-dlp could get was 854x480, 30 fps, 10.2 s.

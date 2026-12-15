@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. Leftover notes are cosmetic and none changes what a person sees.**
+
 # Explore fixes: shell (2026-12-13)
 
 Files: `ui/main_window.py`, `page_menu.py`, `hold_hint.py`, `design.py`, `theme.py`, `offline.py`, `register.py`,

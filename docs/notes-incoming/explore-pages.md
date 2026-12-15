@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. Sound & light points are done (status_slot, idle line "Tests need the USB cable"). The small-window scroll is in docs/LIMITATIONS.md.**
+
 # Explore fixes: pages (Buttons, Triggers, Haptics, Touch & motion, History, Overview)
 
 One line per finding: what changed → test / screenshot. Screenshots: `<local media folder>/ux-fixes2/pages/`

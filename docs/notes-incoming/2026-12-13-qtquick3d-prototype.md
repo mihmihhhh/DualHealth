@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15. Working log or brief for finished work; nothing in it is still open (checked against the code).**
+
 # Qt Quick 3D prototype: is a native 3D Overview worth it? (2026-12-13)
 
 Prototype: `prototypes/qtquick3d/` (`viewer.py` + `viewer.qml`; run `uv run python prototypes/qtquick3d/viewer.py`). PySide6 6.12.1 already ships QtQuick3D + AssetUtils (RuntimeLoader) + balsam + qsb, so nothing was installed. It loads the same `dualsense.glb` at runtime, with an IBL room, a key light (upper left) with a soft shadow map, damped orbit/zoom, 6 eased camera presets, colourways from `web/colourways/*.json`, and Option-drag to move the light. Time spent: about 1 h 15 min.

@@ -8,11 +8,18 @@
 
 Already installed? This installer updates it in place. Your history, settings and calibrations are kept.
 
+## Install on a Mac
+
+1. Download **DualHealth-mac.dmg** below. It is for Macs with Apple silicon (M1 and later).
+2. Open it and drag **DualHealth** onto **Applications**. Open it from there.
+3. The app isn't notarised yet, so macOS asks once: right-click it, choose **Open**, then **Open** again.
+
 ## DualHealth Lite
 
 The same features without the 3D controller (and so without the Overview page): lighter and smaller. Download
-**DualHealth-Lite-setup.exe** (Windows) or **DualHealth-Lite-mac.dmg** (Mac). It can be installed next to the full app;
-they share your history, settings and the one background tracker.
+**DualHealth-Lite-setup.exe** (Windows) or **DualHealth-Lite-mac.dmg** (Mac). Install one edition or the other, not
+both. They share your history and settings. The Windows setup asks first, then removes the other edition; on a Mac the
+app offers to move the other one to the Bin.
 
 ## Files
 

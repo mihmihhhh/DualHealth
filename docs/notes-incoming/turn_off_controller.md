@@ -1,3 +1,5 @@
+> **RESOLVED 2026-12-15 on the Mac side (bluetooth_off, monitor/turnoff.py, the Settings button). The Windows checks live in turn_off_controller_windows.md. Limit noted in docs/LIMITATIONS.md.**
+
 # Turn off controller (owner's brother, 2026-12-15) and sticky hover notes
 
 ## Sticky hover notes (ui/apptip.py)
