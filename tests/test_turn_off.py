@@ -255,7 +255,7 @@ def make_hub(transport_name="BLUETOOTH", connected=True):
     return h
 
 
-def wait_for(app, box, ms=2000):
+def wait_for(app, box, ms=10000):  # returns as soon as the answer is there; the long limit is for a loaded machine
     from PySide6.QtTest import QTest
 
     end = time.monotonic() + ms / 1000

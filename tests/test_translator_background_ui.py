@@ -185,6 +185,10 @@ def test_keep_running_hands_the_pad_over_the_tracker_first_the_window_second(tr)
 
 def test_keep_running_that_times_out_keeps_the_window_and_the_pad(tr, monkeypatch):
     monkeypatch.setattr(app_mod, "HANDOVER_WAIT_S", 0.2)
+    # The wait only lets Qt breathe while it listens; here nothing is waiting for an event, and a real processEvents()
+    # in a long run delivers events to objects earlier tests left behind (an access violation on Windows, in
+    # QApplication.processEvents, only after other files ran). It is not run here.
+    monkeypatch.setattr(AppTranslator, "_pump_events", staticmethod(lambda: None))
     local_with_hiding(tr)
     assert tr.keep_running_after_close() is False  # the tracker said nothing: do not close
     assert tr.engine.running and tr.pads.open == 1 and tr.drv.black == [USB]
