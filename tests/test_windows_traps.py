@@ -648,17 +648,15 @@ def test_windows_finds_and_loads_the_shipped_opus():
 
 
 def test_the_packaged_app_carries_opus_and_its_licence():
-    """The spec's package_files() (run here without PyInstaller) must take native/ along."""
-    import ast
+    """The shared package_files() (packaging/bundle_data.py, used by the Windows spec) must take native/ along."""
+    import importlib.util
 
-    text = (ROOT / "packaging" / "windows" / "DualHealth.spec").read_text(encoding="utf-8")
-    tree = ast.parse(text)
-    names = ("ROOT", "PKG", "MODELS_KEPT")
-    wanted = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "package_files"
-              or isinstance(n, ast.Assign) and any(getattr(x, "id", "") in names for x in n.targets)]
-    ns = {"Path": Path, "SPECPATH": str(ROOT / "packaging" / "windows")}
-    exec(compile(ast.Module(body=wanted, type_ignores=[]), "spec", "exec"), ns)  # noqa: S102 - our own spec file
-    shipped = {Path(src).name: dest for src, dest in ns["package_files"]()}
+    spec_text = (ROOT / "packaging" / "windows" / "DualHealth.spec").read_text(encoding="utf-8")
+    assert "package_files" in spec_text  # the Windows spec takes its list from the shared module
+    spec = importlib.util.spec_from_file_location("bundle_data", ROOT / "packaging" / "bundle_data.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    shipped = {Path(src).name: dest for src, dest in mod.package_files(ROOT / "src" / "dualsense_health")}
     assert shipped["libopus-0.dll"].replace("\\", "/") == "dualsense_health/native"
     assert "LICENSE-opus.txt" in shipped
 

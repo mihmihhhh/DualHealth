@@ -537,3 +537,29 @@ def test_the_menu_and_the_page_title_say_compatibility(monkeypatch, tmp_path):
         assert "Compatibility" in nav.all_items and "PS to Xbox" not in nav.all_items
     finally:
         d.close()
+
+
+def test_the_page_tightens_its_spacing_only_when_the_window_is_too_short_for_it(app, monkeypatch, tmp_path):
+    """A language whose text runs long (Japanese) on a short window: the page gives up some air (a lower drawing,
+    shorter gaps) instead of scrolling; when the window has room, it keeps its roomy spacing."""
+    from PySide6.QtWidgets import QScrollArea
+
+    from dualsense_health.ui.pages import xbox as xbox_page
+
+    page = _page(app, monkeypatch, tmp_path, _fake_tr())
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setWidget(page)
+    area.resize(1200, 900)
+    area.show()
+    app.processEvents()
+    assert not page.snug and page.pads.minimumHeight() >= 0 and page.ps4_pad.minimumHeight() == xbox_page.PAD_H
+    area.resize(1200, 420)
+    app.processEvents()
+    app.processEvents()
+    assert page.snug and page.ps4_pad.minimumHeight() == xbox_page.PAD_H_SNUG
+    area.resize(1200, 900)
+    app.processEvents()
+    app.processEvents()
+    assert not page.snug and page.ps4_pad.minimumHeight() == xbox_page.PAD_H
+    area.close()

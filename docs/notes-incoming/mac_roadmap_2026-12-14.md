@@ -21,3 +21,11 @@ Source: docs/notes-incoming/owner_ui_notes_2026-12-14.md items 1–18, from the 
 - Proposal for Windows: diagnostics/buttons.chatter_summary returns "bad" for any single bounce; suggest "watch" below ~3 bounces (display already softened in ui/issue_advice.py).
 - Owner to confirm: a remembered light-bar colour is re-applied when the controller connects (the one write without a test); keep or remove.
 - Owner to confirm: intro lines rise over 1.4 s (was 2.7 s) for the whip.
+
+## Queued after all current workers (owner, 2026-12-15)
+| # | Item | Notes |
+|---|---|---|
+| 19 | In-app guide in Settings: an illustrated "How to use DualHealth" (like the README but in the app style) with real screenshots annotated with drawn circles and arrows showing where to click for each test, calibration, History, light cues, Compatibility (Windows) | translated (12 languages), screenshots per theme; Lite variant without the Overview |
+| 20 | Demo video with subtitles explaining the app, to send to people: includes the 3D DualSense moving | after the final UI; subtitles in English (others optional) |
+
+Merge plan: fit_fixes (main checkout: Compatibility page fit + catalogs) and lite_build (worktree lite) run apart; the integration worker merges them and resolves any overlap (main_window page list, xbox.py, settings_page, catalogs), keeping both.

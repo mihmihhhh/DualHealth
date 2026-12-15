@@ -14,6 +14,8 @@ htmlcov/
 build/
 dist/
 *.spec
+!packaging/macos/DualHealth.spec
+!packaging/windows/DualHealth.spec
 
 # Local data (never commit personal history/logs)
 *.db

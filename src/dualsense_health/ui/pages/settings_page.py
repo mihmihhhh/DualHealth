@@ -10,7 +10,7 @@ import sys
 import psutil
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QSpacerItem, QVBoxLayout, QWidget
 
 from ... import about, applog, edition, i18n
 from ...diagnostics import light_cues
@@ -395,7 +395,7 @@ class SettingsPage(QWidget):
         left.addWidget(_heading(tr("Tracking")))
         left.addWidget(self.track_row)
         left.addWidget(self.notes_row)
-        left.addSpacing(_gap())
+        self._gap_in(left)
         left.addWidget(_heading(tr("This app")))
         left.addWidget(SettingRow(tr("Intro"), tr("The short opening titles and music when the app starts."),
                                   self.intro))
@@ -422,7 +422,7 @@ class SettingsPage(QWidget):
             self.volume.dim_with(key, switch)
         right.addWidget(self.sounds_row)
         right.addWidget(self.music_row)
-        right.addSpacing(_gap())
+        self._gap_in(right)
         right.addWidget(_heading(tr("You")))
         right.addWidget(self._language_row())
         right.addWidget(self._controller_row())
@@ -464,6 +464,14 @@ class SettingsPage(QWidget):
         self._fit_rows((self.wrap.width() - 64) // 2)
         self._squeeze()
 
+    def _gap_in(self, col) -> None:
+        """A gap between two groups; _squeeze takes some of it back when a tall script would make the page scroll."""
+        if not hasattr(self, "gaps"):
+            self.gaps = []
+        item = QSpacerItem(0, _gap(), QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        col.addItem(item)
+        self.gaps.append(item)
+
     def _squeeze(self) -> None:
         """A language whose letters are taller (Japanese, Chinese, Devanagari) can need a few pixels more than the page
         has: the margins above and below give them up before the page would scroll (Settings must not scroll)."""
@@ -475,6 +483,17 @@ class SettingsPage(QWidget):
             return
         full = _margin()
         now = lay.contentsMargins().top()
+        for row in self.rows:
+            row.updateGeometry()
+            if row.layout() is not None:
+                row.layout().invalidate()  # rows were just resized: read fresh hints, not the ones from before
+        if getattr(self, "_gaps_squeezed", False):
+            # the gaps were given up in an earlier pass: measure with them whole again (the tight case only; the
+            # squeeze below lands on the same sizes, so nothing moves)
+            for gap in self.gaps:
+                gap.changeSize(0, _gap(), QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+            self._gaps_squeezed = False
+        self._invalidate_cols(lay)
         # the height the page needs with the full margins, measured from the current ones (no trial relayout: applying
         # the full margins first and then taking them back every 2 s made the middle of the page jump, owner 2026-12-14)
         need = lay.sizeHint().height() - 2 * now + 2 * full
@@ -482,6 +501,21 @@ class SettingsPage(QWidget):
         m = full if over <= 0 else max(0, full - (over + 1) // 2)
         if m != now or lay.contentsMargins().bottom() != m:
             lay.setContentsMargins(0, m, 0, m)
+        over -= 2 * (full - m)  # what is still missing once the margins have given up what they can
+        if 0 < over <= _gap() - 8:  # margins gone: the gaps give up the rest, only when that is enough (not below 8 px)
+            for gap in self.gaps:
+                gap.changeSize(0, max(8, _gap() - over), QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+            self._gaps_squeezed = True
+            self._invalidate_cols(lay)
+
+    @staticmethod
+    def _invalidate_cols(lay) -> None:
+        """A spacer resized in place does not tell its column: invalidate the columns too, or the hints stay stale."""
+        for i in range(lay.count()):
+            col = lay.itemAt(i).layout()
+            if col is not None:
+                col.invalidate()
+        lay.invalidate()
 
     def _fit_rows(self, col: int) -> None:
         for row in self.rows:
