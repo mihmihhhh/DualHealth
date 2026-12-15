@@ -243,6 +243,7 @@ class ChoicePill(Pill):
         for n, act in enumerate(acts):
             act.setChecked(n == self._index)
         self.setText(self._shown(self.currentText()))
+        self.ensurePolished()  # measure with the style sheet's font, not the one it had before it was shown
         fm = self.fontMetrics()
         self._min_w = max((fm.horizontalAdvance(self._shown(t)) for t, _d in self._items), default=0) + 48
         self.updateGeometry()

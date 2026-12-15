@@ -253,6 +253,10 @@ def contact_shadow(p: QPainter, centre: QPointF, width: float, height: float, st
 
 
 # ---------------------------------------------------------------------------------------------- pill
+# Hebrew up to the punctuation block: Arabic, Devanagari, Bengali, Thai (Latin and Cyrillic sit below it)
+_COMPLEX_SCRIPT = (0x0590, 0x2000)
+
+
 class Pill(QPushButton):
     """objectName '' → primary (solid ink); 'secondary' / 'ghost' → hairline outline. Hover and press ease."""
 
@@ -314,7 +318,13 @@ class Pill(QPushButton):
         self.update()
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 48, 40)  # 40 px: a comfortable target
+        # Measure with the font the pill will really be drawn in: the style sheet sets the size at polish time, and a
+        # hint taken earlier (a layout built before the window is shown) was a size too small, so the label overran.
+        self.ensurePolished()
+        adv = self.fontMetrics().horizontalAdvance(self.text())
+        if any(_COMPLEX_SCRIPT[0] <= ord(c) < _COMPLEX_SCRIPT[1] for c in self.text()):
+            adv += round(adv * 0.08)  # Arabic, Bengali, Hindi...: some systems' fonts draw them wider than they measure
+        return QSize(adv + 48, 40)  # 40 px: a comfortable target
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         return self.sizeHint()
