@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -907,17 +908,33 @@ def test_default_devices_reads_windows_without_raising():
 def test_the_app_says_it_once_and_again_only_when_it_changes(tmp_path, monkeypatch):
     monkeypatch.setenv("DSH_DATA_DIR", str(tmp_path))
     from dualsense_health.sim.driver import AppDriver
+    from dualsense_health.ui import popups
 
+    # the note is an unprompted pop-up: it waits its turn in the queue (ui/popups.py), so shorten the quiet times
+    monkeypatch.setattr(popups, "CALM_MS", 100)
+    monkeypatch.setattr(popups, "GAP_MS", 50)
+    monkeypatch.setattr(popups, "PUMP_MS", 30)
     d = AppDriver("healthy")
     try:
         w, shown = d.window, []
         monkeypatch.setattr(w, "toast", lambda text, s=4.0: shown.append(text))
+
+        def said(n: int) -> None:  # wait (up to 20 s: the UI must have bloomed in first) until n have been shown
+            end = time.monotonic() + 20
+            while time.monotonic() < end and len(shown) < n:
+                d.pump(0.1)
+            d.pump(0.3)  # and a little longer: nothing more may arrive
+
         mic = {"speaker": "Realtek", "microphone": "DualSense Wireless Controller"}
         assert w.check_sound_defaults(lambda: mic)
+        said(1)
+        assert len(shown) == 1
         assert w.check_sound_defaults(lambda: mic) == ""  # a restart or replug: not again
         both = {"speaker": "DualSense Wireless Controller", "microphone": "DualSense Wireless Controller"}
         assert "speaker and microphone" in w.check_sound_defaults(lambda: both)
+        said(2)
         assert w.check_sound_defaults(lambda: {"speaker": "Realtek"}) == ""  # put back: nothing to say
+        d.pump(0.5)
         assert len(shown) == 2
     finally:
         d.close()
