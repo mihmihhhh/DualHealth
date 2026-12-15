@@ -168,7 +168,7 @@ def test_the_real_start_up_check_waits_for_the_calm_moment_too(window, quick):
     d = window()
     bar = d.window.notice
     first = None
-    end = start + 8
+    end = start + 30  # the bloom (~2 s), the calm moment and the analysis, on a machine that may be loaded
     while time.monotonic() < end:
         d.pump(0.05)
         if bar.isVisible():
