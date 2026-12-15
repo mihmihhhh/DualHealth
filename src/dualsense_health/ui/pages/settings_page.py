@@ -12,7 +12,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QSpacerItem, QVBoxLayout, QWidget
 
-from ... import about, applog, i18n
+from ... import about, applog, edition, i18n
 from ...diagnostics import light_cues
 from ...i18n import mark, tr
 from ...monitor import control, settings
@@ -403,6 +403,9 @@ class SettingsPage(QWidget):
         self.hd = Switch(hdmodel.hd_wanted())  # the optional 4K model, fetched only when this is switched on
         self.hd_row = SettingRow(tr("High-detail textures"), hdmodel.ROW_TEXT, self.hd)
         self.hd_row.setToolTip(hdmodel.ROW_TIP)
+        if edition.lite():  # kept so the page's attributes stay the same, but never shown
+            self.hd_row.setParent(self)
+            self.hd_row.hide()
         self.volume = VolumeControl(cfg.get("sound_volume", 0.5), cfg.get("music_volume", 0.5))
 
         left.addWidget(_heading(tr("Tracking")))
@@ -418,7 +421,8 @@ class SettingsPage(QWidget):
         left.addWidget(SettingRow(tr("Reduce motion"), tr("Stops the moving background and idle animations."),
                                   self.motion))
         left.addWidget(self.cues_row)  # an app preference; its columns stay level (a one-line explanation)
-        left.addWidget(self.hd_row)
+        if not edition.lite():  # the 4K model is for the 3D controller: Lite has none, so no row
+            left.addWidget(self.hd_row)
         left.addStretch(1)
 
         right.addWidget(_heading(tr("Sound")))
@@ -451,8 +455,9 @@ class SettingsPage(QWidget):
         self.intro.toggled.connect(lambda on: settings.save("intro", on))
         self.music.toggled.connect(self._on_music)
         self.cues.toggled.connect(lambda on: settings.save(light_cues.SETTING, on))
-        self.hd.toggled.connect(self._on_hd)
-        hdmodel.HdTextures.instance().stateChanged.connect(self._sync_hd)
+        if not edition.lite():
+            self.hd.toggled.connect(self._on_hd)
+            hdmodel.HdTextures.instance().stateChanged.connect(self._sync_hd)
         for sig in ("connected", "disconnected"):  # a bare test hub may have neither: the switch then stays as built
             if hasattr(hub, sig):
                 getattr(hub, sig).connect(lambda *_: self._update_cues())
@@ -492,8 +497,6 @@ class SettingsPage(QWidget):
         lay = self.wrap.layout()
         if sa is None or lay is None:
             return
-        m = _margin()
-        lay.setContentsMargins(0, m, 0, m)
         for row in self.rows:
             row.updateGeometry()
             if row.layout() is not None:
@@ -501,11 +504,17 @@ class SettingsPage(QWidget):
         for gap in self.gaps:
             gap.changeSize(0, _gap(), QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         self._invalidate_cols(lay)
-        over = lay.sizeHint().height() - sa.viewport().height()
-        if over > 0:
-            m = max(0, m - (over + 1) // 2)
+        full = _margin()
+        now = lay.contentsMargins().top()
+        # the height the page needs with the full margins and gaps, measured from the current margins (no trial relayout
+        # of the margins: applying the full ones first and then taking them back every 2 s made the middle of the page
+        # jump, owner 2026-12-14)
+        need = lay.sizeHint().height() - 2 * now + 2 * full
+        over = need - sa.viewport().height()
+        m = full if over <= 0 else max(0, full - (over + 1) // 2)
+        if m != now or lay.contentsMargins().bottom() != m:
             lay.setContentsMargins(0, m, 0, m)
-            over -= 2 * (_margin() - m)
+        over -= 2 * (full - m)
         if 0 < over <= _gap() - 8:  # margins gone: the gaps give up the rest, only when that is enough (not below 8 px)
             for gap in self.gaps:
                 gap.changeSize(0, max(8, _gap() - over), QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
@@ -562,6 +571,8 @@ class SettingsPage(QWidget):
         self._sync_hd()
 
     def _sync_hd(self) -> None:
+        if edition.lite():
+            return
         hd = hdmodel.HdTextures.instance()
         state = hd.state()
         want = state in ("downloading", "on")
@@ -781,7 +792,8 @@ class SettingsPage(QWidget):
         player().set_volume(cfg["sound_volume"], cfg["music_volume"])
         self._update_cues()
         self._update_controller_row()
-        hdmodel.HdTextures.instance().refresh()  # the wipe took the downloaded file with it
+        if not edition.lite():
+            hdmodel.HdTextures.instance().refresh()  # the wipe took the downloaded file with it
         self._sync_hd()
 
     def _note(self, text: str) -> None:
@@ -823,6 +835,10 @@ class SettingsPage(QWidget):
         QTimer.singleShot(800, self._refresh)
 
     def _set_track_status(self, text: str, tip: str = "") -> None:
+        if text == getattr(self, "_track_shown", None):
+            self.track_status.setToolTip(tip)  # only the figures moved: no re-layout (the page must not twitch)
+            return
+        self._track_shown = text
         self.track_status.set_html(_html(text))
         self.track_status.setToolTip(tip)
         self.track_status.setVisible(bool(text))  # an empty line takes no room (Settings must not scroll)

@@ -7,8 +7,10 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from .. import edition
+
 ICON = Path(__file__).parent / "assets" / "brand" / "app_icon.ico"
-APP_ID = "DualHealth.App"  # its own taskbar group, separate from other Python programs
+APP_ID = edition.taskbar_id()  # its own taskbar group, separate from other Python programs (and Lite from full)
 
 
 def apply(app, platform: str = sys.platform) -> bool:

@@ -37,14 +37,29 @@ powershell -ExecutionPolicy Bypass -File tools\windows\build.ps1     # dist\Dual
 iscc /DAppVersion=0.1.0 packaging\windows\DualHealth.iss            # dist\DualHealth-0.1.0-setup.exe (Inno Setup 6)
 ```
 
+## Build the Mac app and .dmg
+
+```bash
+brew install opus                 # libopus for the speaker over Bluetooth (or DSH_LIBOPUS=/path/libopus.0.dylib)
+tools/macos/build.sh              # dist/DualHealth.app + dist/DualHealth-<version>-mac-arm64.dmg (about 1.5 minutes)
+```
+
+The build is Apple silicon only, signed ad-hoc (not notarised), and checks itself before the .dmg is made
+(`DualHealth --smoke-test`: window, 3D controller, pages, a language, quit, on the simulator with a throwaway data
+folder). Notarising needs the owner's Apple Developer account: **[RELEASE_MAC.md](RELEASE_MAC.md)** has the exact steps,
+what the person sees without it, and the start-at-login entry inside the app. `DSH_BUNDLE=lite` in the spec is the hook
+for DualHealth Lite (no 3D view); it has not been built.
+
 ### Releasing
 
 1. Raise `__version__` in `src/dualsense_health/__init__.py`.
 2. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
-3. CI builds and smoke-tests the installer, then publishes a GitHub Release with:
+3. CI builds and smoke-tests the installer (job `build`) and the Mac .dmg (job `build-mac`), then publishes one GitHub
+   Release with:
    - `DualHealth-<version>-setup.exe`;
    - `DualHealth-setup.exe`, the same file under a fixed name: the README's download button always points to it;
-   - `SHA256.txt`.
+   - `DualHealth-<version>-mac-arm64.dmg` and `DualHealth-mac.dmg` (fixed name, the Mac button);
+   - `SHA256.txt` and `SHA256-mac.txt`.
 
 ### README pictures
 
@@ -92,5 +107,6 @@ uv run python tools/bt_speaker_demo.py             # speaker over Bluetooth (exp
 | `src/dualsense_health/translator/` | The controller translator: Xbox (`xusb.py`), PS4 (`ds4.py`), HidHide |
 | `src/dualsense_health/ui/` | The app's window and pages (PySide6); `ui/view3d/` is the 3D view |
 | `packaging/windows/` | PyInstaller spec and the Inno Setup installer |
+| `packaging/macos/` | PyInstaller spec (DualHealth.app), `.icns`, entitlements; `packaging/bundle_data.py` is the file list both specs share |
 | `docs/PROJECT_NOTES.md` | Every idea, finding and measurement, numbered |
 | `docs/LIMITATIONS.md` | What's limited, untested or impossible |

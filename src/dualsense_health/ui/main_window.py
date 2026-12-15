@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import i18n
+from .. import edition, i18n
 from ..i18n import mark, tr
 from ..storage import registry
 from . import theme
@@ -59,9 +59,20 @@ from .welcome import WelcomeSheet
 
 # the page ids (English, used in code and by the tests); the nav and the list paint them through tr()
 XBOX = mark("Compatibility")  # Windows only (Mac games already understand the DualSense, §85): its own page
-PAGES = (mark("Overview"), mark("Sticks"), mark("Buttons"), mark("Triggers"), mark("Haptics"), mark("Sound & light"),
-         mark("Touch & motion"), mark("History"), *((XBOX,) if sys.platform == "win32" else ()), mark("Help"),
-         mark("Settings"))
+# The first page. The full app opens on the Overview (the 3D controller). DualHealth Lite has no 3D controller and so no
+# Overview: it opens on Sticks (the most used test, calm and useful at once), and the Overview's other half, the status
+# chips with the Checkup and Internals-only buttons, becomes its own page, "Checkup", beside the test pages.
+OVERVIEW = mark("Overview")
+CHECKUP = mark("Checkup")  # Lite only: the Overview page without the 3D controller
+if edition.lite():
+    PAGES = (mark("Sticks"), mark("Buttons"), mark("Triggers"), mark("Haptics"), mark("Sound & light"),
+             mark("Touch & motion"), CHECKUP, mark("History"), *((XBOX,) if sys.platform == "win32" else ()),
+             mark("Help"), mark("Settings"))
+else:
+    PAGES = (OVERVIEW, mark("Sticks"), mark("Buttons"), mark("Triggers"), mark("Haptics"), mark("Sound & light"),
+             mark("Touch & motion"), mark("History"), *((XBOX,) if sys.platform == "win32" else ()), mark("Help"),
+             mark("Settings"))
+DASHBOARD = CHECKUP if edition.lite() else OVERVIEW  # the page DashboardPage is
 CORNER = ("Help", "Settings")  # listed after the hairline in the page menu; L1/R1 skip them
 NOTICE_ROW = 46  # the health note's own row under the navigation
 MIN_HEIGHT = 600
@@ -254,11 +265,14 @@ class MainWindow(QMainWindow):
 
         # pages
         self.stack = FadeStack()
-        self.pages = [DashboardPage(self.hub), SticksPage(self.hub), ButtonsPage(self.hub), TriggersPage(self.hub),
+        self.pages = [SticksPage(self.hub), ButtonsPage(self.hub), TriggersPage(self.hub),
                       HapticsPage(self.hub), AudioLightsPage(self.hub), SensorsPage(self.hub), HistoryPage(self.hub),
                       *(self._xbox_page() if XBOX in PAGES else ()),
                       TroubleshootPage(self.hub, self.go),
                       SettingsPage(self.hub, self.set_theme, self.set_reduced_motion)]
+        self.dashboard = DashboardPage(self.hub)  # the Overview (3D controller + chips) or Lite's Checkup page
+        self.pages.insert(PAGES.index(DASHBOARD), self.dashboard)  # in the order of PAGES
+        assert len(self.pages) == len(PAGES)
         for page in self.pages:
             self.stack.addWidget(fit(page))  # a page that can't fit a short window scrolls instead of squashing
         root.addWidget(self.stack, 1)
@@ -357,7 +371,7 @@ class MainWindow(QMainWindow):
         cfg = app_settings.load()
         self.sound = player()
         self._bloom_targets = [brand_w, self.nav, right_w, self.stack, self.hints, self.actions]
-        self.hero = self.pages[0].hero  # the Overview's 3D controller: it arrives first, the UI follows (_bloom)
+        self.hero = self.dashboard.hero  # the 3D controller (Lite: its stand-in): it arrives first, the UI follows
         self._chrome_in = False
         # the 3D view fills the window behind everything: while it is zoomed in on, the chrome steps back (fades, and
         # lets the mouse through), and returns as the camera comes out
@@ -1034,7 +1048,7 @@ def main() -> None:
     from .. import applog
 
     applog.setup("app")  # a local error log: the packaged app has no console (§84)
-    if os.environ.get("DSH_NO_3D") != "1":
+    if os.environ.get("DSH_NO_3D") != "1" and not edition.lite():  # Lite never loads the viewer (nor QtWebEngine)
         try:  # registers the dsh3d:// scheme the 3D view is served from: Qt wants it before the QApplication
             from .view3d import widget as _view3d  # noqa: F401
         except Exception:  # noqa: BLE001 - no QtWebEngine: the Overview keeps its 2D orbit

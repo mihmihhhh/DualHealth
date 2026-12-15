@@ -16,8 +16,8 @@ const SPEED = 9; // px per second of the first layer (the second runs a little s
 // The opening whip (ui/waves.py clock()): the shared wave clock runs fast for the first second and eases down to the
 // slow motion, clock(t) = t + EXTRA * (1 - e^(-t/TAU)). After ~12 TAU only a constant phase offset is left, so the
 // compositor's linear animations below are exact from then on; the opening titles hand over to this page 4 s in.
-const WHIP_PX = 640; // = waves.WHIP_PX
-const WHIP_TAU = 0.42; // s = waves.WHIP_TAU
+const WHIP_PX = 320; // = waves.WHIP_PX
+const WHIP_TAU = 0.45; // s = waves.WHIP_TAU
 const WHIP_EXTRA_S = WHIP_PX / SPEED;
 export function warp(ms) { // app clock ms -> phase ms
   const t = ms / 1000;

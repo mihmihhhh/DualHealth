@@ -19,10 +19,10 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__
+from . import __version__, edition
 from .i18n import mark, tr
 
-APP_NAME = "DualHealth"
+APP_NAME = edition.app_name()  # "DualHealth Lite" in the Lite edition
 COPYRIGHT = "Copyright (c) 2026 M"
 LICENCE = "MIT License"
 NOT_AFFILIATED = tr("DualSense and PlayStation are trademarks of Sony Interactive Entertainment. DualHealth is an "
@@ -39,7 +39,7 @@ class Point:
     text: str
 
 
-WELCOME_TITLE = tr("Welcome to DualHealth")
+WELCOME_TITLE = tr("Welcome to DualHealth Lite") if edition.lite() else tr("Welcome to DualHealth")
 WELCOME_LEAD = tr("A health check for your DualSense: it tests, calibrates and keeps a record of how it's doing.")
 if sys.platform == "win32":
     WELCOME_LEAD = tr("A health check for your DualSense: it tests, calibrates and keeps a record of how it's doing."
@@ -120,8 +120,10 @@ def facts() -> list[tuple[str, str]]:
         qt = PySide6.__version__
     except Exception:  # noqa: BLE001
         qt = "?"
+    edition_row = [(mark("Edition"), tr("Lite: the same app, without the 3D controller."))] if edition.lite() else []
     return [
         (mark("Version"), __version__),
+        *edition_row,
         (mark("System"), f"{_os_name()}, Python {sys.version.split()[0]}, Qt {qt}"),
         (mark("Data folder"), str(data_dir())),
         (mark("Logs"), str(applog.log_dir())),
@@ -132,7 +134,7 @@ def facts() -> list[tuple[str, str]]:
 
 def support_text() -> str:
     """Copy-paste block for a bug report: versions and paths only, nothing about the person or their controller."""
-    return "\n".join(f"{k}: {v}" for k, v in facts() if k in ("Version", "System"))
+    return "\n".join(f"{k}: {v}" for k, v in facts() if k in ("Version", "Edition", "System"))
 
 
 def _os_name() -> str:

@@ -311,6 +311,7 @@ class AudioLightsPage(QWidget):
         self.lights_btn = menu_pill(tr("Lights"), light_menu)
         for pill in (self.audio_btn, self.lights_btn):
             pill.menu_.setToolTipsVisible(True)
+        self._add_light_pickers(self.lights_btn.menu_)
         self.actions = actions_bar(self.audio_btn, self.lights_btn, self.check_btn)
 
         self.check_btn.clicked.connect(self.start_check)
@@ -733,6 +734,59 @@ class AudioLightsPage(QWidget):
         self._ask(task, {"lightbar": tr("Did both side strips show every colour?"),
                          "players": tr("Did each light come on in turn?"),
                          "mute": tr("Did the orange light come on, then pulse?")}[task])
+
+    def _add_light_pickers(self, menu) -> None:
+        """The controller's other lights, picked here as well as on the Overview (and on the only page there is in the
+        Lite edition): the five player lights and the mute light, as submenus of Lights, the current one ticked."""
+        from PySide6.QtGui import QActionGroup
+        from PySide6.QtWidgets import QMenu
+
+        from .common import flat_menu
+
+        first = menu.actions()[0]
+        sub_players = flat_menu(QMenu(tr("Player lights"), menu))
+        sub_mute = flat_menu(QMenu(tr("Mute light"), menu))
+        menu.insertMenu(first, sub_players)  # the "set" things on top, under a rule the tests below
+        menu.insertMenu(first, sub_mute)
+        menu.insertSeparator(first)
+        self.player_menu, self.mute_menu = sub_players, sub_mute
+        for text, mask in palette.PLAYER_PATTERNS:
+            act = sub_players.addAction(tr(text))
+            act.setCheckable(True)
+            act.setData(mask)
+            act.triggered.connect(lambda _=False, m=mask: self._pick_players(m))
+        for text, value in palette.MUTE_CHOICES:
+            act = sub_mute.addAction(tr(text))
+            act.setCheckable(True)
+            act.setData(value)
+            act.triggered.connect(lambda _=False, v=value: self._pick_mute(v))
+        for sub in (sub_players, sub_mute):
+            group = QActionGroup(sub)
+            group.setExclusive(True)
+            for act in sub.actions():
+                group.addAction(act)
+            sub.aboutToShow.connect(self._tick_light_pickers)
+
+    def _tick_light_pickers(self) -> None:
+        leds, mute = palette.led_state(self.hub)
+        for act in self.player_menu.actions():
+            act.setChecked(leds == act.data())
+        for act in self.mute_menu.actions():
+            act.setChecked(mute == act.data())
+
+    def _pick_players(self, mask: int) -> None:
+        if self._task is not None or not self._need_controller():
+            return
+        palette.set_players(self.hub, mask)
+        self._show_out()
+        self._say(tr("Player lights set."), flash=True)
+
+    def _pick_mute(self, value: int) -> None:
+        if self._task is not None or not self._need_controller():
+            return
+        palette.set_mute_light(self.hub, value)
+        self._show_out()
+        self._say(tr("Mute light on.") if value else tr("Mute light off."), flash=True)
 
     def _pick_bar(self, key: str) -> None:
         """A light-bar colour from the row: remembered, sent to the controller, shown in the picture above."""
