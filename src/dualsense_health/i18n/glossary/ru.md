@@ -78,7 +78,7 @@ Product names (DualHealth, DualSense, PlayStation, Xbox, Steam, HidHide, ViGEmBu
 |---|---|
 | edition (Lite / full) | версия (DualHealth Lite stays as written) |
 | guide / topics | руководство / темы |
-| Turn off controller / Turn off | Выключить геймпад / Выключить |
+| Turn off controller / Turn off | Выкл. геймпад (the Settings pill; the full «Выключить геймпад» does not fit at 900x600) / Выключить |
 | full reset (the pin hole) | полный сброс; «маленькое отверстие на задней стороне, рядом с SONY» |
 | Bin (macOS) | Корзина |
 | Create location phrase | Create (маленькая кнопка слева от тачпада) |
