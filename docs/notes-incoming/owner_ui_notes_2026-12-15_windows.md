@@ -135,3 +135,10 @@ windows-phase before your next round.
       fully in 2.9 s after a skip, 2.1 s without (was 5.6 and 4.4). The owner found 1.2 s into the entrance "still too slow".
     - Tests: `test_overview_hero.py::test_the_ui_starts_coming_in_during_the_entrance_not_after_it`. Please check the
       feel on the Mac.
+18. **From the owner: with no controller, the opening sat on "No controller found" for ~3 s with no UI.**
+    - The cause: the veil came up 2.4 s in (OFFLINE_GRACE_MS), over the opening titles, so when they left the person
+      saw only that sentence and its pill until the chrome bloomed.
+    - The fix (`_update_veil`): no veil while the titles play (`_intro_due and not _intro_over`). The intro's
+      `finished` calls `_update_veil`, so it comes in together with the UI. Screenshots on the PC: titles to 7.4 s, the
+      veil at 7.5 s, top bar and bottom pills in by 9 s.
+    - Test: `test_traps.py::test_no_controller_waits_for_the_intro_and_comes_with_the_ui`.

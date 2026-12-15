@@ -450,6 +450,7 @@ class MainWindow(QMainWindow):
                 self.intro.revealing.connect(lambda: self._bloom(delay_ms=0))  # ...and the UI for the entrance
                 self.intro.finished.connect(lambda: setattr(self, "intro", None))
                 self.intro.finished.connect(lambda: setattr(self, "_intro_over", True))
+                self.intro.finished.connect(self._update_veil)  # "No controller found" waited for the titles
                 self.intro.start()
             else:
                 self.stage.settle_waves()  # no titles, no whip: the slow background motion from the first frame
@@ -717,7 +718,10 @@ class MainWindow(QMainWindow):
             self.other_sheet.setGeometry(self._veil_rect())
         live = PAGES[self.stack.currentIndex()] not in ("History", XBOX, "Help", "Settings")
         settled = time.perf_counter() - getattr(self, "_offline_since", 0.0) >= VEIL_WAIT_MS / 1000
-        veiled = getattr(self, "_offline", False) and live and settled
+        # the titles first: "No controller found" came up over the intro 2.5 s in and covered it, so someone without
+        # a controller sat on that sentence until the intro was over (owner, 2026-12-15). It comes with the UI instead.
+        titles = getattr(self, "_intro_due", False) and not getattr(self, "_intro_over", False)
+        veiled = getattr(self, "_offline", False) and live and settled and not titles
         self.offline.set_shown(veiled, self._veil_rect())
         self._cover_actions(veiled, "veil")
         self._cover_actions(any(s.isVisible() for s in self._sheets()), "sheet")
