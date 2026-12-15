@@ -98,3 +98,55 @@ def test_a_real_permission_problem_still_raises(tmp_path, monkeypatch):
     with pytest.raises(PermissionError):
         jsonfile.write_dict(tmp_path / "settings.json", {"n": 1})
     assert not list(tmp_path.glob("*.tmp"))  # nothing left behind
+
+
+@windows
+def test_the_window_never_takes_a_busy_tracker_state_for_no_tracker(monkeypatch):
+    """translator_state.json is rewritten every second by the tracker. Read while it's being swapped in, it used to
+    look missing ("no tracker"), and the window would plug in its own, second, virtual pad (§99, §103)."""
+    from dualsense_health.translator import shared
+
+    shared.publish({"running": True, "kind": "x360"})
+    path = shared._path(shared.STATE)
+    real = Path.read_text
+    busy = [3]
+
+    def read_text(self, *a, **k):
+        if self == path and busy[0]:
+            busy[0] -= 1
+            raise PermissionError(13, "The process cannot access the file")
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    try:
+        state = shared.tracker_state()
+        assert state is not None and state["running"]
+    finally:
+        monkeypatch.undo()
+        shared.retract()
+
+
+@windows
+def test_the_tracker_publishes_while_the_window_reads(monkeypatch):
+    """The other way: the tracker's every-second publish used to fail while the window had the file open."""
+    from dualsense_health.translator import shared
+
+    shared.publish({"running": True})
+    path = shared._path(shared.STATE)
+    held = threading.Event()
+
+    def window_reads():
+        with open(path, "rb"):
+            held.set()
+            time.sleep(0.2)
+
+    t = threading.Thread(target=window_reads)
+    t.start()
+    held.wait(2)
+    try:
+        shared.publish({"running": False})  # used to raise PermissionError
+        t.join()
+        assert shared.tracker_state()["running"] is False
+    finally:
+        t.join()
+        shared.retract()

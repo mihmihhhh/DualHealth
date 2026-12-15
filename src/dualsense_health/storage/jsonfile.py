@@ -21,7 +21,7 @@ BUSY_TRIES = 40  # Windows only: up to about a second in all, for a file another
 BUSY_WAIT_S = 0.025
 
 
-def _busy_retry(action):
+def busy_retry(action):
     """Run `action`; on Windows, a PermissionError (the file is held by another process for a moment) is retried. A
     real permission problem (read-only folder) still raises, after about a second. Elsewhere it raises at once."""
     tries = BUSY_TRIES if os.name == "nt" else 1
@@ -37,7 +37,7 @@ def _busy_retry(action):
 def _parse(path: Path) -> dict | None:
     """The file's object; None when there is no file; _UNUSABLE when there is one but it isn't a JSON object."""
     try:
-        raw = _busy_retry(path.read_bytes)  # busy (being replaced): wait, never mistake it for a missing file
+        raw = busy_retry(path.read_bytes)  # busy (being replaced): wait, never mistake it for a missing file
     except OSError:
         return None
     try:
@@ -101,7 +101,7 @@ def _write_atomic(path: Path, text: str) -> None:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())  # on disk before the rename, so a power cut can't leave an empty file behind
-        _busy_retry(lambda: os.replace(tmp, path))  # the reader lets go within milliseconds
+        busy_retry(lambda: os.replace(tmp, path))  # the reader lets go within milliseconds
     except OSError:
         try:
             tmp.unlink()
