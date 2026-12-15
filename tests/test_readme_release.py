@@ -80,7 +80,8 @@ def test_every_picture_in_the_readme_is_in_the_repo():
 
 
 def test_the_readme_says_what_the_app_does_and_keeps_its_promises():
-    for words in ("Checkup", "History", "Controller translator", "Xbox", "PS4", "Nothing leaves your computer",
+    for words in ("Checkup", "History", "All-in-one", "Health checker", "Calibrator", "Compatibility", "translator",
+                  "Xbox", "PS4", "Nothing is sent anywhere",
                   "Installs no drivers", "More info ▸ Run anyway", "not affiliated"):
         assert words in README, words
     assert "PS5 controller" not in README.replace("PS5 DualSense controller", "")  # no virtual PS5 pad exists

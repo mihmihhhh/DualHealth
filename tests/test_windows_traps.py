@@ -281,34 +281,36 @@ def test_scale_factor_does_not_leak_into_later_tests():
 
 
 # ------------------------------------------------------------------------------------------ wording sweep (§71)
-OLD_MAC_NOTES = (  # the table's notes before the Windows phase, word for word: the Mac must keep them
+MAC_NOTES = (  # the table's notes on the Mac; "Windows is tested next." went at release (Windows is measured: §78, §81)
     "USB is the best connection: more updates a second, faster answers, full HD haptics and sound. It is also "
     "the one to use for keeping a calibration. Bluetooth is fine for everything else.\n\n"
     "Over Bluetooth this Mac sends the controller only a little data a second, so HD haptics are slightly "
-    "patchy. The speaker plays, but the app's sound tests use the cable.\n\n"
-    "Windows is tested next.")
+    "patchy. The speaker plays, but the app's sound tests use the cable.")
 
 
 def test_table_notes_keep_the_mac_text_on_the_mac():
     from dualsense_health.ui.pages import connection_compare as cc
 
-    assert cc.notes_text("darwin") == OLD_MAC_NOTES
+    assert cc.notes_text("darwin") == MAC_NOTES
     win = cc.notes_text("win32")
-    assert "this Mac" not in win and "tested next" not in win and "to be measured" in win
+    assert "this Mac" not in win and "tested next" not in win and "to be measured" not in win
+    assert "On Windows they come through in full" in win
 
 
 def test_windows_columns_hold_only_measured_facts():
-    """Every Windows cell is either measured on Windows (§78 USB 250/s, §81 Bluetooth ~690/s), a physical fact, or
-    "to be measured"."""
+    """Every Windows cell was measured on Windows 10 (§78 USB, §81 Bluetooth: ~690 reports/s, every check passed, HD
+    haptics skip nothing), is a physical fact, or says "tested once" (the Bluetooth speaker; the app's own sound tests
+    use the cable). No cell is left as "to be measured"."""
     from dualsense_health.ui.pages import connection_compare as cc
 
     measured = {("Updates a second", 3): "250", ("Updates a second", 4): "~690"}
     facts = {("Charges while you play", 3): cc.YES, ("Charges while you play", 4): cc.NO,
-             ("Keep a calibration", 4): "cable"}  # cable-only by choice on every system (§47)
+             ("Keep a calibration", 4): "cable",  # cable-only by choice on every system (§47)
+             ("Speaker and mic", 4): "speaker: tested once"}  # §81: tools/bt_speaker_demo.py, heard by the owner
     for what, *values in cc.ROWS:
         for col in (3, 4):
             v = values[col - 1]
-            assert v == measured.get((what, col), facts.get((what, col), cc.TODO)), (what, col, v)
+            assert v == measured.get((what, col), facts.get((what, col), cc.YES)), (what, col, v)
 
 
 def test_faq_answers_fit_the_system(monkeypatch):
