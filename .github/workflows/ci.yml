@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025, macos-14]
+        os: [windows-2022, windows-2025, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -77,7 +77,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025, macos-14]
+        os: [windows-2022, windows-2025, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     steps:
@@ -172,7 +172,7 @@ jobs:
 
   build-mac:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build)
-    runs-on: macos-14
+    runs-on: macos-15
     permissions:
       contents: write  # only to attach the .dmg to the release on a version tag
     timeout-minutes: 60
