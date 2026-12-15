@@ -889,20 +889,40 @@ async function prepareColourways(names) {
 }
 
 // ------------------------------------------------------------------------------------------------ public API
-function snapshot(width, height) {
-  // render one frame at an exact size and return a PNG data URL (transparent background)
+function snapshot(width, height, pose) {
+  // render one frame at an exact size and return a PNG data URL (transparent background).
+  // `pose` (optional, tools/social_preview.py only: a product shot): { pos, target, up?, fov?, shift?: [x, y] } sets the
+  // camera for this one frame (model metres), bypassing the app's framing; shift moves the picture in the frame
+  // (fractions of its width / height). The live camera is put back afterwards.
   const size = renderer.getSize(new THREE.Vector2()), pr = renderer.getPixelRatio(), fov = camera.fov;
+  const keep = pose ? { p: camera.position.clone(), u: camera.up.clone(), q: camera.quaternion.clone(),
+                        t: camRig.controls.target.clone() } : null;
   renderer.setPixelRatio(1);
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.fov = 30;
   applyFrame(width, height);
+  if (pose) {
+    camera.fov = pose.fov || 30;
+    camera.up.set(...(pose.up || [0, 1, 0]));
+    camera.position.set(...pose.pos);
+    camera.lookAt(...pose.target);
+    camera.zoom = 1;
+    const [sx, sy] = pose.shift || [0, 0];
+    camera.setViewOffset(width, height, -sx * width, -sy * height, width, height);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+  }
   draw();
   const url = renderer.domElement.toDataURL("image/png");
   renderer.setPixelRatio(pr);
   renderer.setSize(size.x, size.y, false);
   camera.aspect = size.x / size.y;
   camera.fov = fov;
+  if (keep) {
+    camera.position.copy(keep.p); camera.up.copy(keep.u); camera.quaternion.copy(keep.q);
+    camRig.controls.target.copy(keep.t);
+  }
   applyFrame(size.x, size.y);
   invalidate();
   return url;
