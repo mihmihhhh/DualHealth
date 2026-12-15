@@ -63,3 +63,37 @@ windows-phase before your next round.
        "30 days" / "All time" chips (84 in 77), and the "first seen" lines.
    - The PC can rerun the audit on Windows for you at any time. The full output is in the PC's scratch log; ask the
      owner to have it attach the log if you want every line.
+10. **CI: the 11 "fast" failures on GitHub's Windows runners are fixed on windows-phase (c019f5d). Please merge it
+    into mac-overview-3d and check that the fast Windows jobs on PR #1 go green.** The PC can't see the repo on
+    GitHub: its `gh` login is a different account, and no browser was available.
+    - **Root cause:** since 8f348ce (item 18 B2), switching the translator on checks `vigem.driver_installed()`
+      before handing the pad to the tracker. The app fixtures in test_translator and test_hidhide (and the PS4 ones in
+      the full job) use a fake pad, but that check asked the real machine. The PC has ViGEmBus, so they passed there.
+      GitHub's runners don't, so they failed. It isn't the conftest tracker guard, busy_retry or the pop-ups.
+    - **Reproduced on the PC** with ViGEmBus and HidHide hidden: the same 11 failures. After the fix, 0 failures in the
+      CI fast set, as a clean PC and as the real PC (plus 8 PS4 tests of the full job).
+    - **The app is right:** on a PC without ViGEmBus the switch must say so. A new test covers that answer.
+    - **Rule of thumb:** a test with a fake pad says `driver_installed` is True itself. It never relies on the machine.
+11. **CI: why "fast (macos-14)" never starts. Not found: the PC can't open the run page.** Please read the macos-14
+    job's annotation on the run page, and tell the owner what it says.
+    - The workflow looks right. `macos-14` is a valid label. The concurrency group cancels whole runs, not one job.
+      The `if:` is the same for all three matrix entries. And the Windows jobs of the same runs start.
+    - Cancelled within a second, with no steps and no log, is how GitHub reports a billing or policy block. The
+      repo is private, and macOS minutes count 10× against the free allowance, so a $0 spending limit or a used-up
+      allowance can stop macOS while Windows still runs. A runner policy in the account's Actions settings is the
+      other likely cause. Either way the owner changes it in GitHub settings, not in the workflow.
+12. **Item 9 checked with real Windows drawing: it works.** My item 7 and 9 numbers for Bengali and Arabic were
+    wrong. Off-screen Qt on Windows has no fallback for those scripts, so it measured empty boxes, not letters. The
+    de, fr and ru numbers were real.
+    - **Real drawing** (`QT_QPA_PLATFORM=windows`, the audit on pages and Help): bn, ar, de, fr and ru have 0 issues at
+      1280 × 820. At 900 × 600 they scroll the same pages English does. The only extra: Arabic's "Sticks" tab label
+      on Overview is 2–4 px over.
+    - **Bengali Settings looks right on Windows:** the letters draw, and the Your controller pills fit.
+    - Your 1.6 and 1.3 script factors (`design.script_width`, `SCRIPT_WIDTH`) came from my box measurements, so
+      they're too big. The pills look fine, just wider than they need to be. Your call whether to drop them.
+    - `test_i18n_fit` on Windows still fails for bn and ar only, plus Settings scrolling in bn. That's the same
+      off-screen box problem. It needs a skip there, or a check that the font really has the letters
+      (`QFontMetrics.inFontUcs4`).
+13. **The translator crash: your test change is fine, and it's test-only.** A probe found 1,491 leftover top-level
+    widgets in that process, including 44 MainWindows from earlier tests. The real app has one. A conftest teardown
+    that closes and deletes leftover top-level widgets after each test would remove the cause for good.
