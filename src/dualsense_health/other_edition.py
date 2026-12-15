@@ -150,7 +150,7 @@ def _is_other_program(program: str | None, other: Path) -> bool:
     """A program path (a tracker's, a login entry's) that belongs to the other edition's app."""
     if not program:
         return False
-    if program == str(other) or program.startswith(str(other) + "/"):
+    if program == str(other) or program.startswith(str(other) + os.sep):
         return True
     # a renamed or moved copy of the other app: inside some .app, and named for the other edition
     return ".app/" in program and launch.program_edition(program) != edition.name()
