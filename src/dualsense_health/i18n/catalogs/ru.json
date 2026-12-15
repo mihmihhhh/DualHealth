@@ -1946,5 +1946,9 @@
   "other": "Самопроизвольное нажатие {who}: {n}"
  },
  "✓ done": "✓ готово",
- "✓ patchy": "✓ неровно"
+ "✓ patchy": "✓ неровно",
+ "Move {app} to Applications first": "Сначала переместите {app} в «Программы»",
+ "You're opening {app} from its installer. From there, macOS runs a temporary copy: it starts slowly and can't start with your Mac. Drag {app} onto the Applications shortcut, eject the installer, then open {app} from Applications.": "Вы открываете {app} из установщика. Оттуда macOS запускает временную копию: она медленно стартует и не может запускаться вместе с Mac. Перетащите {app} на ярлык «Программы», извлеките установщик и откройте {app} из «Программ».",
+ "Show Applications": "Показать «Программы»",
+ "Open it anyway": "Всё равно открыть"
 }

@@ -2026,5 +2026,9 @@
   "other": "ضغط {who} نفسه {n} مرة"
  },
  "✓ done": "✓ تم",
- "✓ patchy": "✓ متقطع"
+ "✓ patchy": "✓ متقطع",
+ "Move {app} to Applications first": "انقل {app} إلى التطبيقات أولًا",
+ "You're opening {app} from its installer. From there, macOS runs a temporary copy: it starts slowly and can't start with your Mac. Drag {app} onto the Applications shortcut, eject the installer, then open {app} from Applications.": "أنت تفتح {app} من المثبّت. من هناك يشغّل macOS نسخة مؤقتة: تبدأ ببطء ولا يمكنها أن تبدأ مع جهاز Mac. اسحب {app} إلى اختصار التطبيقات، وأخرج المثبّت، ثم افتح {app} من التطبيقات.",
+ "Show Applications": "إظهار التطبيقات",
+ "Open it anyway": "افتحه على أي حال"
 }

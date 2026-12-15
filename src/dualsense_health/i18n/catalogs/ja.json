@@ -1826,5 +1826,9 @@
   "other": "{who}が勝手に{n}回押されました"
  },
  "✓ done": "✓ 完了",
- "✓ patchy": "✓ ややぎこちない"
+ "✓ patchy": "✓ ややぎこちない",
+ "Move {app} to Applications first": "{app}を先に「アプリケーション」へ",
+ "You're opening {app} from its installer. From there, macOS runs a temporary copy: it starts slowly and can't start with your Mac. Drag {app} onto the Applications shortcut, eject the installer, then open {app} from Applications.": "{app}をインストーラーから開いています。そこからだとmacOSは一時的なコピーを動かすため、起動が遅く、Macと一緒に起動できません。{app}を「アプリケーション」のショートカットにドラッグし、インストーラーを取り出してから、「アプリケーション」の{app}を開いてください。",
+ "Show Applications": "「アプリケーション」を表示",
+ "Open it anyway": "このまま開く"
 }

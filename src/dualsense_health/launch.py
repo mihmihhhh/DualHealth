@@ -156,6 +156,10 @@ def run(argv: list[str] | None = None) -> None:
 
         games_main(args[1:])
     else:
+        from .ui import move_to_apps
+
+        if move_to_apps.from_installer():  # opened inside the .dmg: say so before anything heavy loads
+            move_to_apps.offer()
         from .ui.main_window import main as app_main
 
         app_main()

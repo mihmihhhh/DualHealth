@@ -962,7 +962,8 @@ def _pointing_buttons(box: QMessageBox) -> None:
         b.setCursor(Qt.CursorShape.PointingHandCursor)
 
 
-def ask(parent: QWidget, title: str, text: str, yes: str, no: str | None = None) -> bool:
+def ask(parent: QWidget | None, title: str, text: str, yes: str, no: str | None = None,
+        yes_is_safe: bool = False) -> bool:
     """A calm confirmation (UX audit P2-9): the app's own colours, no "?" icon, buttons named for what they do, short
     text. The safe answer is the default, so Enter or Esc never confirms something permanent by accident."""
     if QMessageBox.question is not _PLAIN_QUESTION:  # patched by a test or a tool: let it answer
@@ -976,7 +977,7 @@ def ask(parent: QWidget, title: str, text: str, yes: str, no: str | None = None)
     box.setInformativeText(text)
     yes_b = box.addButton(yes, QMessageBox.ButtonRole.AcceptRole)
     no_b = box.addButton(no or tr("Not now"), QMessageBox.ButtonRole.RejectRole)
-    box.setDefaultButton(no_b)
+    box.setDefaultButton(yes_b if yes_is_safe else no_b)  # yes_is_safe: "yes" is the recommended, harmless answer
     box.setEscapeButton(no_b)
     _pointing_buttons(box)
     box.exec()

@@ -1866,5 +1866,9 @@
   "other": "{who} hat sich {n}-mal selbst gedrückt"
  },
  "✓ done": "✓ fertig",
- "✓ patchy": "✓ holprig"
+ "✓ patchy": "✓ holprig",
+ "Move {app} to Applications first": "Bewege {app} zuerst in „Programme“",
+ "You're opening {app} from its installer. From there, macOS runs a temporary copy: it starts slowly and can't start with your Mac. Drag {app} onto the Applications shortcut, eject the installer, then open {app} from Applications.": "Du öffnest {app} aus dem Installer. Von dort startet macOS eine vorübergehende Kopie: Sie startet langsam und kann nicht mit deinem Mac starten. Zieh {app} auf die Verknüpfung „Programme“, wirf den Installer aus und öffne {app} dann aus „Programme“.",
+ "Show Applications": "„Programme“ zeigen",
+ "Open it anyway": "Trotzdem öffnen"
 }

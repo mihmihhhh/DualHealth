@@ -1,6 +1,6 @@
 """DualSense Health: diagnostics, calibration and long-term health tracking for the PS5 DualSense."""
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 
 def _utf8_output() -> None:

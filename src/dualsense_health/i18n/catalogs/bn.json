@@ -1866,5 +1866,9 @@
   "other": "{who} {n} বার নিজে নিজে চাপা পড়েছে"
  },
  "✓ done": "✓ হয়েছে",
- "✓ patchy": "✓ কিছুটা অসমান"
+ "✓ patchy": "✓ কিছুটা অসমান",
+ "Move {app} to Applications first": "আগে {app} অ্যাপ্লিকেশনে সরান",
+ "You're opening {app} from its installer. From there, macOS runs a temporary copy: it starts slowly and can't start with your Mac. Drag {app} onto the Applications shortcut, eject the installer, then open {app} from Applications.": "আপনি ইনস্টলার থেকে {app} খুলছেন। সেখান থেকে macOS একটি অস্থায়ী কপি চালায়: এটি ধীরে খোলে এবং Mac চালু হলে নিজে চালু হতে পারে না। {app} অ্যাপ্লিকেশন শর্টকাটে টেনে আনুন, ইনস্টলার বের করুন, তারপর অ্যাপ্লিকেশন থেকে {app} খুলুন।",
+ "Show Applications": "অ্যাপ্লিকেশন দেখান",
+ "Open it anyway": "তবুও খুলুন"
 }

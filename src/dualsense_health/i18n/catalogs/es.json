@@ -1906,5 +1906,9 @@
   "other": "{who} se pulsó solo {n} veces"
  },
  "✓ done": "✓ hecho",
- "✓ patchy": "✓ irregular"
+ "✓ patchy": "✓ irregular",
+ "Move {app} to Applications first": "Mueve {app} a Aplicaciones primero",
+ "You're opening {app} from its installer. From there, macOS runs a temporary copy: it starts slowly and can't start with your Mac. Drag {app} onto the Applications shortcut, eject the installer, then open {app} from Applications.": "Estás abriendo {app} desde su instalador. Desde ahí, macOS ejecuta una copia temporal: arranca despacio y no puede iniciarse con tu Mac. Arrastra {app} al acceso directo de Aplicaciones, expulsa el instalador y abre {app} desde Aplicaciones.",
+ "Show Applications": "Mostrar Aplicaciones",
+ "Open it anyway": "Abrir de todos modos"
 }

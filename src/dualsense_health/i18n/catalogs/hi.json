@@ -1866,5 +1866,9 @@
   "other": "{who} {n} बार खुद दबा"
  },
  "✓ done": "✓ हो गया",
- "✓ patchy": "✓ असमान"
+ "✓ patchy": "✓ असमान",
+ "Move {app} to Applications first": "पहले {app} को Applications में ले जाएँ",
+ "You're opening {app} from its installer. From there, macOS runs a temporary copy: it starts slowly and can't start with your Mac. Drag {app} onto the Applications shortcut, eject the installer, then open {app} from Applications.": "आप {app} को उसके इंस्टॉलर से खोल रहे हैं। वहाँ से macOS एक अस्थायी कॉपी चलाता है: वह धीरे खुलती है और Mac के साथ शुरू नहीं हो सकती। {app} को Applications शॉर्टकट पर खींचें, इंस्टॉलर बाहर निकालें, फिर {app} को Applications से खोलें।",
+ "Show Applications": "Applications दिखाएँ",
+ "Open it anyway": "फिर भी खोलें"
 }

@@ -1946,5 +1946,9 @@
   "other": "{who}: {n} samoczynnego naciśnięcia"
  },
  "✓ done": "✓ gotowe",
- "✓ patchy": "✓ nierówna"
+ "✓ patchy": "✓ nierówna",
+ "Move {app} to Applications first": "Najpierw przenieś {app} do Aplikacji",
+ "You're opening {app} from its installer. From there, macOS runs a temporary copy: it starts slowly and can't start with your Mac. Drag {app} onto the Applications shortcut, eject the installer, then open {app} from Applications.": "Otwierasz {app} z instalatora. Stamtąd macOS uruchamia tymczasową kopię: startuje powoli i nie może uruchamiać się razem z komputerem Mac. Przeciągnij {app} na skrót Aplikacje, wysuń instalator, a potem otwórz {app} z Aplikacji.",
+ "Show Applications": "Pokaż Aplikacje",
+ "Open it anyway": "Otwórz mimo to"
 }
