@@ -46,6 +46,11 @@ _ap.add_argument("--views")
 _ap.add_argument("--list", action="store_true")
 _ap.add_argument("--mode", default="dark", choices=("dark", "light"))
 _ap.add_argument("--seeded", action="store_true", help="a month of recorded history + known issues (History with data)")
+_ap.add_argument(
+    "--wide", type=float, default=0.0,
+    help="headroom check: every font this many percent larger (pixel sizes in style sheets and ui_font), a stand-in "
+    "for Windows' Segoe UI and script fonts, which are wider and taller than the Mac's",
+)
 ARGS = _ap.parse_args()
 os.environ["DSH_LANGUAGE"] = ARGS.lang
 os.environ["DSH_DATA_DIR"] = tempfile.mkdtemp(prefix="dsh-i18n-audit-")
@@ -60,6 +65,20 @@ from dualsense_health.monitor import settings  # noqa: E402
 settings.save("intro", False)
 settings.save("welcome_seen", 99)
 settings.save("language", ARGS.lang if ARGS.lang in i18n.LANGUAGES else "system")
+
+if ARGS.wide:  # before any widget exists: every pixel font size grows by the factor (widths and heights both)
+    from PySide6.QtWidgets import QApplication as _QA
+
+    from dualsense_health.ui import theme as _theme
+
+    _k = 1.0 + ARGS.wide / 100.0
+    _px = re.compile(r"(font-size:\s*)(\d+(?:\.\d+)?)px")
+    _grow = lambda css: _px.sub(lambda m: f"{m.group(1)}{round(float(m.group(2)) * _k)}px", css)  # noqa: E731
+    _ui_font = _theme.ui_font
+    _theme.ui_font = lambda size=13, *a, **kw: _ui_font(size * _k, *a, **kw)
+    _qa_set, _w_set = _QA.setStyleSheet, QWidget.setStyleSheet
+    _QA.setStyleSheet = lambda self, css: _qa_set(self, _grow(css))
+    QWidget.setStyleSheet = lambda self, css: _w_set(self, _grow(css))
 
 from dualsense_health.sim.driver import AppDriver  # noqa: E402
 
