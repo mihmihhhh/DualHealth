@@ -341,7 +341,8 @@ class MainWindow(QMainWindow):
         self.hub.connected.connect(self._on_connected)
         self.hub.disconnected.connect(
             lambda r: (self.subtitle.setText(tr("Not connected")), self._colour_status(False)))
-        self.offline = OfflineVeil(stage, lambda: self.go("Help"), lambda: self.hub.other_pad)
+        self.offline = OfflineVeil(stage, lambda: self.go("Help"), lambda: self.hub.other_pad,
+                                   on_demo=None if simulate else self.open_demo)
         from .hold_hint import HoldHint
 
         self.hold_hint = HoldHint(stage)  # "hold R1 to go to …" on the Buttons page (owner, 2026-12-13)
@@ -661,6 +662,13 @@ class MainWindow(QMainWindow):
             self.notice._reposition()
             QTimer.singleShot(0, self._settle_notice)  # the layout has its new rows only after this event
         self._update_veil()
+
+    def open_demo(self) -> None:
+        """"No DualSense? Try a demo": the app on a simulated healthy controller, in its own window and data folder."""
+        from .. import launch
+
+        if not launch.open_demo():
+            self.toast(tr("The demo couldn't start."))
 
     def go(self, name: str) -> None:
         i = PAGES.index(name)

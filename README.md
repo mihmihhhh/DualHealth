@@ -40,6 +40,8 @@ Test every part, fix stick drift, and keep a record of how your controller is do
 <sub><b>Lite</b>: the same features, without the 3D controller; much lighter (on the Mac a 32 MB download instead of 115 MB,
 and about a quarter of the memory). Install one or the other: on Windows, setup offers to remove the other edition and
 keeps your history; on a Mac, the app offers to move the other one to the Bin.</sub><br>
+<sub><b>No DualSense yet?</b> Install it anyway and press <b>Try a demo</b>: the whole app on a simulated controller, the
+3D model included (in the full version), with nothing saved to your history.</sub><br>
 <sub>Windows 10 and 11 · Macs with Apple silicon (M1 and later) · <a href="../../releases">All releases</a></sub>
 
 <br><br>
