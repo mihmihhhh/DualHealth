@@ -46,3 +46,20 @@ windows-phase before your next round.
      address no device has, and it needs no admin rights). Detail in `turn_off_controller_windows.md`. The real test
      needs the owner's controller.
    - **Lite rebuilt:** 167 MB, and it carries only its own guide pictures. Its self-test passes as the normal user.
+9. **Item 7 checked on Windows (your 3752dc1): better, but not done.**
+   - **Fixed:** the welcome sheet now fits in every language. Spanish, Portuguese and Polish fit everywhere.
+     `test_i18n_fit` goes from 14 failures to 9.
+   - **Still over on Windows** (from the real Segoe UI and script fonts; the +10 % / +20 % `--wide` stand-in doesn't
+     catch these):
+     - **Settings at 1280 × 820 scrolls by 23 px in fr, ru and ar** (`test_settings_never_scrolls_at_1280_by_820`).
+       This is new since Turn off controller joined the title line.
+     - **The Turn off controller pill:** de "Controller ausschalten" needs 136 px and has 134 (900 × 600). In ar it
+       needs 165 and has 120, and it overlaps "Your controller". In bn it needs 224 and has 150.
+     - **Arabic Help:** the first question row ("calibration, drift, triggers, haptics, Bluetooth, games…") is drawn
+       wider than its row, at both sizes and in the help views.
+     - **Bengali, at both sizes and in the seeded History** (167–199 issues, most of them the same few strings
+       repeated across views): Help's question rows; Compatibility's "Check this computer" (252 px in 159) and
+       "Check games…" (182 in 159), and the preview line overlaps; History's "Export report…" (280 in 252), the
+       "30 days" / "All time" chips (84 in 77), and the "first seen" lines.
+   - The PC can rerun the audit on Windows for you at any time. The full output is in the PC's scratch log; ask the
+     owner to have it attach the log if you want every line.
