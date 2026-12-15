@@ -62,7 +62,7 @@ ANGLES = {
         "fade": (0.34, 0.58),
     },
 }
-DEFAULT_ANGLE = 1
+DEFAULT_ANGLE = 2  # owner's pick, 2026-12-15: low shot along the grip
 TITLE, SUBTITLE, PILL = "DualHealth", "A health check for your\nPS5 DualSense controller.", "Windows · macOS · Free"
 
 
