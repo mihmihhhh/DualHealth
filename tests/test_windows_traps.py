@@ -70,6 +70,7 @@ def test_reduce_motion_unknown_means_animate():
     assert theme.windows_reduce_motion(Broken()) is False
 
 
+@pytest.mark.real_os_motion
 @pytest.mark.skipif(sys.platform != "win32", reason="the real Windows call")
 def test_reduce_motion_real_windows_call_answers():
     from dualsense_health.ui import theme

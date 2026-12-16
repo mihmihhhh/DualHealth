@@ -42,4 +42,5 @@ select = ["E", "F", "I", "UP", "B"]
 testpaths = ["tests"]
 # an exception in a background thread (reader, tracker, writer) must fail the test, not just warn
 filterwarnings = ["error::pytest.PytestUnhandledThreadExceptionWarning"]
-markers = ["slow: builds the real window once per language (tests/test_i18n_fit.py); skip with -m 'not slow'"]
+markers = ["slow: builds the real window once per language (tests/test_i18n_fit.py); skip with -m 'not slow'",
+           "real_os_motion: asks the real system for its Reduce motion setting (the others pretend it is off)"]

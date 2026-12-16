@@ -195,6 +195,7 @@ def test_the_mac_bundle_carries_appkit_so_the_check_works_when_frozen():
         assert module in hidden, module  # os_reduce_motion() imports AppKit.NSWorkspace
 
 
+@pytest.mark.real_os_motion
 @pytest.mark.skipif(sys.platform != "darwin", reason="AppKit is the Mac's")
 def test_the_real_mac_call_answers():
     assert theme.os_reduce_motion() in (True, False)

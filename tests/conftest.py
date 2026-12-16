@@ -138,6 +138,20 @@ def _no_checkup_outlives_its_test():
 
 
 @pytest.fixture(autouse=True)
+def _system_does_not_ask_for_reduced_motion(request, monkeypatch):
+    """The system's Reduce motion always wins in the app, so a machine that asks for it (GitHub's Windows runners have
+    "Show animations" off) would lock the Settings switch in every test. Tests pretend the system doesn't ask, unless
+    marked real_os_motion; tests about the rule set it themselves."""
+    if "real_os_motion" in request.keywords:
+        return
+    try:
+        from dualsense_health.ui import theme
+    except ImportError:  # no PySide6 here
+        return
+    monkeypatch.setattr(theme, "os_reduce_motion", lambda: False)
+
+
+@pytest.fixture(autouse=True)
 def _english_by_default():
     """Every test starts in English (a test that switches language must not leak it into the next one)."""
     from dualsense_health import i18n
