@@ -7,6 +7,8 @@
 - Kept: the newest 7 days, plus the first backup of each of the last 12 months (≈ 19 folders; the history is small).
 - Used automatically: a history database that can't be opened is moved aside (never deleted) and the newest backup
   is restored; a settings/controllers file that is damaged and has no usable `.bak` falls back to its newest backup.
+- Optional (Settings ▸ Backup & sync, off by default): the same moment also writes one snapshot zip to the person's own
+  iCloud Drive / OneDrive folder (storage/snapshot.py), on a worker thread, never raising.
 - "Delete history" also deletes the history copies here: a deleted history must not live on in a backup.
 """
 
@@ -68,6 +70,9 @@ def make(db: sqlite3.Connection, data: Path, now: float | None = None) -> Path:
             except OSError:
                 pass
     prune(data)
+    from . import snapshot
+
+    snapshot.after_daily_backup(data)  # off by default; on: a copy in the person's own cloud folder, on a worker thread
     return folder
 
 

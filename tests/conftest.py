@@ -16,6 +16,9 @@ os.environ.setdefault("DSH_NO_3D", "1")
 os.environ.setdefault("DSH_DATA_DIR", tempfile.mkdtemp(prefix="dsh-tests-"))
 # and never the real HidHide: a test must never hide the owner's controller from their games (translator/hidhide.py)
 os.environ["DSH_NO_HIDHIDE"] = "1"
+# and never the owner's real iCloud Drive or OneDrive: cloud folders are looked for under this empty scratch "home"
+# (storage/snapshot.py cloud_home); a test that wants a cloud folder builds one inside it or passes its own
+os.environ["DSH_CLOUD_HOME"] = tempfile.mkdtemp(prefix="dsh-cloud-home-")
 # tests read English unless they say otherwise: never the language of the machine they run on
 os.environ.setdefault("DSH_LANGUAGE", "en")
 

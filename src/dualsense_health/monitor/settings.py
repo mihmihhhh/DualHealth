@@ -17,6 +17,12 @@ DEFAULTS = {"background_tracking": False, "reduced_motion": False, "health_notic
             "xbox_translator": False, "xbox_translator_accepted": 0,
             "xbox_translator_hide": False,  # hide the DualSense from games (HidHide): opt-in, asked first (owner 12-14)
             "xbox_translator_kind": "xbox",  # what games see: "xbox" or "playstation" (a PS4 controller, §98)
+            "cloud_backup": False,  # a snapshot zip in the person's own iCloud Drive / OneDrive (storage/snapshot.py)
+            "cloud_backup_folder": "",  # "" = the folder found on this computer; else the one the person chose
+            "cloud_backup_last": 0.0,  # when this computer last wrote one
+            "restore_offered": False,  # the one unprompted "bring back your history?" on a new computer was asked
+            "update_notice": False,  # a quiet line when a new version is out, at most once a day (update_notice.py)
+            "update_notice_last": 0.0, "update_notice_seen": "",
             "language": "system"}  # "system" = the OS language if it is one of the 12 (i18n/languages.py), else English
 # controller_colour / studio_light: the Overview's 3D controller (ui/widgets/hero3d.py)
 

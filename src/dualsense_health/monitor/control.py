@@ -75,6 +75,12 @@ def stop(grace_s: float = GRACE_S, everything: bool = False) -> None:
     elif notice.wanted():
         return  # the translator is still on and needs the tracker (and its login entry): it stops recording only
     autostart.disable()
+    halt(grace_s)
+
+
+def halt(grace_s: float = GRACE_S) -> None:
+    """End a running tracker process, and nothing else: no setting and no login entry changes. A restore from a backup
+    needs the history and the settings quiet for a moment, then starts it again if it was on."""
     pid = running_pid()
     if not pid:
         return
