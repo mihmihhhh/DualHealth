@@ -84,7 +84,7 @@ SEVERITY_WORDS = {"good": mark("Good"), "watch": mark("Worth a look"),  # labels
 
 
 def _motion_off() -> bool:
-    return os.environ.get("DSH_REDUCED_MOTION") == "1"
+    return os.environ.get("DSH_REDUCED_MOTION") == "1" or bool(theme.REDUCED_MOTION)  # tests, or Settings / the system
 
 
 # ---------------------------------------------------------------------------------------------- background work

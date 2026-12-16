@@ -204,6 +204,28 @@ def os_reduce_motion() -> bool:
         return False
 
 
+def motion_reduced(chosen: bool | None = False) -> bool:
+    """Whether the app holds still. The computer's own Reduce motion (macOS Accessibility ▸ Display, Windows "Show
+    animations" off) ALWAYS wins: the app's switch cannot turn motion back on against it. When the computer doesn't ask,
+    the app's own choice (Settings ▸ Reduce motion) decides. DSH_REDUCED_MOTION=1 forces it for tests and tools."""
+    import os
+
+    return os.environ.get("DSH_REDUCED_MOTION") == "1" or bool(chosen) or os_reduce_motion()
+
+
+def os_motion_note() -> str:
+    """Why Settings ▸ Reduce motion is locked on, in the person's own system's words ("" when it isn't)."""
+    import sys
+
+    from ..i18n import tr
+
+    if not os_reduce_motion():
+        return ""
+    if sys.platform == "win32":
+        return tr("Windows asks for less animation (Settings ▸ Accessibility ▸ Visual effects).")
+    return tr("Your Mac asks for reduced motion (System Settings ▸ Accessibility ▸ Display).")
+
+
 def ui_font(size: float = 13, weight: QFont.Weight = QFont.Weight.Normal, tracking: float = 0.0) -> QFont:
     """Pixel-sized fonts (same on macOS 72 dpi and Windows 96 dpi). tracking = extra letter spacing in px."""
     f = QFont()

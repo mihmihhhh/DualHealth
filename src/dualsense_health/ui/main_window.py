@@ -222,6 +222,7 @@ class MainWindow(QMainWindow):
         self.stage = stage
         self.styler = theme.ScopedStyle(stage, self._style_roots)
         theme.REDUCED_MOTION = stage.reduced_motion
+        self._os_motion = theme.os_reduce_motion()  # re-read when the window is activated again (refresh_os_motion)
         root = QVBoxLayout(stage)
         root.setContentsMargins(44, 34, 44, 28)
         root.setSpacing(0)
@@ -1014,12 +1015,36 @@ class MainWindow(QMainWindow):
         self._colour_status(False)
 
     def set_reduced_motion(self, on: bool) -> None:
+        on = bool(on) or theme.os_reduce_motion()  # the computer's own Reduce motion always wins over the switch
         self.stage.set_reduced_motion(on)
         theme.REDUCED_MOTION = on
         for page in self.pages:  # the 3D controller on the Overview: no idle float, no camera glides
             hook = getattr(page, "set_reduced_motion", None)
             if callable(hook):
                 hook(on)
+
+    def refresh_os_motion(self) -> None:
+        """The computer's Reduce motion may have changed while the app was in the background: read it again and, if it
+        did, apply it at once (no restart). It always wins; when it goes off the app's own saved choice is back in
+        charge. Nothing happens while it is unchanged, so an explicit change from Settings is never overridden."""
+        from ..monitor import settings
+
+        if not hasattr(self, "_os_motion") or not getattr(self, "pages", None):
+            return  # still being built
+        now = theme.os_reduce_motion()
+        if now == self._os_motion:
+            return
+        self._os_motion = now
+        for page in self.pages:
+            sync = getattr(page, "sync_os_motion", None)
+            if callable(sync):
+                sync()
+        self.set_reduced_motion(theme.motion_reduced(settings.load().get("reduced_motion")))
+
+    def changeEvent(self, e) -> None:  # noqa: N802
+        super().changeEvent(e)
+        if e.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self.refresh_os_motion()
 
     def set_theme(self, mode: str) -> None:
         if mode != theme.MODE:

@@ -458,8 +458,8 @@ class SettingsPage(QWidget):
         left.addWidget(SettingRow(tr("Use the controller here"),
                                   tr("L1 / R1 change page, Options opens the page list, D-pad moves, Cross selects, "
                                      "Circle goes back. Works only in this window."), self.pad))
-        left.addWidget(SettingRow(tr("Reduce motion"), tr("Stops the moving background and idle animations."),
-                                  self.motion))
+        self.motion_row = SettingRow(tr("Reduce motion"), self.MOTION_TEXT, self.motion)
+        left.addWidget(self.motion_row)
         left.addWidget(self.cues_row)  # an app preference; its columns stay level (a one-line explanation)
         if not edition.lite():  # the 4K model is for the 3D controller: Lite has none, so no row
             left.addWidget(self.hd_row)
@@ -502,6 +502,7 @@ class SettingsPage(QWidget):
             if hasattr(hub, sig):
                 getattr(hub, sig).connect(lambda *_: self._update_cues())
         self.motion.toggled.connect(lambda on: (settings.save("reduced_motion", on), on_motion(on)))
+        self.sync_os_motion()
         self.hint = hint(tr("Changes apply straight away.") + "\n" + key_text(tr("Ctrl+M turns all sound off or on.")))
         # About lives in the bottom row (Settings has no spare height for it: it must not scroll at 1280 × 820)
         self.about_btn = Pill(tr("About"))
@@ -611,6 +612,26 @@ class SettingsPage(QWidget):
 
         settings.save("music", on)
         player().set_music(on)
+
+    MOTION_TEXT = tr("Stops the moving background and idle animations.")
+
+    def sync_os_motion(self) -> None:
+        """When the computer itself asks for reduced motion (macOS Accessibility ▸ Display, Windows "Show animations"
+        off) the app always holds still: the switch shows On, can't be changed, and says why. Otherwise it is the app's
+        own switch again, showing the saved choice. Nothing is saved here: the person's own choice is kept for when the
+        computer stops asking. (Called at the start and whenever the window becomes active again.)"""
+        note = theme.os_motion_note()
+        if bool(note) != getattr(self, "_motion_locked", None):  # None: the first call always sets it up
+            self._motion_locked = bool(note)
+            self.motion.setEnabled(not note)
+            self.motion.set_on(True if note else bool(settings.load()["reduced_motion"]))
+            self.motion_row.setCursor(Qt.CursorShape.ArrowCursor if note else Qt.CursorShape.PointingHandCursor)
+            self.motion_row.setToolTip(note)
+            self.motion.setToolTip(note)
+            self.motion_row.sub.setAccessibleDescription(note or self.MOTION_TEXT)
+            self.motion_row.sub.set_html(_html(note or self.MOTION_TEXT))
+            if hasattr(self, "wrap"):
+                self._fit_rows((self.wrap.width() - 64) // 2)
 
     def _on_update(self) -> None:
         """The answer to "Check for updates" is a quiet line over the buttons (the page has no spare height)."""
@@ -853,6 +874,8 @@ class SettingsPage(QWidget):
         self.track.set_on(False)
         for key, sw in (("health_notices", self.notes), ("intro", self.intro), ("controller_nav", self.pad),
                         ("reduced_motion", self.motion), ("sounds", self.sounds), ("music", self.music)):
+            if key == "reduced_motion" and getattr(self, "_motion_locked", False):
+                continue  # the computer asks for reduced motion: the switch stays On and locked (sync_os_motion)
             if sw.on != bool(cfg[key]):
                 sw.set_on(bool(cfg[key]), emit=True)  # the same path as the person flipping it: applies and saves
         for key, slider in self.volume.sliders.items():

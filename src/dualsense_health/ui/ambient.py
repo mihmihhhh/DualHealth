@@ -166,9 +166,8 @@ class AmbientStage(QWidget):
                 from ..monitor import settings
                 from ..storage.jsonfile import read_dict
 
-                chosen = read_dict(settings._file()).get("reduced_motion")
-                # never chosen in the app: follow the computer's own "Reduce motion" (UX audit P2-15)
-                self.reduced_motion = bool(chosen) if chosen is not None else theme.os_reduce_motion()
+                # the computer's own "Reduce motion" always wins; otherwise the app's own choice (theme.motion_reduced)
+                self.reduced_motion = theme.motion_reduced(read_dict(settings._file()).get("reduced_motion"))
             except Exception:  # noqa: BLE001
                 pass
         if not self.reduced_motion:
