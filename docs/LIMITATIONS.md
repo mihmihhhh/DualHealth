@@ -195,9 +195,12 @@ list at the end rather than deleting it.
   screens differ, so this is unconfirmed. *Not explored* (§67)
 - **Still open on Windows 10**: headphones; uninstall and reinstall; games and coexistence (Steam Input, DSX,
   DS4Windows, HidHide); the UI pass (60 fps, display scaling, dark/light, reduced motion). *Not explored* (handover §7)
-- **Packaging**: the Windows build is large (~630 MB) and isn't signed (SmartScreen will warn). The installer is built
-  by CI; it has not been tried on a clean real PC. The Mac app is built by CI and ad-hoc signed, but not notarised, so
-  macOS asks once to open it (README, docs/RELEASE_MAC.md). Only one edition (full or Lite) should be installed at a
+- **Packaging**: the Windows build is large (~630 MB) and isn't signed (SmartScreen will warn: More info ▸ Run anyway;
+  Microsoft Defender may also flag an unsigned PyInstaller app as a false positive: the README says how to check the
+  SHA-256 and allow it). The installer is built by CI; it has not been tried on a clean real PC. The Mac app is built by
+  CI and ad-hoc signed, but not notarised, so on macOS 15 and later the first open needs System Settings ▸ Privacy &
+  Security ▸ Open Anyway (right-click ▸ Open only works on macOS 14; README, docs/RELEASE_MAC.md). Both stay this way
+  until the owner buys the Apple and Microsoft certificates. Only one edition (full or Lite) should be installed at a
   time. *Gap* (§71, §84)
 - **Windows draws a few symbols as empty boxes** (the menu pill's "⌃"), so Windows uses the words Cross/Circle
   instead of ✕ ○. *Known problem* (§71, §81)

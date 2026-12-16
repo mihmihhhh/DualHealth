@@ -10,8 +10,8 @@
 #          with --lite: "DualHealth Lite.app", DualHealth-Lite-<version>-mac-<arch>.dmg, DualHealth-Lite-mac.dmg,
 #                      SHA256-mac-lite.txt (the two builds never overwrite each other; both can be installed together)
 # Signing: AD-HOC by default (`codesign -s -`): enough for the app to launch on Apple Silicon, but Gatekeeper still
-# asks the person to right-click > Open the first time. Developer ID signing and notarisation need the owner's Apple
-# account and are NOT done here: docs/RELEASE_MAC.md has the exact steps. If DSH_SIGN_IDENTITY is set (a "Developer ID
+# asks the person to use System Settings > Privacy & Security > Open Anyway the first time. Developer ID signing and
+# notarisation need the owner's Apple account and are NOT done here: docs/RELEASE_MAC.md has the exact steps. If DSH_SIGN_IDENTITY is set (a "Developer ID
 # Application: ..." name) the app is signed with it, hardened runtime and entitlements, ready for notarytool.
 # Never touches your data folder or your login items (the self-test uses a throwaway folder; DSH_SKIP_SMOKE=1 skips it).
 # Environment: DSH_BUNDLE=lite is the same as --lite.
@@ -56,7 +56,7 @@ if [ -n "${DSH_SIGN_IDENTITY:-}" ]; then
     SIGNING="Developer ID (not notarised yet)"
 else
     codesign --force --deep -s - "$APP" 2>&1 | tail -20
-    SIGNING="ad-hoc (right-click > Open the first time)"
+    SIGNING="ad-hoc (Privacy & Security > Open Anyway the first time)"
 fi
 codesign --verify --deep --strict "$APP" 2>&1 | tail -5
 

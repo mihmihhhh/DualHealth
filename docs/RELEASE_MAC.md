@@ -30,17 +30,30 @@ tools/macos/build.sh          # on a Mac, from the project folder; about 1.5 min
 ### What the person sees without notarisation (the build as it is today)
 
 The app is ad-hoc signed: it **launches on Apple Silicon**, but Apple has not vouched for it. After downloading, the
-first open shows *"DualHealth can't be opened because Apple cannot check it for malicious software"* (or *"…is from an
-unidentified developer"*). The way through, once:
+first open shows *"DualHealth" Not Opened: Apple could not verify "DualHealth" is free of malware* (older macOS:
+*"…can't be opened because Apple cannot check it for malicious software"*). On **macOS 15 and later (including 26 and 27)**
+right-click ▸ Open no longer gets past it for an app that isn't notarised. The way through, once (the README and every
+release page say the same, in the same words):
 
-1. Drag **DualHealth** into **Applications** (from the disk image).
-2. **Right-click** (or Control-click) DualHealth in Applications ▸ **Open** ▸ **Open** in the dialog.
-   On macOS 15 and later the right-click route may only show *Done*: open **System Settings ▸ Privacy & Security**,
-   scroll to *"DualHealth" was blocked*, and press **Open Anyway**.
-3. From then on it opens like any other app.
+1. Drag **DualHealth** into **Applications** (from the disk image), eject the image, and open it from there.
+2. macOS says it can't check the app: press **Done** (not *Move to Bin*). This failed attempt is what makes the next
+   step available, for about an hour.
+3. Open **System Settings ▸ Privacy & Security**, scroll down to **Security**, and next to *"DualHealth" was blocked to
+   protect your Mac* press **Open Anyway**.
+4. Confirm with your password or Touch ID, then press **Open**.
+5. From then on it opens like any other app.
+
+On **macOS 14** the older route also works: right-click (or Control-click) DualHealth in Applications ▸ **Open** ▸ **Open**.
+Keep it as a note, not as the main path.
+
+Why the warning at all: DualHealth is free and isn't signed with a paid Apple Developer ID yet; nothing in it is harmful and
+the code is public. Each release carries `SHA256-mac.txt` / `SHA256-mac-lite.txt`: `shasum -a 256 <file>` should print the
+listed hash. (The Windows installer has the same story: SmartScreen's "Windows protected your PC" ▸ More info ▸ Run
+anyway, and Microsoft Defender may flag an unsigned PyInstaller app as a false positive; see the README's Install section.)
 
 Run it from **Applications**, not from the disk image: from the image macOS runs a copy that cannot register the
-start-at-login entry (`launch.in_transient_location()`), and it is slow. The README says so.
+start-at-login entry (`launch.in_transient_location()`), and it is slow. The README says so, and the app itself asks
+to be moved to Applications first when it is opened from the image (`ui/move_to_apps.py`).
 
 ## Signing and notarising (owner's Apple account)
 

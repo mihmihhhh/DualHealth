@@ -115,14 +115,31 @@ For the **DualSense**, over **USB or Bluetooth**. The DualSense Edge is recognis
 
 ## Install
 
+DualHealth is free, and it isn't signed with paid Apple or Microsoft certificates yet. So macOS and Windows don't
+know the app and ask you once before they open it. Nothing in it is harmful, and the code is public to
+[check](#free-and-open-source). The steps below are the way through.
+
 ### Windows
 
 1. **[Download the installer](../../releases/latest/download/DualHealth-setup.exe)** (`DualHealth-setup.exe`).
-2. Open it and press **Install**. No administrator rights are needed: it installs for you only.
-3. Plug in your DualSense with a USB cable, or pair it over Bluetooth, and open **DualHealth** from the Start menu.
+2. Open it. If Windows shows **"Windows protected your PC"**, choose **More info ▸ Run anyway**.
+3. Press **Install**. No administrator rights are needed: it installs for you only.
+4. Plug in your DualSense with a USB cable, or pair it over Bluetooth, and open **DualHealth** from the Start menu.
 
-> **"Windows protected your PC"?** The app isn't code-signed yet, so Windows SmartScreen may show this the first
-> time. Choose **More info ▸ Run anyway**.
+<details>
+<summary><b>Microsoft Defender (or another antivirus) blocked or removed the file?</b></summary>
+<br>
+That is a false positive: antivirus programs often distrust unsigned apps made with PyInstaller, as this one is. The file is
+safe. To be sure it is the one published here, check its SHA-256 (see <a href="#check-your-download">Check your download</a>).
+If it matches, allow it:
+
+1. Open **Windows Security ▸ Virus &amp; threat protection ▸ Protection history**.
+2. Choose the DualHealth item, then **Actions ▸ Allow on device** (or **Restore**).
+3. Download or open the installer again.
+
+If it keeps being flagged, you can tell Microsoft it is a false positive:
+<a href="https://www.microsoft.com/wdsi/filesubmission">microsoft.com/wdsi/filesubmission</a>.
+</details>
 
 **Uninstall:** Settings ▸ Apps ▸ DualHealth ▸ Uninstall. It asks whether to keep your history. Keeping it is the
 default, so a reinstall carries on where you left off.
@@ -138,15 +155,25 @@ edition is installed, the setup asks first, then removes it and keeps your histo
 
 1. **[Download DualHealth for Mac](../../releases/latest/download/DualHealth-mac.dmg)** (`DualHealth-mac.dmg`).
    It is for Macs with Apple silicon (M1 and later).
-2. Open the downloaded file and drag **DualHealth** onto **Applications**. Then open it from **Applications**, not
-   from the disk image.
-3. Plug in your DualSense with a USB cable, or pair it over Bluetooth, and open DualHealth.
+2. Open the downloaded file and drag **DualHealth** onto **Applications**. Then eject the disk image and open
+   **DualHealth** from **Applications**.
+3. macOS says it can't check the app for malware. Press **Done** (not *Move to Bin*).
+4. Open **System Settings ▸ Privacy & Security** and scroll down to **Security**. Next to *"DualHealth" was blocked to
+   protect your Mac*, press **Open Anyway**.
+5. Confirm with your password or Touch ID, then press **Open**. After that DualHealth opens like any app.
+6. Plug in your DualSense with a USB cable, or pair it over Bluetooth. macOS may ask for **Bluetooth** and **Input
+   Monitoring** access: DualHealth uses them only to read your controller, never your keyboard.
 
-> **"DualHealth can't be opened"?** The app isn't notarised by Apple yet, so macOS asks once. **Right-click**
-> DualHealth in Applications, choose **Open**, then **Open** again. On macOS 15 or later, if there is no Open button, go to
-> **System Settings ▸ Privacy & Security** and press **Open Anyway**. After that it opens like any app.
-> macOS may also ask for **Bluetooth** and **Input Monitoring** access: DualHealth uses them only to read your
-> controller, never your keyboard.
+You have to try to open the app once (step 2) before step 4: that is what makes **Open Anyway** appear. It stays there
+for about an hour.
+
+> **On macOS 14,** the older way also works: **Right-click** DualHealth in Applications, choose **Open**, then **Open**
+> again. On macOS 15 and later (including 26 and 27) that no longer works for an app Apple hasn't notarised: use the steps
+> above.
+
+**Open it from Applications first.** If you open DualHealth straight from the disk image, macOS runs a temporary copy that
+starts slowly and can't start with your Mac. DualHealth notices this and asks you to move it first: it shows the Applications
+folder and the app side by side, ready to drag across. Do that, eject the disk image, and open it from Applications.
 
 **Uninstall:** switch off background tracking in Settings, then drag DualHealth to the Trash. Your history stays in
 `~/Library/Application Support/DualSenseHealth` until you delete that folder yourself.
@@ -159,18 +186,52 @@ If the other one is in Applications, DualHealth offers to move it to the Bin the
 On an Intel Mac, or to change the code, run DualHealth from source: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 It takes three commands.
 
+### Check your download
+
+Every release carries a checksum file: `SHA256.txt` (Windows), `SHA256-mac.txt` (Mac), and `SHA256-lite.txt` and
+`SHA256-mac-lite.txt` for Lite. Compute the SHA-256 of the file you downloaded and compare it with the one in the
+list. If the two are the same (capital or small letters don't matter), it is the file that was published here.
+
+- **Windows** (Command Prompt or PowerShell, in the folder of the file):
+  `certutil -hashfile DualHealth-setup.exe SHA256`
+- **macOS** (Terminal): `shasum -a 256 ~/Downloads/DualHealth-mac.dmg`
+
+If they differ, don't open the file: download it again from the [Releases page](../../releases), and
+[tell us](../../issues).
+
 <br>
 
 ## Your controller, your data
 
-- **Nothing is sent anywhere.** No account, no analytics. The one download is optional: the sharper 3D textures
-  (full app only), fetched once from GitHub, and only if you switch them on. Read [PRIVACY.md](PRIVACY.md).
+- **Nothing about you is sent anywhere.** No account, no analytics. There are two optional network actions, both only
+  when you press them: *High-detail textures* (full app only: a one-time download of sharper 3D textures from GitHub)
+  and *Check for updates* (one request to GitHub for the latest version number). Neither sends anything about you or
+  your controller. Read [PRIVACY.md](PRIVACY.md).
 - **Changes only what you ask for.** Tests and calibrations are temporary until you choose *Keep*. A permanent save
   happens only over the USB cable, and only after asking.
 - **Installs no drivers and changes no Windows settings.** The controller translator uses the ViGEmBus driver only
   if you install it yourself, after a notice that explains the risks.
 - **Plays well with others.** DualHealth only reads your controller (unless you turn on Compatibility on Windows),
   so Steam Input, DSX and your games keep working as usual.
+
+<br>
+
+## Free and open source
+
+DualHealth is free, and free forever. It is open source under the [MIT licence](LICENSE): anyone may read the code,
+use it, and fork it and change their own copy.
+
+- **The only official downloads are this repository's [Releases page](../../releases)** (and the buttons above, which
+  point there). A copy from anywhere else isn't ours: check its SHA-256 as described
+  [above](#check-your-download).
+- **Changes to this project only happen through the maintainer.** A fork or a pull request can't change DualHealth:
+  nothing reaches the releases unless the maintainer builds and publishes it.
+- Because the app isn't signed with paid certificates yet, the code being public is how you can check what it does.
+  [SECURITY.md](SECURITY.md) says how to report a security problem; [CONTRIBUTING.md](CONTRIBUTING.md) is for issues,
+  pull requests and running the tests.
+
+**Report a problem:** open an issue on [GitHub Issues](../../issues). Settings ▸ About ▸ *Copy for a bug report* gives
+you the version and system to paste in (nothing personal).
 
 <br>
 
