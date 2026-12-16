@@ -1432,7 +1432,6 @@
  "You didn't hear the speaker.": "Nie słychać głośnika.",
  "You have the latest version ({version}).": "Masz najnowszą wersję ({version}).",
  "You're opening {app} from its installer. From there, macOS runs a temporary copy: it starts slowly and can't start with your Mac. Drag {app} onto the Applications shortcut, eject the installer, then open {app} from Applications.": "Otwierasz {app} z instalatora. Stamtąd macOS uruchamia tymczasową kopię: startuje powoli i nie może uruchamiać się razem z komputerem Mac. Przeciągnij {app} na skrót Aplikacje, wysuń instalator, a potem otwórz {app} z Aplikacji.",
- "Your Mac asks for reduced motion (System Settings ▸ Accessibility ▸ Display).": "Twój Mac prosi o ograniczenie ruchu (Ustawienia systemowe ▸ Dostępność ▸ Wyświetlacz).",
  "Your controller": "Twój kontroler",
  "Your controller in 3D": "Twój kontroler w 3D",
  "Your data": "Twoje dane",
@@ -1960,5 +1959,6 @@
   "other": "{who}: {n} samoczynnego naciśnięcia"
  },
  "✓ done": "✓ gotowe",
- "✓ patchy": "✓ nierówna"
+ "✓ patchy": "✓ nierówna",
+ "Your Mac asks for reduced motion (System Settings ▸ Accessibility).": "Twój Mac prosi o ograniczenie ruchu (Ustawienia systemowe ▸ Dostępność)."
 }

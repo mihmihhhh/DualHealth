@@ -1432,7 +1432,6 @@
  "You didn't hear the speaker.": "Вы не услышали динамик.",
  "You have the latest version ({version}).": "У вас последняя версия ({version}).",
  "You're opening {app} from its installer. From there, macOS runs a temporary copy: it starts slowly and can't start with your Mac. Drag {app} onto the Applications shortcut, eject the installer, then open {app} from Applications.": "Вы открываете {app} из установщика. Оттуда macOS запускает временную копию: она медленно стартует и не может запускаться вместе с Mac. Перетащите {app} на ярлык «Программы», извлеките установщик и откройте {app} из «Программ».",
- "Your Mac asks for reduced motion (System Settings ▸ Accessibility ▸ Display).": "Ваш Mac просит уменьшить движение (Системные настройки ▸ Универсальный доступ ▸ Монитор).",
  "Your controller": "Ваш геймпад",
  "Your controller in 3D": "Ваш геймпад в 3D",
  "Your data": "Ваши данные",
@@ -1960,5 +1959,6 @@
   "other": "Самопроизвольное нажатие {who}: {n}"
  },
  "✓ done": "✓ готово",
- "✓ patchy": "✓ неровно"
+ "✓ patchy": "✓ неровно",
+ "Your Mac asks for reduced motion (System Settings ▸ Accessibility).": "Ваш Mac просит уменьшить движение (Системные настройки ▸ Универсальный доступ)."
 }

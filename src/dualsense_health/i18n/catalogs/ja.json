@@ -1402,7 +1402,6 @@
  "You didn't hear the speaker.": "スピーカーの音が聞こえませんでした。",
  "You have the latest version ({version}).": "最新バージョンです（{version}）。",
  "You're opening {app} from its installer. From there, macOS runs a temporary copy: it starts slowly and can't start with your Mac. Drag {app} onto the Applications shortcut, eject the installer, then open {app} from Applications.": "{app}をインストーラーから開いています。そこからだとmacOSは一時的なコピーを動かすため、起動が遅く、Macと一緒に起動できません。{app}を「アプリケーション」のショートカットにドラッグし、インストーラーを取り出してから、「アプリケーション」の{app}を開いてください。",
- "Your Mac asks for reduced motion (System Settings ▸ Accessibility ▸ Display).": "Macがモーションの削減を求めています（システム設定 ▸ アクセシビリティ ▸ ディスプレイ）。",
  "Your controller": "コントローラー",
  "Your controller in 3D": "3Dで見るコントローラー",
  "Your data": "データ",
@@ -1840,5 +1839,6 @@
   "other": "{who}が勝手に{n}回押されました"
  },
  "✓ done": "✓ 完了",
- "✓ patchy": "✓ ややぎこちない"
+ "✓ patchy": "✓ ややぎこちない",
+ "Your Mac asks for reduced motion (System Settings ▸ Accessibility).": "Macがモーションの削減を求めています（システム設定 ▸ アクセシビリティ）。"
 }

@@ -223,7 +223,7 @@ def os_motion_note() -> str:
         return ""
     if sys.platform == "win32":
         return tr("Windows asks for less animation (Settings ▸ Accessibility ▸ Visual effects).")
-    return tr("Your Mac asks for reduced motion (System Settings ▸ Accessibility ▸ Display).")
+    return tr("Your Mac asks for reduced motion (System Settings ▸ Accessibility).")
 
 
 def ui_font(size: float = 13, weight: QFont.Weight = QFont.Weight.Normal, tracking: float = 0.0) -> QFont:

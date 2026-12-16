@@ -1402,7 +1402,6 @@
  "You didn't hear the speaker.": "你没有听到扬声器的声音。",
  "You have the latest version ({version}).": "已是最新版本（{version}）。",
  "You're opening {app} from its installer. From there, macOS runs a temporary copy: it starts slowly and can't start with your Mac. Drag {app} onto the Applications shortcut, eject the installer, then open {app} from Applications.": "你正在从安装器里打开 {app}。在那里，macOS 运行的是一个临时副本：启动很慢，也无法随 Mac 启动。请把 {app} 拖到“应用程序”快捷方式上，推出安装器，然后从“应用程序”打开 {app}。",
- "Your Mac asks for reduced motion (System Settings ▸ Accessibility ▸ Display).": "你的 Mac 要求减少动态效果（系统设置 ▸ 辅助功能 ▸ 显示）。",
  "Your controller": "你的手柄",
  "Your controller in 3D": "3D 手柄",
  "Your data": "你的数据",
@@ -1840,5 +1839,6 @@
   "other": "{who}自行按下 {n} 次"
  },
  "✓ done": "✓ 完成",
- "✓ patchy": "✓ 略有断续"
+ "✓ patchy": "✓ 略有断续",
+ "Your Mac asks for reduced motion (System Settings ▸ Accessibility).": "你的 Mac 要求减少动态效果（系统设置 ▸ 辅助功能）。"
 }

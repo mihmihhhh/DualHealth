@@ -159,7 +159,8 @@ edition is installed, the setup asks first, then removes it and keeps your histo
    **DualHealth** from **Applications**.
 3. macOS says it can't check the app for malware. Press **Done** (not *Move to Bin*).
 4. Open **System Settings ▸ Privacy & Security** and scroll down to **Security**. Next to *"DualHealth" was blocked to
-   protect your Mac*, press **Open Anyway**.
+   protect your Mac*, press **Open Anyway**. (The button follows your Mac's language: in some languages it is just
+   **Open**.)
 5. Confirm with your password or Touch ID, then press **Open**. After that DualHealth opens like any app.
 6. Plug in your DualSense with a USB cable, or pair it over Bluetooth. macOS may ask for **Bluetooth** and **Input
    Monitoring** access: DualHealth uses them only to read your controller, never your keyboard.

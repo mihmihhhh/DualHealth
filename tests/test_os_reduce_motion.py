@@ -19,7 +19,7 @@ from dualsense_health.ui import theme
 
 ROOT = Path(__file__).resolve().parents[1]
 
-MAC_NOTE = "Your Mac asks for reduced motion (System Settings ▸ Accessibility ▸ Display)."
+MAC_NOTE = "Your Mac asks for reduced motion (System Settings ▸ Accessibility)."
 WIN_NOTE = "Windows asks for less animation (Settings ▸ Accessibility ▸ Visual effects)."
 
 

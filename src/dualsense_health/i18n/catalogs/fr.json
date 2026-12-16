@@ -1422,7 +1422,6 @@
  "You didn't hear the speaker.": "Vous n’avez pas entendu le haut-parleur.",
  "You have the latest version ({version}).": "Vous avez la dernière version ({version}).",
  "You're opening {app} from its installer. From there, macOS runs a temporary copy: it starts slowly and can't start with your Mac. Drag {app} onto the Applications shortcut, eject the installer, then open {app} from Applications.": "Vous ouvrez {app} depuis son installateur. Depuis là, macOS lance une copie temporaire : elle démarre lentement et ne peut pas se lancer avec votre Mac. Glissez {app} sur le raccourci Applications, éjectez l’installateur, puis ouvrez {app} depuis Applications.",
- "Your Mac asks for reduced motion (System Settings ▸ Accessibility ▸ Display).": "Votre Mac demande de réduire les animations (Réglages Système ▸ Accessibilité ▸ Affichage).",
  "Your controller": "Votre manette",
  "Your controller in 3D": "Votre manette en 3D",
  "Your data": "Vos données",
@@ -1920,5 +1919,6 @@
   "other": "{who} s’est enfoncé tout seul {n} fois"
  },
  "✓ done": "✓ fait",
- "✓ patchy": "✓ irrégulier"
+ "✓ patchy": "✓ irrégulier",
+ "Your Mac asks for reduced motion (System Settings ▸ Accessibility).": "Votre Mac demande de réduire les animations (Réglages Système ▸ Accessibilité)."
 }

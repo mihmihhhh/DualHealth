@@ -1412,7 +1412,6 @@
  "You didn't hear the speaker.": "আপনি স্পিকার শুনতে পাননি।",
  "You have the latest version ({version}).": "আপনার কাছে সর্বশেষ ভার্সন আছে ({version})।",
  "You're opening {app} from its installer. From there, macOS runs a temporary copy: it starts slowly and can't start with your Mac. Drag {app} onto the Applications shortcut, eject the installer, then open {app} from Applications.": "আপনি ইনস্টলার থেকে {app} খুলছেন। সেখান থেকে macOS একটি অস্থায়ী কপি চালায়: এটি ধীরে খোলে এবং Mac চালু হলে নিজে চালু হতে পারে না। {app} অ্যাপ্লিকেশন শর্টকাটে টেনে আনুন, ইনস্টলার বের করুন, তারপর অ্যাপ্লিকেশন থেকে {app} খুলুন।",
- "Your Mac asks for reduced motion (System Settings ▸ Accessibility ▸ Display).": "আপনার Mac কম মোশন চাইছে (সিস্টেম সেটিংস ▸ অ্যাক্সেসিবিলিটি ▸ ডিসপ্লে)।",
  "Your controller": "আপনার কন্ট্রোলার",
  "Your controller in 3D": "3D-তে আপনার কন্ট্রোলার",
  "Your data": "আপনার ডেটা",
@@ -1880,5 +1879,6 @@
   "other": "{who} {n} বার নিজে নিজে চাপা পড়েছে"
  },
  "✓ done": "✓ হয়েছে",
- "✓ patchy": "✓ কিছুটা অসমান"
+ "✓ patchy": "✓ কিছুটা অসমান",
+ "Your Mac asks for reduced motion (System Settings ▸ Accessibility).": "আপনার Mac কম মোশন চাইছে (সিস্টেম সেটিংস ▸ অ্যাক্সেসিবিলিটি)।"
 }

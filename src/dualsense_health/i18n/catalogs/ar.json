@@ -1452,7 +1452,6 @@
  "You didn't hear the speaker.": "لم تسمع السماعة.",
  "You have the latest version ({version}).": "لديك أحدث إصدار ({version}).",
  "You're opening {app} from its installer. From there, macOS runs a temporary copy: it starts slowly and can't start with your Mac. Drag {app} onto the Applications shortcut, eject the installer, then open {app} from Applications.": "أنت تفتح {app} من المثبّت. من هناك يشغّل macOS نسخة مؤقتة: تبدأ ببطء ولا يمكنها أن تبدأ مع جهاز Mac. اسحب {app} إلى اختصار التطبيقات، وأخرج المثبّت، ثم افتح {app} من التطبيقات.",
- "Your Mac asks for reduced motion (System Settings ▸ Accessibility ▸ Display).": "جهاز Mac لديك يطلب تقليل الحركة (إعدادات النظام ▸ تمكين الوصول ▸ العرض).",
  "Your controller": "وحدة التحكم",
  "Your controller in 3D": "وحدة التحكم ثلاثية الأبعاد",
  "Your data": "بياناتك",
@@ -2040,5 +2039,6 @@
   "other": "ضغط {who} نفسه {n} مرة"
  },
  "✓ done": "✓ تم",
- "✓ patchy": "✓ متقطع"
+ "✓ patchy": "✓ متقطع",
+ "Your Mac asks for reduced motion (System Settings ▸ Accessibility).": "جهاز Mac لديك يطلب تقليل الحركة (إعدادات النظام ▸ تمكين الوصول)."
 }

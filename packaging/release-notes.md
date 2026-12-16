@@ -24,7 +24,8 @@ Already installed? This installer updates it in place. Your history, settings an
    **Applications**.
 3. macOS says it can't check the app for malware. Press **Done** (not *Move to Bin*).
 4. Open **System Settings ▸ Privacy & Security** and scroll down to **Security**. Next to *"DualHealth" was blocked to
-   protect your Mac*, press **Open Anyway**.
+   protect your Mac*, press **Open Anyway**. (The button follows your Mac's language: in some languages it is just
+   **Open**.)
 5. Confirm with your password or Touch ID, then press **Open**. After that it opens like any app.
 
 You have to try to open the app once (step 2) before step 4: that is what makes **Open Anyway** appear. On macOS 14 the
