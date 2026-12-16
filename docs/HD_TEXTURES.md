@@ -27,6 +27,8 @@ The URL in code (`hdmodel.HD_URL`) is a GitHub release asset:
 
 ## Privacy
 
-This is the one place the app contacts the network, and only after the person switches the row on. The request carries
-no account, id or settings (a generic user agent, "DualHealth"). `tests/test_about.py` allow-lists exactly this file.
-The welcome notice, PRIVACY.md and README say "nothing is sent anywhere" / "no network code": they need the owner's wording.
+This is one of two places the app contacts the network, and only after the person switches the row on. (The other is
+"Check for updates", `update_check.py`: one request for the latest release, only when its button is pressed.) The request
+carries no account, id or settings (a generic user agent, "DualHealth"). `tests/test_about.py` allow-lists exactly these two
+files. The welcome notice, PRIVACY.md and README name both: "two optional network actions, both only when you press them;
+nothing about you is sent".

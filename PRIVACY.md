@@ -1,11 +1,19 @@
 # Privacy
 
-**DualHealth sends nothing anywhere.** It has no account, no analytics, no ads and no update check. It has no network
-code either, with one optional exception: the *High-detail textures* switch (Settings ▸ This app, full app only). Only
-if you switch it on, the app downloads one 17 MB file from GitHub, once, and checks it before use. Nothing about you or
-your controller goes with that request (GitHub sees it as it sees any download). Switching it off deletes the file. A
-test fails the build if any other network code is ever added (`tests/test_about.py`). The only web links are the 3D
-model's credits, which open in your browser when you click them.
+**Nothing about you is sent anywhere.** DualHealth has no account, no analytics and no ads. It has no network code
+either, with two optional exceptions, both only when you press them:
+
+- **High-detail textures** (Settings ▸ This app, full app only). Only if you switch it on, the app downloads one 17 MB
+  file from GitHub, once, and checks it before use. Switching it off deletes the file.
+- **Check for updates** (Settings, and Settings ▸ About). Only when you press it, the app makes one request to GitHub for
+  the project's latest release and compares its version number with its own. If a newer one is out, **Download** opens
+  the release page in your browser: the app never downloads or installs an update itself. It never checks by itself,
+  at startup or in the background.
+
+Neither request carries anything about you or your controller: a generic client name ("DualHealth") and the address
+being asked for, nothing else (GitHub sees them as it sees any visit to a web page). A test fails the build if any other
+network code is ever added (`tests/test_about.py`). The only other web links are the 3D model's credits, which open
+in your browser when you click them.
 
 ## What it keeps, and where
 

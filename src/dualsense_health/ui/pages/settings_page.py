@@ -12,7 +12,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QSpacerItem, QVBoxLayout, QWidget
 
-from ... import about, applog, edition, i18n
+from ... import about, applog, edition, i18n, update_check
 from ...diagnostics import light_cues
 from ...i18n import mark, tr
 from ...monitor import control, settings
@@ -22,6 +22,7 @@ from .. import theme
 from ..design import Pill, ask, eased, focus_ring, mix, note_focus, run
 from ..keys import key_text
 from ..page_menu import MenuPanel, PageMenu
+from ..update_button import UpdateButton
 from ..view3d import hdmodel
 from .common import actions_bar, hint, label, prose_html
 
@@ -509,7 +510,9 @@ class SettingsPage(QWidget):
         self.guide_btn = Pill(tr("Guide"))  # the illustrated "How to use DualHealth", next to About
         self.guide_btn.setObjectName("secondary")
         self.guide_btn.clicked.connect(lambda: self.window().show_guide())
-        self.actions = actions_bar(self.guide_btn, self.about_btn)
+        self.update_btn = UpdateButton()  # pressed only by the person: the one place the app looks for a new version
+        self.actions = actions_bar(self.update_btn, self.guide_btn, self.about_btn)
+        update_check.UpdateCheck.instance().changed.connect(self._on_update)
         self._note_gen = 0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._refresh)  # the tracker's CPU/memory line: only while this page is shown
@@ -608,6 +611,17 @@ class SettingsPage(QWidget):
 
         settings.save("music", on)
         player().set_music(on)
+
+    def _on_update(self) -> None:
+        """The answer to "Check for updates" is a quiet line over the buttons (the page has no spare height)."""
+        checker = update_check.UpdateCheck.instance()
+        if checker.state() in (update_check.LATEST, update_check.NEWER, update_check.FAILED) and self.isVisible():
+            sheet = getattr(self.window(), "about_sheet", None)
+            if sheet is not None and sheet.isVisible():
+                return  # About shows the answer beside its own button
+            toast = getattr(self.window(), "toast", None)
+            if callable(toast):
+                toast(checker.message(), 9.0 if checker.state() == update_check.NEWER else 5.0)
 
     def _on_hd(self, on: bool) -> None:
         """High-detail textures: on downloads the file (progress in the row's line), checks it, then the 3D view reloads
@@ -757,7 +771,8 @@ class SettingsPage(QWidget):
 
     def _data_row(self) -> QWidget:
         """Everything stays on this computer; show where, and let the owner wipe it."""
-        row = PlainRow(tr("Your data"), tr("History and calibrations stay on this computer. Nothing is sent anywhere."))
+        row = PlainRow(tr("Your data"),
+                       tr("History and calibrations stay on this computer. Nothing about you is sent anywhere."))
         show = Pill(tr("Show data folder"))
         show.setObjectName("secondary")
         show.setToolTip(str(data_dir()))

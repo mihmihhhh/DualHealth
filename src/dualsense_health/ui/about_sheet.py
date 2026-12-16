@@ -9,11 +9,12 @@ from PySide6.QtCore import QRect, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QPainter
 from PySide6.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
-from .. import about
+from .. import about, update_check
 from ..i18n import tr
 from . import theme
 from .design import Pill, fade_in, fade_out
 from .pages.common import label
+from .update_button import UpdateButton
 
 NOTE_CLEAR_MS = 5000  # a one-off message fades away on its own (brief rule 4)
 ELIDED = ("Data folder", "Logs")  # long paths: shortened in the middle, whole in the tooltip
@@ -82,6 +83,18 @@ class AboutSheet(QWidget):
         links.addStretch(1)
         col.addLayout(links)
 
+        # "Check for updates": only when pressed (update_check.py); the answer sits beside the button
+        updates = QHBoxLayout()
+        updates.setSpacing(14)
+        self.update_btn = UpdateButton()
+        self.update_status = label("", "faint", Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.update_status.setWordWrap(True)
+        self.update_status.setMinimumHeight(40)
+        updates.addWidget(self.update_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        updates.addWidget(self.update_status, 1)
+        col.addLayout(updates)
+        update_check.UpdateCheck.instance().changed.connect(self._sync_update)
+
         bottom = QHBoxLayout()
         bottom.setSpacing(24)
         # one reserved line: the message appearing moves nothing; it clears itself
@@ -131,8 +144,12 @@ class AboutSheet(QWidget):
             self.grid.addWidget(val, r, 1)
             self.rows[k] = val
 
+    def _sync_update(self) -> None:
+        self.update_status.setText(update_check.UpdateCheck.instance().message())
+
     def open_at(self, rect: QRect) -> None:
         self._fill()
+        self._sync_update()
         self.note.setText("")
         self.setGeometry(rect)
         self.show()

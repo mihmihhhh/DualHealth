@@ -55,17 +55,29 @@ NETWORK = re.compile(r"^\s*(import|from)\s+(urllib|requests|httpx|aiohttp|socket
 
 
 def test_promise_nothing_is_sent_anywhere():
-    """"Nothing is sent anywhere": no network client in the app. (QLocalServer/QLocalSocket in single_instance are a
-    same-computer pipe, not a network.) If this fails, the welcome notice must change before the code ships."""
+    """"Nothing about you is sent anywhere": no network client in the app but the two below. (QLocalServer and
+    QLocalSocket in single_instance are a same-computer pipe, not a network.) If this fails, the welcome notice must
+    change before the code ships."""
     hits = [p.relative_to(SRC).as_posix() for p in SRC.rglob("*.py") if NETWORK.search(p.read_text(encoding="utf-8"))]
-    assert hits == sorted(USER_INITIATED_DOWNLOADS)  # the one file below, and nothing else
+    assert sorted(hits) == sorted(USER_INITIATED_DOWNLOADS)  # the two files below, and nothing else
 
 
-# The single exception (owner's decision, 2026-12-14): the optional "High-detail textures" row downloads the 4K model
-# from GitHub ONCE, only after the person switches it on (ui/view3d/hdmodel.py; tests/test_hd_textures.py).
-# README and PRIVACY.md now name this download; the welcome's "Nothing is sent anywhere" stays true (the request carries
-# nothing about the person or the controller).
-USER_INITIATED_DOWNLOADS = {"ui/view3d/hdmodel.py"}
+# The two exceptions, both optional and both only when the person presses or switches something on:
+# - the "High-detail textures" row downloads the 4K model from GitHub ONCE (owner's decision, 2026-12-14;
+#   ui/view3d/hdmodel.py; tests/test_hd_textures.py);
+# - "Check for updates" (Settings, About) makes ONE request for the latest release on GitHub and compares its tag with
+#   the app's version (update_check.py; tests/test_update_check.py). It never runs by itself and installs nothing.
+# README, PRIVACY.md, the welcome notice and Help name both; "Nothing is sent anywhere" stays true: neither request
+# carries anything about the person or the controller.
+USER_INITIATED_DOWNLOADS = {"ui/view3d/hdmodel.py", "update_check.py"}
+
+
+def test_the_notice_names_both_optional_online_actions_and_says_nothing_about_you_is_sent():
+    from dualsense_health import edition
+
+    first = about.WELCOME_POINTS[0].text
+    assert "Check for updates" in first and "nothing about you" in first
+    assert edition.lite() or ("High-detail textures" in first and "Two optional" in first)
 
 
 def test_promise_tracking_and_cues_are_off_until_switched_on():

@@ -2,10 +2,11 @@
 only; how they look is the Mac UI session's (an opaque sheet like ui/register.py, after the intro, before the
 controller registration).
 
-Every sentence here must stay TRUE. Checked 2026-12-14 against the code:
-- no network code in src/ except the optional High-detail textures download (ui/view3d/hdmodel.py: one file from
-  GitHub, once, only after the person switches it on); the only links open the browser on a click: the 3D model's
-  credits;
+Every sentence here must stay TRUE. Checked 2026-12-14 against the code (network wording updated 2026-12-16):
+- no network code in src/ except two optional actions, each only when the person presses or switches it on, and
+  neither sends anything about them: the High-detail textures download (ui/view3d/hdmodel.py: one file from GitHub,
+  once) and Check for updates (update_check.py: one request for the latest release; "Download" just opens the release
+  page in the browser). The only links open the browser on a click: the 3D model's credits and that release page;
 - data lives in the data folder (storage/paths.py) and the logs in its logs/ folder;
 - the controller is changed permanently only by "Keep permanently", asked first, over the USB cable;
 - tracking at login only through the Settings switch (off by default); the tracker opens the controller shared and
@@ -51,8 +52,11 @@ if sys.platform == "win32":
 ABOUT_LEAD = WELCOME_LEAD  # About says the same thing, in the same words
 WELCOME_POINTS = (
     Point(tr("Stays on this computer"),
-          tr("Your history, calibrations and settings are saved here only. Nothing is sent anywhere: no account, no "
-             "analytics, no ads.")),
+          tr("Your history, calibrations and settings are saved here only: no account, no analytics, no ads. Check "
+             "for updates goes online only when you press it, and sends nothing about you.") if edition.lite() else
+          tr("Your history, calibrations and settings are saved here only: no account, no analytics, no ads. Two "
+             "optional actions go online, only when you press them (High-detail textures, Check for updates), and "
+             "send nothing about you.")),
     Point(tr("Changes only what you ask for"),
           tr("Tests and calibrations are temporary until you choose Keep, and a permanent save only happens over the "
              "USB cable. Background tracking and the translator are off until you switch them on. The translator is "
