@@ -153,7 +153,13 @@ def open_download() -> None:
     QDesktopServices.openUrl(QUrl(DOWNLOAD_URL))
 
 
-_RETIRED: list[UpdateCheck] = []  # tests only: a manager deleted with requests in flight crashes Qt: it stays
+_RETIRED: list[UpdateCheck] = []  # a manager deleted with requests in flight crashes Qt: these stay for the process
+
+
+def keep_alive(checker: UpdateCheck) -> UpdateCheck:
+    """The optional notice (update_notice.py) makes its own checker: it must outlive its owner for the same reason."""
+    _RETIRED.append(checker)
+    return checker
 
 
 def reset_for_tests() -> None:

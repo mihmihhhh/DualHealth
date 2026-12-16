@@ -7,7 +7,7 @@ import threading
 import time
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QPainter
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import QWidget
 
 from ..health import notices
@@ -85,13 +85,16 @@ class NoticeBar(QWidget):
     """[● text   View  ×] on glass. 'View' opens History; both acknowledge what was showing."""
 
     view = Signal()
+    download = Signal(str)  # the update line's action: the version it named (the window opens the release page)
     HEIGHT = 36
+    UPDATE = "update"  # `kind` while the line is the update notice (update_notice.py) instead of a health note
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setMouseTracking(True)
         self.text, self.more, self.level = "", "", "watch"
+        self.kind, self.version, self._action_w = "health", "", 56
         self.cid, self.shown = "", []
         self._alpha = 0.0
         self._fade = eased(self, self._set_alpha, theme.DURATION)
@@ -112,23 +115,51 @@ class NoticeBar(QWidget):
     def show_notices(self, cid: str, pending: list) -> None:
         line = notices.headline(pending)
         if line is None:
-            if self.isVisible():
+            if self.isVisible() and self.kind != self.UPDATE:  # the update line is not a health note: it stays
                 self.dismiss(acknowledge=False)
             return
         self.cid, self.shown = cid, list(pending)
+        self.kind, self.version, self._action_w = "health", "", 56
+        self.setAccessibleName(tr("Health note. Enter opens History, Escape puts it away."))
         self.level = line[1]
         self.text = pending[0].title
         self.more = trn("{n} more", "{n} more", len(pending) - 1) if len(pending) > 1 else ""
         self.setFont(self._font)
         fm = self.fontMetrics()
         text_w = fm.horizontalAdvance(self.text) + (fm.horizontalAdvance(self.more) + 22 if self.more else 0)
-        self.setFixedSize(round(32 + text_w + 22 + 56 + 42), self.HEIGHT)
+        self._show_line(text_w)
+
+    def show_update(self, version: str) -> bool:
+        """"Version X is out." with Download: the optional update notice. Never replaces a health note that is up
+        (returns False then; the window tries again later). It is mine to dismiss, with nothing to acknowledge."""
+        if self.isVisible() and self.kind != self.UPDATE:
+            return False
+        self.cid, self.shown = "", []
+        self.kind, self.version, self.level = self.UPDATE, version, "good"
+        self.text, self.more = tr("Version {version} is out.", version=version), ""
+        self.setAccessibleName(tr("New version. Enter opens the download page, Escape puts it away."))
+        self.setFont(self._font)
+        self._action_w = max(56, QFontMetrics(self._link).horizontalAdvance(tr("Download")) + 24)
+        self._show_line(self.fontMetrics().horizontalAdvance(self.text))
+        return True
+
+    def _show_line(self, text_w: int) -> None:
+        self.setFixedSize(round(32 + text_w + 22 + self._action_w + 42), self.HEIGHT)
         self._reposition()
         if not self.isVisible():
             play("notice")
         self.show()
         self.raise_()
         run(self._fade, self._alpha, 1.0)
+
+    def activate(self) -> None:
+        """The action: History for a health note, the release page for the update line. Both put the line away."""
+        play("select")
+        if self.kind == self.UPDATE:
+            self.download.emit(self.version)
+        else:
+            self.view.emit()
+        self.dismiss()
 
     def acknowledge(self) -> None:
         if self.shown:
@@ -163,7 +194,7 @@ class NoticeBar(QWidget):
     def _zones_ltr(self) -> tuple[QRectF, QRectF]:
         w, h = self.width(), self.height()
         close = QRectF(w - 42, 0, 40, h)  # 40 px wide targets
-        view = QRectF(w - 98, 0, 56, h)
+        view = QRectF(w - 42 - self._action_w, 0, self._action_w, h)
         return view, close
 
     def _zones(self) -> tuple[QRectF, QRectF]:
@@ -185,9 +216,7 @@ class NoticeBar(QWidget):
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
         if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
-            play("select")
-            self.view.emit()
-            self.dismiss()
+            self.activate()
         elif e.key() in (Qt.Key.Key_Escape, Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             self.close_by_user()
         else:
@@ -204,9 +233,7 @@ class NoticeBar(QWidget):
     def mousePressEvent(self, e) -> None:  # noqa: N802
         view, close = self._zones()
         if view.contains(e.position()):
-            play("select")
-            self.view.emit()
-            self.dismiss()
+            self.activate()
         elif close.contains(e.position()):
             self.close_by_user()
 
@@ -240,7 +267,7 @@ class NoticeBar(QWidget):
                        Qt.AlignmentFlag.AlignVCenter, self.more)
         p.setFont(self._link)
         p.setPen(QColor(theme.TEXT if self._hover == "view" else theme.MUTED))
-        p.drawText(view, Qt.AlignmentFlag.AlignCenter, tr("View"))
+        p.drawText(view, Qt.AlignmentFlag.AlignCenter, tr("Download") if self.kind == self.UPDATE else tr("View"))
         p.setPen(QColor(theme.TEXT if self._hover == "close" else theme.SUBTLE))
         c = close.center()
         for dx, dy in ((-4, -4), (4, -4)):  # a small drawn ×

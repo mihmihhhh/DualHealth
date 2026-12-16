@@ -260,14 +260,16 @@ def test_nothing_is_checked_at_startup(tmp_path, monkeypatch):
         update_check.reset_for_tests()
 
 
-def test_only_the_button_asks():
-    """check() is called from one place, the button's handler: no timer, no startup hook, no background poll."""
+def test_only_the_button_and_the_optional_notice_ask():
+    """check() is called from two places: the button's handler, and update_notice.py, which does nothing unless the
+    person switched on "Tell me when a new version is out" (tests/test_update_notice.py): no other timer, startup
+    hook or background poll."""
     callers = []
     for p in SRC.rglob("*.py"):
         text = p.read_text(encoding="utf-8")
         if re.search(r"\.check\(\)", text) and "update_check" in text:
             callers.append(p.relative_to(SRC).as_posix())
-    assert callers == ["ui/update_button.py"]
+    assert sorted(callers) == ["ui/update_button.py", "update_notice.py"]
     assert "QTimer" not in (SRC / "update_check.py").read_text(encoding="utf-8")
 
 

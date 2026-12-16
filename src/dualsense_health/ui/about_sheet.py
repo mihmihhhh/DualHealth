@@ -11,9 +11,11 @@ from PySide6.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QLabel, QS
 
 from .. import about, update_check
 from ..i18n import tr
+from ..monitor import settings
 from . import theme
 from .design import Pill, fade_in, fade_out
 from .pages.common import label
+from .pages.settings_page import Switch
 from .update_button import UpdateButton
 
 NOTE_CLEAR_MS = 5000  # a one-off message fades away on its own (brief rule 4)
@@ -33,6 +35,11 @@ class _Elided(QLabel):
     def full_text(self) -> str:
         return self._full
 
+    def set_text(self, text: str) -> None:
+        self._full = text
+        self.setToolTip(text)
+        self.update()
+
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setPen(self.palette().windowText().color())
@@ -46,6 +53,7 @@ class _Elided(QLabel):
 class AboutSheet(QWidget):
     done = Signal()
     welcome_again = Signal()  # "Read the welcome again": the window closes this sheet and opens the welcome
+    update_notice_changed = Signal(bool)  # "Tell me when a new version is out" was switched (update_notice.py)
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -95,17 +103,26 @@ class AboutSheet(QWidget):
         col.addLayout(updates)
         update_check.UpdateCheck.instance().changed.connect(self._sync_update)
 
+        # the bottom row: the standing way to ask, "Tell me when a new version is out" (off by default,
+        # update_notice.py), and Done. The one quiet line for one-off messages is the update answer's line above
+        # (About has no spare height at 900 x 600: a row of its own pushed the facts out of their rows)
         bottom = QHBoxLayout()
-        bottom.setSpacing(24)
-        # one reserved line: the message appearing moves nothing; it clears itself
-        self.note = label("", "faint", Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        self.note.setWordWrap(False)
-        self.note.setMinimumHeight(40)
-        bottom.addWidget(self.note, 1)
+        bottom.setSpacing(10)
+        self.notice_switch = Switch(False)
+        self.notice_switch.toggled.connect(self._notice_switched)
+        self.notice_label = label(tr("Tell me when a new version is out"), "", Qt.AlignmentFlag.AlignLeft |
+                                  Qt.AlignmentFlag.AlignVCenter)
+        self.notice_label.setMinimumHeight(40)
+        self.notice_switch.setAccessibleName(self.notice_label.text())
+        self.notice_switch.setToolTip(tr("Asks GitHub once a day, quietly. Nothing about you is sent."))
+        bottom.addWidget(self.notice_switch, 0, Qt.AlignmentFlag.AlignVCenter)
+        bottom.addWidget(self.notice_label, 1)
+        bottom.addSpacing(14)
         self.close_btn = Pill(tr("Done"))
         self.close_btn.clicked.connect(self.close_sheet)
         bottom.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         col.addLayout(bottom)
+        self.note = self.update_status  # one reserved line for the update answer and for one-off messages
 
         row = QHBoxLayout()
         row.addStretch(1)
@@ -144,13 +161,18 @@ class AboutSheet(QWidget):
             self.grid.addWidget(val, r, 1)
             self.rows[k] = val
 
+    def _notice_switched(self, on: bool) -> None:
+        settings.save("update_notice", bool(on))
+        self.update_notice_changed.emit(bool(on))
+
     def _sync_update(self) -> None:
         self.update_status.setText(update_check.UpdateCheck.instance().message())
 
     def open_at(self, rect: QRect) -> None:
         self._fill()
+        self._note_gen += 1
         self._sync_update()
-        self.note.setText("")
+        self.notice_switch.set_on(bool(settings.load().get("update_notice", False)))
         self.setGeometry(rect)
         self.show()
         self.raise_()
@@ -194,7 +216,7 @@ class AboutSheet(QWidget):
         self._note_gen += 1
         gen = self._note_gen
         self.note.setText(text)
-        QTimer.singleShot(NOTE_CLEAR_MS, lambda: self.note.setText("") if gen == self._note_gen else None)
+        QTimer.singleShot(NOTE_CLEAR_MS, lambda: self._sync_update() if gen == self._note_gen else None)
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
