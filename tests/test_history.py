@@ -517,6 +517,14 @@ def test_page_does_no_work_while_hidden(app, page_for, store):
 
 
 def test_page_export_writes_html_and_csv(app, page_for, store, tmp_path, monkeypatch):
+    # the seed is pinned to NOW; pin the page's clock too, or the 30-day window drifts off the oldest days as the
+    # calendar moves on (this started failing on its own a few days after NOW)
+    real = analysis.analyse
+    monkeypatch.setattr(analysis, "analyse", lambda store, cid, period="30d", now=None, since=None:
+                        real(store, cid, period, NOW if now is None else now, since))
+    real_write = report.write_report
+    monkeypatch.setattr(report, "write_report",
+                        lambda *a, now=None, **k: real_write(*a, now=NOW if now is None else now, **k))
     seeded(store)
     page = page_for(store.path)
     page.show()
