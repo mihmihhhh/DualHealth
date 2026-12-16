@@ -35,6 +35,7 @@ class WelcomeSheet(QWidget):
         content = QWidget()
         self.scroll.setWidget(content)
         outer = QVBoxLayout(content)
+        self.outer, self._roomy_margins = outer, outer.contentsMargins()
         outer.addStretch(2)
         col_w = QWidget()
         col_w.setMaximumWidth(540)
@@ -88,6 +89,9 @@ class WelcomeSheet(QWidget):
         """Four promises and the lead need more than a 600 px window has: the gaps between them close up a little
         (the words never shrink or clip)."""
         self.col.setSpacing(4 if short else 10)
+        # a short window also gives up the top and bottom margin (v0.1.4's first promise is two lines longer)
+        m = self._roomy_margins
+        self.outer.setContentsMargins(m.left(), 0 if short else m.top(), m.right(), 0 if short else m.bottom())
         for item, roomy, snug in self.gaps:
             item.changeSize(0, snug if short else roomy, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         self.col.invalidate()

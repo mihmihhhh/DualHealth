@@ -28,7 +28,7 @@ from ...monitor import control, settings
 from ...protocol.constants import Transport
 from ...storage.paths import data_dir
 from .. import theme
-from ..design import Pill, ask, eased, focus_ring, mix, note_focus, run
+from ..design import FlowLayout, Pill, ask, eased, focus_ring, mix, note_focus, run
 from ..keys import key_text
 from ..page_menu import MenuPanel, PageMenu
 from ..update_button import UpdateButton
@@ -829,12 +829,16 @@ class SettingsPage(QWidget):
         backup.clicked.connect(lambda: self.window().show_backup())
         self.backup_btn = backup
         self.open_logs_btn, self.delete_history_btn, self.delete_everything_btn = logs, wipe, everything
-        for pair in ((show, logs, backup), (wipe, everything)):  # looking on one line, deleting on the next
-            buttons = QHBoxLayout()
+        # looking (and keeping a copy) on one line, deleting on the next. The first line wraps its last pill under the
+        # others when the column is too narrow for three (a fixed row squeezed them in a 900 px window; a line of its
+        # own made Settings scroll at 1280 x 820)
+        for pair in ((show, logs, backup), (wipe, everything)):
+            buttons = FlowLayout(spacing=8) if len(pair) > 2 else QHBoxLayout()
             buttons.setSpacing(8)
             for b in pair:
                 buttons.addWidget(b)
-            buttons.addStretch(1)
+            if isinstance(buttons, QHBoxLayout):
+                buttons.addStretch(1)
             row.outer.addLayout(buttons)
         # one-off result of Delete history, under the buttons (beside them it squeezed the two pills in a narrow
         # window); its line is reserved, so the message appearing moves nothing; clears itself (brief rule 4)
