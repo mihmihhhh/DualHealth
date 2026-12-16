@@ -31,12 +31,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import edition, i18n
+from .. import edition, i18n, update_check
 from ..i18n import mark, tr
 from ..storage import registry
 from . import theme
 from .about_sheet import AboutSheet
 from .ambient import AmbientStage
+from .backup_flow import BackupFlow
+from .backup_sheet import BackupSheet
 from .brand import APP_NAME, BrandMark
 from .chrome_fade import ChromeFader
 from .design import FadeStack, RoundButton, ask_choice, fade_in
@@ -55,7 +57,7 @@ from .pages.settings_page import SettingsPage
 from .pages.sticks import SticksPage
 from .pages.triggers import TriggersPage
 from .pages.troubleshoot import TroubleshootPage
-from .popups import NOTICE, NOTICE_HOLD_S, TOAST, PopupQueue
+from .popups import LIGHT_HINT, NOTICE, NOTICE_HOLD_S, TOAST, PopupQueue
 from .register import RegisterSheet
 from .welcome import WelcomeSheet
 
@@ -197,6 +199,10 @@ def fit(page: QWidget) -> QScrollArea:
     return area
 
 
+UPDATE_FIRST_CHECK_MS = 20000  # the optional update notice: first look, well after the opening (update_notice.py)
+UPDATE_RECHECK_MS = 3 * 60 * 60 * 1000  # a long-running app asks again only when a day has passed (due())
+UPDATE_RETRY_MS = 30000  # the update line waits for a health note to leave
+RESTORE_LOOK_MS = 12000  # a new computer: look for a backup once the window has settled
 SOUND_DEFAULTS_DELAY_MS = 15000  # Windows sets the controller's sound up 8–12 s after it connects (§80)
 
 
@@ -337,7 +343,7 @@ class MainWindow(QMainWindow):
         self.notices = NoticeWatcher(self.hub, self)
         self.notices.found.connect(self._offer_notice)
         self.pages[PAGES.index("Settings")].notes.toggled.connect(
-            lambda on: None if on else self.notice.dismiss(acknowledge=False))
+            lambda on: None if on or self.notice.kind != "health" else self.notice.dismiss(acknowledge=False))
         self.hub.connected.connect(lambda _info: QTimer.singleShot(3000, self.notices.check))
 
         history = self.pages[PAGES.index("History")]
@@ -358,6 +364,21 @@ class MainWindow(QMainWindow):
         self.about_sheet = AboutSheet(stage)  # Settings ▸ About
         self.about_sheet.done.connect(self._update_veil)
         self.about_sheet.welcome_again.connect(self._welcome_again)
+        # the optional update notice (update_notice.py): off unless switched on in About; one request a day at most
+        from ..update_notice import UpdateNotice
+
+        self.update_notice = UpdateNotice(self)
+        self.update_notice.found.connect(self._offer_update_notice)
+        self.notice.download.connect(lambda _v: update_check.open_download())
+        self.about_sheet.update_notice_changed.connect(
+            lambda on: QTimer.singleShot(1500, self.update_notice.check_if_due) if on else None)
+        self._update_timer = QTimer(self)
+        self._update_timer.timeout.connect(self.update_notice.check_if_due)  # at most one request a day (due())
+        self._update_timer.start(UPDATE_RECHECK_MS)
+        self.backup_flow = BackupFlow(self)  # back up, restore, export, import: off the UI thread (ui/backup_flow.py)
+        self.backup_flow.restored.connect(self.after_restore)
+        self.backup_sheet = BackupSheet(stage, self.backup_flow)  # Settings ▸ Your data ▸ Backup & sync…
+        self.backup_sheet.done.connect(self._update_veil)
         self.guide_sheet = GuideSheet(stage)  # Settings ▸ Guide, Help ▸ How to use DualHealth
         self.guide_sheet.done.connect(self._update_veil)
         from .translator_sheet import TranslatorSheet
@@ -495,6 +516,9 @@ class MainWindow(QMainWindow):
         if self.guide_sheet.isVisible():  # the window's Esc shortcut gets the key before the sheet does
             self.guide_sheet.close_sheet()
             return
+        if self.backup_sheet.isVisible():
+            self.backup_sheet.close_sheet()
+            return
         if self.other_sheet.isVisible():
             self.other_sheet.not_now()  # Esc is "Not now"
             return
@@ -519,6 +543,8 @@ class MainWindow(QMainWindow):
             self.about_sheet.close_sheet()
         elif self.guide_sheet.isVisible():
             self.guide_sheet.close_sheet()
+        elif self.backup_sheet.isVisible():
+            self.backup_sheet.close_sheet()
         elif self.register.isVisible() and self.register.isEnabled():
             self.register.skip()
         elif self.translator_sheet.isVisible():
@@ -605,6 +631,8 @@ class MainWindow(QMainWindow):
         self._arrived = True
         self._maybe_welcome()
         self._maybe_other_edition()
+        QTimer.singleShot(UPDATE_FIRST_CHECK_MS, self.update_notice.check_if_due)  # quietly, after the opening
+        QTimer.singleShot(RESTORE_LOOK_MS, self._look_for_backup)
 
     def toggle_all_sound(self) -> None:
         """Ctrl+M: everything quiet in one go (or back on); the Settings switches follow."""
@@ -627,6 +655,26 @@ class MainWindow(QMainWindow):
             return
         self.popups.offer("notice", lambda: self.notice.show_notices(cid, pending), self.notice.isVisible,
                           NOTICE, hold_s=NOTICE_HOLD_S)
+
+    def _offer_update_notice(self, version: str) -> None:
+        """The optional update line waits its turn like every unprompted pop-up, and never covers a health note."""
+        def show() -> bool:
+            if self.notice.isVisible() and self.notice.kind != self.notice.UPDATE:  # a health note is up: later
+                QTimer.singleShot(UPDATE_RETRY_MS, lambda: self._offer_update_notice(version))
+                return False
+            from .. import update_notice
+
+            update_notice.mark_shown(version)  # once per version, however it ends
+            return self.notice.show_update(version)
+
+        self.popups.offer("update-notice", show, self.notice.isVisible, LIGHT_HINT, hold_s=NOTICE_HOLD_S)
+
+    def _look_for_backup(self) -> None:
+        """A computer with no history yet, and a backup from another computer in its cloud folder: offered once. Like
+        the registration, the simulator skips it unless asked (tests never look in a cloud folder)."""
+        if self.hub.simulate is not None and os.environ.get("DSH_RESTORE_OFFER") != "1":
+            return
+        self.backup_flow.look_for_offer(self.popups)
 
     def _popups_blocked(self) -> bool:
         """True while the app has not arrived or something is in the way: the opening titles, the UI still blooming
@@ -710,7 +758,8 @@ class MainWindow(QMainWindow):
             return
         if hasattr(self, "register") and self.register.isVisible():
             self.register.setGeometry(self._veil_rect())
-        for sheet in (self.welcome, self.about_sheet, self.guide_sheet) if hasattr(self, "guide_sheet") else ():
+        for sheet in ((self.welcome, self.about_sheet, self.guide_sheet, self.backup_sheet)
+                      if hasattr(self, "backup_sheet") else ()):
             if sheet.isVisible():
                 sheet.setGeometry(self._veil_rect())
         if hasattr(self, "translator_sheet") and self.translator_sheet.isVisible():
@@ -730,7 +779,7 @@ class MainWindow(QMainWindow):
     def _sheets(self) -> list:
         """The opaque sheets that can cover the page: registration, welcome, About, the Xbox translator's notice."""
         return [getattr(self, n) for n in ("register", "welcome", "about_sheet", "guide_sheet", "translator_sheet",
-                                           "other_sheet")
+                                           "other_sheet", "backup_sheet")
                 if hasattr(self, n)]
 
     def _cover_actions(self, covered: bool, who: str) -> None:
@@ -752,7 +801,7 @@ class MainWindow(QMainWindow):
     def show_page(self, i: int) -> None:
         for name, b in self.corner_btns.items():
             b.setChecked(PAGES.index(name) == i)
-        if PAGES[i] == "History" and self.notice.isVisible():
+        if PAGES[i] == "History" and self.notice.isVisible() and self.notice.kind == "health":
             self.notice.dismiss()  # seen: the History screen has the detail
         changed = self.stack.currentIndex() != i
         if PAGES[i] != "Buttons" and hasattr(self, "hold_hint"):
@@ -891,6 +940,26 @@ class MainWindow(QMainWindow):
             self.menu_panel.close_menu(back_to_pill=False)
         self.about_sheet.open_at(self._veil_rect())
         self._cover_actions(True, "sheet")
+
+    def show_backup(self) -> None:
+        """Settings ▸ Your data ▸ Backup & sync…"""
+        if any(s.isVisible() for s in self._sheets()):
+            return
+        if self.nav.is_open():
+            self.menu_panel.close_menu(back_to_pill=False)
+        self.backup_sheet.open_at(self._veil_rect())
+        self._cover_actions(True, "sheet")
+
+    def after_restore(self) -> None:
+        """A backup was restored: what the window shows from the old data is reloaded (the history, the switches)."""
+        self._controller_name = registry.display_name(self.hub.info.mac, "") if self.hub.info is not None else ""
+        self.pages[PAGES.index("History")].refresh(force=True)
+        settings_page = self.pages[PAGES.index("Settings")]
+        settings_page._reset_after_wipe()  # it re-reads the settings and shows (and applies) them
+        from ..monitor import settings as app_settings
+
+        settings_page.track.set_on(bool(app_settings.load().get("background_tracking")))  # the wipe turns it off; a
+        self.backup_sheet.sync()  # restore starts the tracker again if it was on
 
     def show_guide(self, topic: str | None = None) -> None:
         """Settings ▸ Guide, or the first row of Help: the illustrated guide, on its list of topics (or on one)."""

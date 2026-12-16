@@ -207,7 +207,10 @@ If they differ, don't open the file: download it again from the [Releases page](
 - **Nothing about you is sent anywhere.** No account, no analytics. There are two optional network actions, both only
   when you press them: *High-detail textures* (full app only: a one-time download of sharper 3D textures from GitHub)
   and *Check for updates* (one request to GitHub for the latest version number). Neither sends anything about you or
-  your controller. Read [PRIVACY.md](PRIVACY.md).
+  your controller. Two things are optional and **off until you switch them on**: *Tell me when a new version is out*
+  (the same single request, at most once a day), and *Backup & sync*, a backup copy written to your own iCloud Drive
+  or OneDrive folder so you can bring your history to another computer (nothing goes to us; you can also just export
+  and import a file). Read [PRIVACY.md](PRIVACY.md).
 - **Changes only what you ask for.** Tests and calibrations are temporary until you choose *Keep*. A permanent save
   happens only over the USB cable, and only after asking.
 - **Installs no drivers and changes no Windows settings.** The controller translator uses the ViGEmBus driver only

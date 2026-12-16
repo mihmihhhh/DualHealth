@@ -66,7 +66,10 @@ def test_promise_nothing_is_sent_anywhere():
 # - the "High-detail textures" row downloads the 4K model from GitHub ONCE (owner's decision, 2026-12-14;
 #   ui/view3d/hdmodel.py; tests/test_hd_textures.py);
 # - "Check for updates" (Settings, About) makes ONE request for the latest release on GitHub and compares its tag with
-#   the app's version (update_check.py; tests/test_update_check.py). It never runs by itself and installs nothing.
+#   the app's version (update_check.py; tests/test_update_check.py). It runs by itself only if the person switched on
+#   "Tell me when a new version is out" (off by default, at most once a day: update_notice.py), and installs nothing.
+# - v0.1.4's backup copy to the person's own iCloud Drive / OneDrive is FILES only (storage/snapshot.py): no network
+#   code, so no entry here.
 # README, PRIVACY.md, the welcome notice and Help name both; "Nothing is sent anywhere" stays true: neither request
 # carries anything about the person or the controller.
 USER_INITIATED_DOWNLOADS = {"ui/view3d/hdmodel.py", "update_check.py"}
@@ -77,6 +80,7 @@ def test_the_notice_names_both_optional_online_actions_and_says_nothing_about_yo
 
     first = about.WELCOME_POINTS[0].text
     assert "Check for updates" in first and "nothing about you" in first
+    assert "iCloud Drive or OneDrive" in first and "off until you do" in first  # the optional backup, said honestly
     assert edition.lite() or ("High-detail textures" in first and "Two optional" in first)
 
 

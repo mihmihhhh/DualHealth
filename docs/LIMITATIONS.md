@@ -187,6 +187,16 @@ list at the end rather than deleting it.
 - **Turn off controller works over Bluetooth only** (a cable keeps the controller on). On the Mac it needs Bluetooth
   permission and says so if it times out. On Windows the call was checked on a real PC (the radio is found and Windows
   accepts the request, with no administrator rights), but not yet with a real controller switching off. *Not explored*
+- **Backup & sync (0.1.4) keeps one history, never two.** The snapshot goes to the person's own iCloud Drive / OneDrive
+  (off by default) and the newest one wins on restore; two histories are never merged. If two computers back up to the
+  same folder, the other one's file is kept next to it as `DualHealth-backup-other-computer.zip`, not overwritten.
+  Restore also keeps what was on the computer as a safety copy (`backups/safety/`, the last 3). *By design*
+- **Backup & sync was tested with scratch folders only**, never against a real iCloud Drive or OneDrive. The Mac
+  iCloud placeholder (`.DualHealth-backup.zip.icloud` → `brctl download`) and macOS's "DualHealth would like to access
+  files in iCloud Drive" prompt are untested; Windows folder detection is tested with faked environment variables.
+  *Not explored*
+- **Restoring while a controller is connected** keeps recording into the restored history (the open session's rows
+  continue under the new data). Harmless, but not a clean break. *Known quirk*
 
 ## Platforms
 

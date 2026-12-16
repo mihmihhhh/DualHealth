@@ -62,6 +62,9 @@ ARGS = _ap.parse_args()
 SCRIPT_WIDTH = {"bn": 1.6, "ar": 1.3, "hi": 1.3}
 os.environ["DSH_LANGUAGE"] = ARGS.lang
 os.environ["DSH_DATA_DIR"] = tempfile.mkdtemp(prefix="dsh-i18n-audit-")
+# never the owner's real iCloud Drive / OneDrive: the Backup & sync sheet looks for them under this scratch "home"
+_CLOUD_HOME = tempfile.mkdtemp(prefix="dsh-i18n-cloud-")
+os.environ["DSH_CLOUD_HOME"] = _CLOUD_HOME
 
 from PySide6.QtCore import QPoint, QRect, QRectF, Qt  # noqa: E402
 from PySide6.QtGui import QFontMetrics, QPainter, QPixmap  # noqa: E402
@@ -585,6 +588,42 @@ class Audit:
         self.w.on_back()
         self.settle(0.8)
 
+    def v_backup(self):
+        """Settings ▸ Your data ▸ Backup & sync…: no cloud folder, the folder found with a last backup, a long path."""
+        from pathlib import Path as _P
+
+        from dualsense_health.monitor import settings
+
+        self.page("Settings")
+        sheet = self.w.backup_sheet
+        icloud = _P(_CLOUD_HOME) / "Library" / "Mobile Documents" / "com~apple~CloudDocs"
+        for state in ("none", "found", "long"):
+            if state == "found":
+                icloud.mkdir(parents=True, exist_ok=True)
+                settings.save("cloud_backup", True)
+                settings.save("cloud_backup_last", time.time())
+            if state == "long":
+                far = _P(_CLOUD_HOME) / ("a-long-folder-name-" * 6) / "another-long-name" / "DualHealth"
+                far.mkdir(parents=True, exist_ok=True)
+                settings.save("cloud_backup_folder", str(far))
+            self.w.show_backup()
+            self.settle(0.9)
+            sheet.say(i18n.tr("Your backup is still downloading from iCloud. Try again in a moment."))
+            self.check(f"sheet:backup:{state}", sheet)
+            self.w.on_back()
+            self.settle(0.8)
+        settings.save("cloud_backup", False)
+        settings.save("cloud_backup_folder", "")
+
+    def v_update_notice(self):
+        """The optional update line (Version X is out · Download), over the page."""
+        self.page("Overview")
+        self.w.notice.show_update("0.1.14")
+        self.settle(0.6)
+        self.check("notice:update")
+        self.w.notice.dismiss(acknowledge=False)
+        self.settle(0.5)
+
     def v_guide(self):
         """Settings ▸ Guide: the list of topics, then every topic (the full guide or the Lite one)."""
         from pathlib import Path as _P
@@ -687,6 +726,13 @@ class Audit:
         _boxes.clear()
         page._delete_everything()
         page._delete_history()
+        from dualsense_health.storage import snapshot as _snap
+        from dualsense_health.ui import backup_flow as _flow
+        from dualsense_health.ui.design import ask as _ask
+
+        _ask(self.w, i18n.tr("Restore from backup?"),
+             _flow.question_text(_snap.Manifest(1, "0.1.14", "full", "2026-12-16T10:00:00+00:00", "macOS", "x")),
+             i18n.tr("Restore"), i18n.tr("Not now"))
         for n, box in enumerate(list(_boxes)):
             self.settle(0.3)
             box.adjustSize()
@@ -731,6 +777,8 @@ VIEWS = [
     "history",
     "help",
     "sheets",
+    "backup",
+    "update_notice",
     "guide",
     "other_edition",
     "translator",

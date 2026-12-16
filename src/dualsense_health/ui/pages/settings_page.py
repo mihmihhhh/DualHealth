@@ -10,7 +10,16 @@ import sys
 import psutil
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QSpacerItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QScrollArea,
+    QSizePolicy,
+    QSpacerItem,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ... import about, applog, edition, i18n, update_check
 from ...diagnostics import light_cues
@@ -165,6 +174,13 @@ def _sub(text: str, name: str = "faint", min_h: int = 0) -> WrapLabel:
     lab.setAccessibleDescription(text)
     lab.fit(300)
     return lab
+
+
+def BACKUP_HINT() -> str:  # noqa: N802 - the line under Your data's buttons, while nothing else is being said
+    """The honest addition (v0.1.4): an optional copy to the person's OWN iCloud Drive / OneDrive, off by default. It
+    sits in the line that was already reserved under the buttons, so the page gains no height; a one-off message
+    (page.status) takes its place for a few seconds."""
+    return tr("An optional backup copy can go to your own iCloud Drive or OneDrive (off by default).")
 
 
 def _heading(text: str) -> QLabel:
@@ -808,8 +824,12 @@ class SettingsPage(QWidget):
         everything = Pill(tr("Delete everything"))
         everything.setObjectName("secondary")
         everything.clicked.connect(self._delete_everything)
+        backup = Pill(tr("Backup & sync…"))
+        backup.setObjectName("secondary")
+        backup.clicked.connect(lambda: self.window().show_backup())
+        self.backup_btn = backup
         self.open_logs_btn, self.delete_history_btn, self.delete_everything_btn = logs, wipe, everything
-        for pair in ((show, logs), (wipe, everything)):  # looking on one line, deleting on the next
+        for pair in ((show, logs, backup), (wipe, everything)):  # looking on one line, deleting on the next
             buttons = QHBoxLayout()
             buttons.setSpacing(8)
             for b in pair:
@@ -819,8 +839,12 @@ class SettingsPage(QWidget):
         # one-off result of Delete history, under the buttons (beside them it squeezed the two pills in a narrow
         # window); its line is reserved, so the message appearing moves nothing; clears itself (brief rule 4)
         self.status = _sub("", min_h=20)
-        row.outer.addWidget(self.status)
-        row.extra.append(self.status)
+        self.backup_hint = _sub(BACKUP_HINT(), min_h=20)  # the same reserved line, while no message is showing
+        self._status_stack = QStackedWidget()
+        self._status_stack.addWidget(self.backup_hint)
+        self._status_stack.addWidget(self.status)
+        row.outer.addWidget(self._status_stack)
+        row.extra += [self.backup_hint, self.status]
         row.extra_beside = 0
         return row
 
@@ -898,11 +922,13 @@ class SettingsPage(QWidget):
         self._note_gen += 1
         gen = self._note_gen
         self.status.set_plain(text)
+        self._status_stack.setCurrentWidget(self.status)
         QTimer.singleShot(STATUS_CLEAR_MS, lambda: self._clear_note(gen))
 
     def _clear_note(self, gen: int | None = None) -> None:
         if gen is None or gen == self._note_gen:
             self.status.set_plain("")
+            self._status_stack.setCurrentWidget(self.backup_hint)
 
     def showEvent(self, e) -> None:  # noqa: N802
         stage = getattr(self.window(), "stage", None)
