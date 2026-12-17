@@ -263,7 +263,15 @@ weren't fully tested, so using it with them is up to you.
 <summary><b>Does it work with PS4 or Xbox controllers?</b></summary>
 <br>
 Not yet. DualHealth checks the DualSense. If a PS4 or PS3 controller is connected, it says so, and that it isn't
-supported yet.
+supported yet. A health check for every controller, genuine or not, is on the list of
+<a href="docs/IDEAS.md">future ideas</a>.
+</details>
+
+<details>
+<summary><b>What might come next?</b></summary>
+<br>
+Ideas for later, none of them promised yet, are in <a href="docs/IDEAS.md">docs/IDEAS.md</a>. Have one of your own?
+<a href="https://github.com/mihmihhhh/DualHealth/issues">Open an issue</a>.
 </details>
 
 <details>
