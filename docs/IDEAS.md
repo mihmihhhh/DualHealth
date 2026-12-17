@@ -46,6 +46,17 @@ Open questions:
 
 ---
 
+## Automatic updates
+
+**Idea.** Today the app can tell you a new version is out, but you download and install it yourself. Later it could
+update itself (for example with Sparkle on the Mac), or this stops being needed if the app goes to the App Store or the
+Microsoft Store. Suggested in [issue #5](https://github.com/mihmihhhh/DualHealth/issues/5).
+
+Open question: self-updating needs the downloads to be signed, so it probably waits for paid Apple and Microsoft
+certificates.
+
+---
+
 ## Shipped
 
 Ideas that made it into a release.
